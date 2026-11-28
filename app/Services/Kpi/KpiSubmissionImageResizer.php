@@ -24,12 +24,14 @@ class KpiSubmissionImageResizer
 
         [$width, $height, $imageType] = getimagesizefromstring($binary);
 
-        // Fast-path: if the frontend already resized & compressed the image within bounds,
-        // store directly without decoding/re-encoding through GD.
+        // Fast-path: never reduce photos that are already <= 100 KB (preserve crispness/readability),
+        // and skip GD re-encoding when the frontend already resized within bounds.
         if (
             in_array($imageType, [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)
-            && max($width, $height) <= $maxDimension
-            && strlen($binary) <= 512 * 1024
+            && (
+                strlen($binary) <= 100 * 1024
+                || (max($width, $height) <= $maxDimension && strlen($binary) <= 512 * 1024)
+            )
         ) {
             $extension = $this->extensionForType($imageType);
             $path = 'kpi-task-submissions/' . now()->format('Y/m') . '/' . Str::uuid() . '.' . $extension;

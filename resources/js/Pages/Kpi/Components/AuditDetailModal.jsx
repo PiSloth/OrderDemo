@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import PhotoCarouselModal from './PhotoCarouselModal';
 
 // Robust image tile: shows skeleton while loading, retry on error
-function EvidenceImage({ src, alt, label, remark, onClick }) {
+function EvidenceImage({ src, alt, label, remark, isSingle = false, onClick }) {
     const [status, setStatus] = useState('loading'); // loading | loaded | error
     const [retryKey, setRetryKey] = useState(0);
 
@@ -28,7 +28,9 @@ function EvidenceImage({ src, alt, label, remark, onClick }) {
             <button
                 type="button"
                 onClick={onClick}
-                className="group relative aspect-video w-full overflow-hidden bg-slate-100 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                className={`group relative w-full overflow-hidden bg-slate-100 dark:bg-slate-900/70 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer ${
+                    isSingle ? 'min-h-[260px] max-h-[68vh] flex items-center justify-center' : 'aspect-video'
+                }`}
             >
                 {status === 'loading' && (
                     <div className="absolute inset-0 animate-pulse bg-slate-200 dark:bg-slate-700 flex items-center justify-center">
@@ -59,7 +61,11 @@ function EvidenceImage({ src, alt, label, remark, onClick }) {
                     decoding="async"
                     onLoad={handleLoad}
                     onError={handleError}
-                    className={`w-full h-full object-cover group-hover:scale-105 transition duration-200 ${status === 'loaded' ? 'opacity-100' : 'opacity-0'}`}
+                    className={`${
+                        isSingle
+                            ? 'w-full max-h-[68vh] object-contain'
+                            : 'w-full h-full object-cover group-hover:scale-105'
+                    } transition duration-200 ${status === 'loaded' ? 'opacity-100' : 'opacity-0'}`}
                 />
 
                 {status === 'loaded' && (
@@ -642,30 +648,43 @@ export default function AuditDetailModal({
                                         </div>
                                     )}
 
-                                    {images.length > 0 ? (
-                                        <div className="space-y-2">
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                                                    Evidence Photos ({images.length})
-                                                </span>
-                                                <span className="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium">
-                                                    Click any photo for fullscreen carousel
-                                                </span>
+                                    {images.length > 0 ? (() => {
+                                        const count = images.length;
+                                        const photoGridClass =
+                                            count === 1
+                                                ? 'grid-cols-1'
+                                                : count === 2
+                                                ? 'grid-cols-1 md:grid-cols-2'
+                                                : count <= 6
+                                                ? 'grid-cols-2 md:grid-cols-3'
+                                                : 'grid-cols-2 md:grid-cols-4';
+
+                                        return (
+                                            <div className="space-y-2">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                                                        Evidence Photos ({count})
+                                                    </span>
+                                                    <span className="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium">
+                                                        Click any photo for fullscreen carousel
+                                                    </span>
+                                                </div>
+                                                <div className={`grid gap-3 ${photoGridClass}`}>
+                                                    {images.map((img, idx) => (
+                                                        <EvidenceImage
+                                                            key={img.id ?? img.file_url ?? idx}
+                                                            src={img.file_url}
+                                                            alt={`Evidence ${idx + 1}`}
+                                                            label={img.label || img.title}
+                                                            remark={img.remark}
+                                                            isSingle={count === 1}
+                                                            onClick={() => setSelectedPhotoIndex(idx)}
+                                                        />
+                                                    ))}
+                                                </div>
                                             </div>
-                                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                                                {images.map((img, idx) => (
-                                                    <EvidenceImage
-                                                        key={img.id ?? img.file_url ?? idx}
-                                                        src={img.file_url}
-                                                        alt={`Evidence ${idx + 1}`}
-                                                        label={img.label || img.title}
-                                                        remark={img.remark}
-                                                        onClick={() => setSelectedPhotoIndex(idx)}
-                                                    />
-                                                ))}
-                                            </div>
-                                        </div>
-                                    ) : (
+                                        );
+                                    })() : (
                                         <div className="p-4 text-center rounded-xl border border-dashed border-slate-200 dark:border-slate-800 text-slate-400 text-xs">
                                             Submitted without photo evidence.
                                         </div>

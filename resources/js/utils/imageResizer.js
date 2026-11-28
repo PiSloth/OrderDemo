@@ -41,6 +41,22 @@ export async function compressImageFile(file, { maxDimension = 900, quality = 0.
 
     const originalSize = file.size;
 
+    // Never resize or re-compress photos that are already <= 100 KB so sharp details/text stay readable
+    if (
+        originalSize <= 100 * 1024 &&
+        ['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+    ) {
+        return {
+            file,
+            previewUrl: URL.createObjectURL(file),
+            originalSize,
+            compressedSize: file.size,
+            width: null,
+            height: null,
+            skipped: true,
+        };
+    }
+
     let source;
     let width;
     let height;

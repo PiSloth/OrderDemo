@@ -26,6 +26,7 @@ import { compressImageFile, formatFileSize } from '../../utils/imageResizer';
 
 function TaskSubmissionModal({ task, isResubmission = false, onClose }) {
     const [photos, setPhotos] = useState([]);
+    const [previewLightboxIndex, setPreviewLightboxIndex] = useState(null);
     const [employeeRemark, setEmployeeRemark] = useState('');
     const [compressing, setCompressing] = useState(false);
     const [submitting, setSubmitting] = useState(false);
@@ -49,14 +50,20 @@ function TaskSubmissionModal({ task, isResubmission = false, onClose }) {
         };
     }, []);
 
-    // Escape key to close
+    // Escape key to close (lightbox first, then modal)
     useEffect(() => {
         const handler = (e) => {
-            if (e.key === 'Escape' && !submitting) onClose();
+            if (e.key === 'Escape' && !submitting) {
+                if (previewLightboxIndex !== null) {
+                    setPreviewLightboxIndex(null);
+                } else {
+                    onClose();
+                }
+            }
         };
         window.addEventListener('keydown', handler);
         return () => window.removeEventListener('keydown', handler);
-    }, [submitting, onClose]);
+    }, [submitting, previewLightboxIndex, onClose]);
 
     const handleFilesSelected = async (fileList, source) => {
         const files = Array.from(fileList || []);
@@ -171,14 +178,15 @@ function TaskSubmissionModal({ task, isResubmission = false, onClose }) {
     const totalCompressedBytes = photos.reduce((acc, p) => acc + (p.compressedSize || 0), 0);
 
     return createPortal(
+        <>
         <div
-            style={{ position: 'fixed', inset: 0, zIndex: 9000, backgroundColor: 'rgba(2, 6, 23, 0.65)' }}
-            className="flex items-center justify-center p-4 backdrop-blur-xs"
+            style={{ position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, zIndex: 9000, backgroundColor: 'rgba(2, 6, 23, 0.65)' }}
+            className="zoom-fullscreen-modal flex items-center justify-center p-4 backdrop-blur-xs"
             onClick={() => !submitting && onClose()}
         >
             <div
                 style={{ position: 'relative', zIndex: 9001 }}
-                className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+                className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Header */}
@@ -239,7 +247,7 @@ function TaskSubmissionModal({ task, isResubmission = false, onClose }) {
                                     </label>
                                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
                                         {minImages > 0 ? `Minimum ${minImages} photo(s) required.` : 'Optional photos.'}{' '}
-                                        Auto-resized in browser to 900px WebP for fast upload.
+                                        Photos ≤ 100 KB keep original quality; larger photos auto-resize in browser. Click any preview to enlarge.
                                     </p>
                                 </div>
 
@@ -295,27 +303,40 @@ function TaskSubmissionModal({ task, isResubmission = false, onClose }) {
                                 <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{errors.photos}</p>
                             )}
 
-                            {/* Photo Cards */}
+                            {/* Wider Photo Cards with Click-to-Enlarge Preview */}
                             {photos.length > 0 && (
-                                <div className="space-y-3">
+                                <div className={`grid gap-4 ${photos.length === 1 ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'}`}>
                                     {photos.map((photo, idx) => (
                                         <div
                                             key={photo.id}
-                                            className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-3 sm:flex-row dark:border-slate-800 dark:bg-slate-800/40"
+                                            className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40"
                                         >
-                                            <div className="relative h-28 w-full shrink-0 overflow-hidden rounded-xl bg-slate-200 sm:w-32 dark:bg-slate-800">
-                                                <img
-                                                    src={photo.previewUrl}
-                                                    alt={`Evidence ${idx + 1}`}
-                                                    className="h-full w-full object-cover"
-                                                />
-                                                <span className="absolute bottom-1 left-1 rounded-md bg-slate-900/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                            <div className={`relative w-full overflow-hidden rounded-xl bg-slate-200/80 dark:bg-slate-900 ${photos.length === 1 ? 'h-72 sm:h-80' : 'h-52'}`}>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setPreviewLightboxIndex(idx)}
+                                                    className="group relative h-full w-full cursor-zoom-in focus:outline-none"
+                                                    title="Click to inspect full-size preview"
+                                                >
+                                                    <img
+                                                        src={photo.previewUrl}
+                                                        alt={`Evidence ${idx + 1}`}
+                                                        className="h-full w-full object-contain bg-slate-100 dark:bg-slate-950"
+                                                    />
+                                                    <div className="absolute inset-0 flex items-center justify-center bg-slate-900/0 transition group-hover:bg-slate-900/25">
+                                                        <span className="rounded-lg bg-slate-900/80 px-2.5 py-1 text-[11px] font-bold text-white opacity-0 transition group-hover:opacity-100">
+                                                            🔍 Click to Zoom
+                                                        </span>
+                                                    </div>
+                                                </button>
+                                                <span className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-md bg-slate-900/80 px-2 py-0.5 text-[10px] font-semibold text-white">
                                                     {formatFileSize(photo.compressedSize)}
+                                                    {photo.originalSize <= 100 * 1024 ? ' (Original)' : ''}
                                                 </span>
                                                 <button
                                                     type="button"
                                                     onClick={() => removePhoto(photo.id)}
-                                                    className="absolute right-1 top-1 rounded-lg bg-rose-600/90 p-1 text-white transition hover:bg-rose-700 cursor-pointer"
+                                                    className="absolute right-1.5 top-1.5 rounded-lg bg-rose-600/90 p-1.5 text-white shadow-sm transition hover:bg-rose-700 cursor-pointer"
                                                     title="Remove photo"
                                                 >
                                                     <Trash2 className="h-3.5 w-3.5" />
@@ -415,7 +436,55 @@ function TaskSubmissionModal({ task, isResubmission = false, onClose }) {
                     </div>
                 </form>
             </div>
-        </div>,
+        </div>
+
+        {/* Fullscreen Photo Preview Lightbox */}
+        {previewLightboxIndex !== null && photos[previewLightboxIndex] && (
+            <div
+                style={{ position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, zIndex: 9200 }}
+                className="zoom-fullscreen-modal flex flex-col items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm"
+                onClick={() => setPreviewLightboxIndex(null)}
+            >
+                <div className="flex w-full max-w-5xl items-center justify-between pb-3 text-white" onClick={(e) => e.stopPropagation()}>
+                    <span className="text-xs font-bold">
+                        Preview {previewLightboxIndex + 1} / {photos.length} • {formatFileSize(photos[previewLightboxIndex].compressedSize)}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => setPreviewLightboxIndex(null)}
+                        className="rounded-xl bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/25 cursor-pointer"
+                    >
+                        Close ✕
+                    </button>
+                </div>
+                <div className="relative flex max-h-[82vh] w-full max-w-5xl items-center justify-center" onClick={(e) => e.stopPropagation()}>
+                    {photos.length > 1 && previewLightboxIndex > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => setPreviewLightboxIndex((i) => Math.max(0, i - 1))}
+                            className="absolute left-2 z-10 rounded-full bg-slate-900/80 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800 cursor-pointer"
+                        >
+                            ←
+                        </button>
+                    )}
+                    <img
+                        src={photos[previewLightboxIndex].previewUrl}
+                        alt={`Full preview ${previewLightboxIndex + 1}`}
+                        className="max-h-[82vh] max-w-full rounded-2xl object-contain shadow-2xl"
+                    />
+                    {photos.length > 1 && previewLightboxIndex < photos.length - 1 && (
+                        <button
+                            type="button"
+                            onClick={() => setPreviewLightboxIndex((i) => Math.min(photos.length - 1, i + 1))}
+                            className="absolute right-2 z-10 rounded-full bg-slate-900/80 px-3 py-2 text-sm font-bold text-white hover:bg-slate-800 cursor-pointer"
+                        >
+                            →
+                        </button>
+                    )}
+                </div>
+            </div>
+        )}
+        </>,
         document.body
     );
 }
