@@ -74,9 +74,9 @@ class KpiMonthlySuccessService
     protected function anchorDate(KpiTaskInstance $instance): ?Carbon
     {
         return $instance->task_date
-            ?? $instance->period_start
-            ?? $instance->period_end
             ?? $instance->due_at
+            ?? $instance->period_end
+            ?? $instance->period_start
             ?? $instance->submitted_at;
     }
 

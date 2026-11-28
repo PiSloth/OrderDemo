@@ -138,6 +138,11 @@
     body > .MuiPopper-root > * {
         zoom: 0.75 !important;
     }
+
+    /* Fix full-screen fixed portal modals shrunk to 75% under html { zoom: 0.75 } (0.75 * 1.333333 = 1) */
+    body > .zoom-fullscreen-modal {
+        zoom: 1.3333333333333333 !important;
+    }
 }
 
 /* Fix MUI Tabs indicator position desynchronization caused by html zoom */

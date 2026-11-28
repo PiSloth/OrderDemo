@@ -569,18 +569,29 @@ class TodoListController extends Controller
                             ],
                             [
                                 'first_approver_user_id' => $approverUserId,
-                                'final_approver_user_id' => $approverUserId,
+                                'final_approver_user_id' => null,
                                 'assignment_source' => 'todo_on_demand',
                                 'is_active' => true,
                             ]
                         );
 
-                        // Update approver if specified on due time and different
-                        if ($dueTime->kpi_approver_user_id && ($assignment->first_approver_user_id !== $dueTime->kpi_approver_user_id || $assignment->final_approver_user_id !== $dueTime->kpi_approver_user_id)) {
-                            $assignment->update([
-                                'first_approver_user_id' => $dueTime->kpi_approver_user_id,
-                                'final_approver_user_id' => $dueTime->kpi_approver_user_id,
-                            ]);
+                        // Update approver if specified on due time and different; keep single-step approval (no duplicate final approver)
+                        if ($dueTime->kpi_approver_user_id) {
+                            $needsUpdate = (int) $assignment->first_approver_user_id !== (int) $dueTime->kpi_approver_user_id
+                                || (
+                                    $assignment->final_approver_user_id !== null
+                                    && (
+                                        $assignment->assignment_source === 'todo_on_demand'
+                                        || (int) $assignment->final_approver_user_id === (int) $dueTime->kpi_approver_user_id
+                                    )
+                                );
+
+                            if ($needsUpdate) {
+                                $assignment->update([
+                                    'first_approver_user_id' => $dueTime->kpi_approver_user_id,
+                                    'final_approver_user_id' => null,
+                                ]);
+                            }
                         }
                     }
 

@@ -46,6 +46,7 @@ export default function TaskDetailModal({
 
     // Confirmation Modal for Deletion
     const [commentToDelete, setCommentToDelete] = useState(null);
+    const [respondingCommentId, setRespondingCommentId] = useState(null);
 
     // Escape Key Listener (closes active sub-modal first, or main modal if no sub-modal is open)
     useEffect(() => {
@@ -382,15 +383,35 @@ export default function TaskDetailModal({
 
         if (actionType === 'resolver_change') {
             const targetUserId = c.action_data?.new_assigned_user_id;
+            if (targetUserId && Number(targetUserId) === Number(currentUser.id)) {
+                return true;
+            }
             const targetUser = users.find((u) => Number(u.id) === Number(targetUserId));
             if (targetUser?.department_id && currentUser.department_id && Number(currentUser.department_id) === Number(targetUser.department_id)) {
                 return true;
             }
-            return Boolean(task.created_by_user_id && Number(task.created_by_user_id) === Number(currentUser.id));
+            return isRequester;
         }
 
-        if (actionType === 'due_date_change' || actionType === 'status_change') {
+        if (actionType === 'status_change') {
             return isRequester;
+        }
+
+        if (actionType === 'due_date_change') {
+            if (isRequester) return true;
+            // If requested by a requester (not resolver), allow resolver / resolver's dept to respond
+            const authorDeptId = c.user?.department_id;
+            const authorIsRequester =
+                (safeTask.created_by_user_id && Number(c.user_id) === Number(safeTask.created_by_user_id)) ||
+                (authorDeptId && safeTask.created_by_user?.department_id && Number(authorDeptId) === Number(safeTask.created_by_user.department_id)) ||
+                (authorDeptId && safeTask.requested_by_department_id && Number(authorDeptId) === Number(safeTask.requested_by_department_id));
+            const authorIsResolver =
+                (safeTask.assigned_user_id && Number(c.user_id) === Number(safeTask.assigned_user_id)) ||
+                (authorDeptId && safeTask.assigned_user?.department_id && Number(authorDeptId) === Number(safeTask.assigned_user.department_id));
+            if (authorIsRequester && !authorIsResolver && isResolver) {
+                return true;
+            }
+            return false;
         }
 
         return false;
@@ -411,8 +432,11 @@ export default function TaskDetailModal({
 
     // Respond to Action Step (Accept / Reject)
     const handleRespondActionStep = (commentId, action) => {
+        if (respondingCommentId) return;
+        setRespondingCommentId(commentId);
         router.post(`/todo/task-comments/${commentId}/respond`, { action }, {
             preserveScroll: true,
+            onFinish: () => setRespondingCommentId(null),
         });
     };
 
@@ -439,7 +463,7 @@ export default function TaskDetailModal({
     if (!isModalActive || typeof document === 'undefined') return null;
 
     return createPortal(
-        <div className="fixed inset-0 !m-0 z-[9999] flex flex-col bg-white dark:bg-slate-900 overflow-y-auto transition-all">
+        <div className="zoom-fullscreen-modal fixed inset-0 !m-0 z-[9999] flex flex-col bg-white dark:bg-slate-900 overflow-y-auto transition-all">
             {/* Sticky Header Bar (Status Badges & Task Title) */}
             <div className="sticky top-0 z-20 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-4 sm:px-6 lg:px-10 pt-4 sm:pt-6 pb-4">
                 <div className="mx-auto w-full max-w-6xl flex flex-wrap items-start justify-between gap-4">
@@ -739,15 +763,17 @@ export default function TaskDetailModal({
                                                         <div className="flex items-center gap-2">
                                                             <button
                                                                 type="button"
+                                                                disabled={respondingCommentId === c.id}
                                                                 onClick={() => handleRespondActionStep(c.id, 'accept')}
-                                                                className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700"
+                                                                className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
                                                             >
-                                                                ✓ Accept
+                                                                {respondingCommentId === c.id ? 'Processing…' : '✓ Accept'}
                                                             </button>
                                                             <button
                                                                 type="button"
+                                                                disabled={respondingCommentId === c.id}
                                                                 onClick={() => handleRespondActionStep(c.id, 'reject')}
-                                                                className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-extrabold text-white shadow-xs hover:bg-rose-700"
+                                                                className="rounded-lg bg-rose-600 px-3 py-1 text-xs font-extrabold text-white shadow-xs hover:bg-rose-700 disabled:opacity-60 cursor-pointer"
                                                             >
                                                                 ✕ Reject
                                                             </button>

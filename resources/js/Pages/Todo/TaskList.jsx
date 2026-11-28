@@ -29,8 +29,28 @@ export default function TaskList({
     const [viewMode, setViewMode] = useState(filters.viewMode || 'calendar'); // 'calendar' or 'list'
     const [viewStyle, setViewStyle] = useState(filters.viewStyle || 'card'); // 'card' or 'table'
     const [activeTab, setActiveTab] = useState('active'); // 'active' or 'archived'
-    const [isFormCollapsed, setIsFormCollapsed] = useState(true);
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+    const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+    const filterDropdownRef = useRef(null);
+    const [nowMs, setNowMs] = useState(() => Date.now());
+
+    // Live 1-second ticker for Today's Due Tasks countdown (HH:MM:SS)
+    useEffect(() => {
+        const timer = setInterval(() => setNowMs(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, []);
+
+    // Close filter dropdown on outside click
+    useEffect(() => {
+        if (!isFilterModalOpen) return;
+        const handleClickOutside = (e) => {
+            if (filterDropdownRef.current && !filterDropdownRef.current.contains(e.target)) {
+                setIsFilterModalOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, [isFilterModalOpen]);
 
     // Auto open Create Task modal if URL contains ?createTask=1
     useEffect(() => {
@@ -244,7 +264,6 @@ export default function TaskList({
             preserveScroll: true,
             onSuccess: () => {
                 resetTaskForm();
-                setIsFormCollapsed(true);
             },
         });
     };
@@ -446,179 +465,114 @@ export default function TaskList({
         };
     };
 
+    const formatCountdownHMS = (dueDateStr) => {
+        if (!dueDateStr) return { text: '--:--:--', isPast: false };
+        const diffSec = Math.floor((new Date(dueDateStr).getTime() - nowMs) / 1000);
+        const isPast = diffSec < 0;
+        const abs = Math.abs(diffSec);
+        const hrs = String(Math.floor(abs / 3600)).padStart(2, '0');
+        const mins = String(Math.floor((abs % 3600) / 60)).padStart(2, '0');
+        const secs = String(abs % 60).padStart(2, '0');
+        return { text: `${isPast ? '-' : ''}${hrs}:${mins}:${secs}`, isPast };
+    };
+
+    const todayDueTasks = useMemo(() => {
+        const todayObj = new Date(nowMs);
+        const todayY = todayObj.getFullYear();
+        const todayM = todayObj.getMonth();
+        const todayD = todayObj.getDate();
+
+        return (filteredActiveTasks || [])
+            .filter((t) => {
+                if (!t.due_date) return false;
+                const statusName = (t.status?.status || '').toLowerCase();
+                const isClosed = Boolean(
+                    t.closed_at || ['complete', 'success', 'done', 'finish', 'close', 'fail'].some((kw) => statusName.includes(kw))
+                );
+                if (isClosed) return false;
+
+                const d = new Date(t.due_date);
+                return d.getFullYear() === todayY && d.getMonth() === todayM && d.getDate() === todayD;
+            })
+            .sort((a, b) => new Date(a.due_date) - new Date(b.due_date));
+    }, [filteredActiveTasks, Math.floor(nowMs / 60000)]);
+
+    const activeFilterChips = useMemo(() => {
+        const chips = [];
+        if (filterBranchId) {
+            const b = branches.find((item) => String(item.id) === String(filterBranchId));
+            chips.push({
+                key: 'branch',
+                label: `Branch: ${b?.name || filterBranchId}`,
+                onRemove: () => {
+                    setFilterBranchId('');
+                    applyFilters({ filterBranchId: '' });
+                },
+            });
+        }
+        if (filterDepartmentId) {
+            const d = departments.find((item) => String(item.id) === String(filterDepartmentId));
+            chips.push({
+                key: 'dept',
+                label: `Dept: ${d?.name || filterDepartmentId}`,
+                onRemove: () => {
+                    setFilterDepartmentId('');
+                    applyFilters({ filterDepartmentId: '' });
+                },
+            });
+        }
+        if (sortBy && sortBy !== 'due_date') {
+            const sortLabels = { created_at: 'Created Date', priority: 'Priority' };
+            chips.push({
+                key: 'sort',
+                label: `Sort: ${sortLabels[sortBy] || sortBy}`,
+                onRemove: () => {
+                    setSortBy('due_date');
+                    applyFilters({ sortBy: 'due_date' });
+                },
+            });
+        }
+        selectedStatusIds.forEach((id) => {
+            const st = statuses.find((s) => Number(s.id) === Number(id));
+            chips.push({
+                key: `status-${id}`,
+                label: `Status: ${st?.status || id}`,
+                onRemove: () => handleStatusToggle(id),
+            });
+        });
+        if (searchTerm.trim()) {
+            chips.push({
+                key: 'search',
+                label: `Search: "${searchTerm.trim()}"`,
+                onRemove: () => setSearchTerm(''),
+            });
+        }
+        return chips;
+    }, [filterBranchId, filterDepartmentId, sortBy, selectedStatusIds, searchTerm, branches, departments, statuses]);
+
+    const filterModalCount =
+        (filterBranchId ? 1 : 0) +
+        (filterDepartmentId ? 1 : 0) +
+        (sortBy && sortBy !== 'due_date' ? 1 : 0) +
+        selectedStatusIds.length;
+
     return (
         <TodoLayout title="Todo Task List">
             <Head title="Todo Task List" />
 
-            <div className="space-y-6">
-                {/* Header Title Banner */}
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                    <div>
-                        <span className="inline-flex items-center rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold uppercase tracking-wider text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
-                            Task Management
-                        </span>
-                        <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
-                            Todo Tasks & Workflow
-                        </h1>
-                        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                            Organize, assign, track, and close operational tasks across branches and departments.
-                        </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-3">
-                        <button
-                            type="button"
-                            onClick={() => setIsCreateModalOpen(true)}
-                            className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 active:scale-95"
-                        >
-                            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-                            </svg>
-                            + New Task Request (Modal)
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setIsFormCollapsed(!isFormCollapsed)}
-                            className="inline-flex items-center gap-2 rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                        >
-                            {isFormCollapsed ? 'Inline Form' : 'Hide Inline Form'}
-                        </button>
-                    </div>
-                </div>
-
-                {/* Collapsible New Task Form */}
-                {!isFormCollapsed && (
-                    <div className="rounded-3xl border border-indigo-200 bg-white p-6 shadow-md dark:border-indigo-900/60 dark:bg-slate-900 transition-all">
-                        <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-                            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-300 text-xs font-bold">
-                                +
-                            </span>
-                            Create New Todo Task
-                        </h2>
-
-                        <form onSubmit={handleCreateTaskSubmit} className="space-y-6">
-                            <div className="grid gap-6 md:grid-cols-2">
-                                {/* Job Title / Due Time */}
-                                <div>
-                                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
-                                        Job Title / Due Time *
-                                    </label>
-                                    <select
-                                        value={formData.selectedDueTimeId}
-                                        onChange={handleDueTimeChange}
-                                        className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-800 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-indigo-500"
-                                        required
-                                    >
-                                        <option value="">Select Job Title / Category</option>
-                                        {formattedDueTimes.map((dt) => (
-                                            <option key={dt.id} value={dt.id}>
-                                                {dt.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                    {formErrors.selectedDueTimeId && (
-                                        <p className="mt-1 text-xs text-rose-500">{formErrors.selectedDueTimeId}</p>
-                                    )}
-                                </div>
-
-                                {/* Task Description */}
-                                <div>
-                                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
-                                        Task Description *
-                                    </label>
-                                    <input
-                                        type="text"
-                                        value={formData.task}
-                                        onChange={(e) => setFormData('task', e.target.value)}
-                                        placeholder="Describe the task instructions..."
-                                        className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-800 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-indigo-500"
-                                        required
-                                    />
-                                    {formErrors.task && <p className="mt-1 text-xs text-rose-500">{formErrors.task}</p>}
-                                </div>
-                            </div>
-
-                            {/* Request Flow: Branch & Assignee */}
-                            <div className="grid gap-6 md:grid-cols-2">
-                                {/* Request By Branch */}
-                                <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-4 dark:border-blue-900/40 dark:bg-blue-950/20">
-                                    <label className="block text-xs font-bold uppercase tracking-wider text-blue-800 dark:text-blue-300 mb-2">
-                                        Request By (Branch) *
-                                    </label>
-                                    <select
-                                        value={formData.requestedByBranchId}
-                                        onChange={(e) => setFormData('requestedByBranchId', e.target.value)}
-                                        className="w-full rounded-xl border border-blue-300 bg-white px-4 py-2 text-sm text-slate-800 shadow-sm dark:border-blue-800 dark:bg-slate-800 dark:text-white"
-                                        required
-                                    >
-                                        <option value="">Select Branch</option>
-                                        {branches.map((b) => (
-                                            <option key={b.id} value={b.id}>
-                                                {b.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-
-                                {/* Assign To User */}
-                                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 dark:border-emerald-900/40 dark:bg-emerald-950/20">
-                                    <label className="block text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 mb-2">
-                                        Assign To (တာဝန်ခံ)
-                                    </label>
-                                    <select
-                                        value={formData.assignedUserId}
-                                        onChange={(e) => setFormData('assignedUserId', e.target.value)}
-                                        className="w-full rounded-xl border border-emerald-300 bg-white px-4 py-2 text-sm text-slate-800 shadow-sm dark:border-emerald-800 dark:bg-slate-800 dark:text-white"
-                                    >
-                                        <option value="">Select Assignee User</option>
-                                        {users.map((u) => (
-                                            <option key={u.id} value={u.id}>
-                                                {u.name} ({u.email})
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                            </div>
-
-                            {/* Calculated Due Date Preview */}
-                            {formData.dueDate && (
-                                <div className="text-xs text-slate-500 dark:text-slate-400">
-                                    Calculated Cutoff Due Date: <span className="font-semibold text-indigo-600 dark:text-indigo-400">{formData.dueDate.replace('T', ' ')}</span>
-                                </div>
-                            )}
-
-                            <div className="flex justify-end gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsFormCollapsed(true)}
-                                    className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={taskProcessing}
-                                    className="rounded-xl bg-indigo-600 px-6 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
-                                >
-                                    {taskProcessing ? 'Creating...' : 'Create Task'}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                )}
-
-                {/* Filters, View Mode Toggle & Controls */}
-                <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-4">
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
-                        {/* View Mode Selector: Calendar vs List */}
-                        <div className="inline-flex rounded-2xl bg-slate-100 p-1 dark:bg-slate-800">
+            <div className="space-y-4">
+                {/* ── Compact Top Bar: View Switcher + Search + Filter Dropdown Modal + New Task ── */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                        {/* Left: View Mode Switcher */}
+                        <div className="inline-flex self-start rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
                             <button
                                 type="button"
                                 onClick={() => { setViewMode('calendar'); applyFilters({ viewMode: 'calendar' }); }}
-                                className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                                className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
                                     viewMode === 'calendar'
-                                        ? 'bg-white text-indigo-600 shadow-sm dark:bg-slate-900 dark:text-indigo-400'
-                                        : 'text-slate-600 dark:text-slate-400'
+                                        ? 'bg-white text-indigo-600 shadow-xs dark:bg-slate-900 dark:text-indigo-400'
+                                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                                 }`}
                             >
                                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -629,10 +583,10 @@ export default function TaskList({
                             <button
                                 type="button"
                                 onClick={() => { setViewMode('list'); applyFilters({ viewMode: 'list' }); }}
-                                className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                                className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
                                     viewMode === 'list'
-                                        ? 'bg-white text-indigo-600 shadow-sm dark:bg-slate-900 dark:text-indigo-400'
-                                        : 'text-slate-600 dark:text-slate-400'
+                                        ? 'bg-white text-indigo-600 shadow-xs dark:bg-slate-900 dark:text-indigo-400'
+                                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                                 }`}
                             >
                                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -642,112 +596,285 @@ export default function TaskList({
                             </button>
                         </div>
 
-                        {/* Search Input */}
-                        <div className="relative w-full sm:w-72">
-                            <input
-                                type="text"
-                                value={searchTerm}
-                                onChange={(e) => setSearchTerm(e.target.value)}
-                                placeholder="Search tasks by title, category..."
-                                className="w-full rounded-2xl border border-slate-300 bg-white pl-9 pr-4 py-2 text-xs text-slate-800 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                            />
-                            <svg className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                            </svg>
-                        </div>
-                    </div>
+                        {/* Right: Search Box + 2-Col Filter Dropdown Modal + New Task */}
+                        <div className="flex flex-wrap items-center gap-2.5 lg:flex-nowrap">
+                            {/* Search Input */}
+                            <div className="relative flex-1 min-w-[200px] sm:w-72 lg:flex-none">
+                                <input
+                                    type="text"
+                                    value={searchTerm}
+                                    onChange={(e) => setSearchTerm(e.target.value)}
+                                    placeholder="Search tasks by title, category..."
+                                    className="w-full h-9 rounded-xl border border-slate-300 bg-white pl-9 pr-8 text-xs text-slate-800 shadow-xs focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                                />
+                                <svg className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                </svg>
+                                {searchTerm && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSearchTerm('')}
+                                        className="absolute right-2.5 top-2 text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                                    >
+                                        ✕
+                                    </button>
+                                )}
+                            </div>
 
-                    {/* Filter Inputs Grid */}
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                        {/* Branch Filter */}
-                        <div>
-                            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Branch</label>
-                            <select
-                                value={filterBranchId}
-                                onChange={handleBranchFilterChange}
-                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                            >
-                                <option value="">All Branches</option>
-                                {branches.map((b) => (
-                                    <option key={b.id} value={b.id}>{b.name}</option>
-                                ))}
-                            </select>
-                        </div>
-
-                        {/* Department Filter */}
-                        <div>
-                            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Department</label>
-                            <select
-                                value={filterDepartmentId}
-                                onChange={handleDepartmentFilterChange}
-                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                            >
-                                <option value="">All Departments</option>
-                                {departments.map((d) => (
-                                    <option key={d.id} value={d.id}>{d.name}</option>
-                                ))}
-                            </select>
-                        </div>
-
-                        {/* Month Selector for Calendar */}
-                        <div>
-                            <label htmlFor="tasklist-filter-month" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Month</label>
-                            <CalendarMonthSelector
-                                id="tasklist-filter-month"
-                                value={selectedMonth}
-                                onChange={handleMonthChange}
-                                availableMonths={monthsWithTasks}
-                                allowAll={false}
-                                fullWidth={true}
-                            />
-                        </div>
-
-                        {/* Sort By */}
-                        <div>
-                            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Sort By</label>
-                            <select
-                                value={sortBy}
-                                onChange={handleSortChange}
-                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                            >
-                                <option value="due_date">Due Date</option>
-                                <option value="created_at">Created Date</option>
-                                <option value="priority">Priority</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    {/* Status Filter Chips */}
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                        <span className="text-xs font-medium text-slate-500">Status:</span>
-                        {statuses.map((st) => {
-                            const isSelected = selectedStatusIds.includes(st.id);
-                            return (
+                            {/* Filter Dropdown Modal Trigger */}
+                            <div className="relative" ref={filterDropdownRef}>
                                 <button
-                                    key={st.id}
                                     type="button"
-                                    onClick={() => handleStatusToggle(st.id)}
-                                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                                        isSelected
-                                            ? 'bg-indigo-600 text-white shadow-sm'
-                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                                    onClick={() => setIsFilterModalOpen((prev) => !prev)}
+                                    className={`inline-flex h-9 items-center gap-2 rounded-xl border px-3.5 text-xs font-bold shadow-xs transition cursor-pointer ${
+                                        isFilterModalOpen || filterModalCount > 0
+                                            ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                                            : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
                                     }`}
                                 >
-                                    {st.status}
+                                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                                    </svg>
+                                    <span>Filters</span>
+                                    {filterModalCount > 0 && (
+                                        <span className="rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                                            {filterModalCount}
+                                        </span>
+                                    )}
                                 </button>
-                            );
-                        })}
 
-                        {(filterBranchId || filterDepartmentId || selectedStatusIds.length > 0 || searchTerm) && (
+                                {/* 2-Column Filter Dropdown Modal */}
+                                {isFilterModalOpen && (
+                                    <div className="absolute right-0 top-11 z-50 w-[520px] max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-slate-900 space-y-4">
+                                        <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+                                            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Filter Tasks</h3>
+                                            <button
+                                                type="button"
+                                                onClick={() => setIsFilterModalOpen(false)}
+                                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 cursor-pointer"
+                                            >
+                                                ✕
+                                            </button>
+                                        </div>
+
+                                        {/* 2-Column Filter Grid */}
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                            <div>
+                                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Branch</label>
+                                                <select
+                                                    value={filterBranchId}
+                                                    onChange={handleBranchFilterChange}
+                                                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 shadow-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                                                >
+                                                    <option value="">All Branches</option>
+                                                    {branches.map((b) => (
+                                                        <option key={b.id} value={b.id}>{b.name}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+
+                                            <div>
+                                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Department</label>
+                                                <select
+                                                    value={filterDepartmentId}
+                                                    onChange={handleDepartmentFilterChange}
+                                                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 shadow-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                                                >
+                                                    <option value="">All Departments</option>
+                                                    {departments.map((d) => (
+                                                        <option key={d.id} value={d.id}>{d.name}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+
+                                            <div>
+                                                <label htmlFor="tasklist-filter-month" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Month</label>
+                                                <CalendarMonthSelector
+                                                    id="tasklist-filter-month"
+                                                    value={selectedMonth}
+                                                    onChange={handleMonthChange}
+                                                    availableMonths={monthsWithTasks}
+                                                    allowAll={false}
+                                                    fullWidth={true}
+                                                />
+                                            </div>
+
+                                            <div>
+                                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Sort By</label>
+                                                <select
+                                                    value={sortBy}
+                                                    onChange={handleSortChange}
+                                                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 shadow-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                                                >
+                                                    <option value="due_date">Due Date</option>
+                                                    <option value="created_at">Created Date</option>
+                                                    <option value="priority">Priority</option>
+                                                </select>
+                                            </div>
+                                        </div>
+
+                                        {/* Status Chips */}
+                                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                                            <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">Status</span>
+                                            <div className="flex flex-wrap gap-2">
+                                                {statuses.map((st) => {
+                                                    const isSelected = selectedStatusIds.includes(st.id);
+                                                    return (
+                                                        <button
+                                                            key={st.id}
+                                                            type="button"
+                                                            onClick={() => handleStatusToggle(st.id)}
+                                                            className={`rounded-full px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                                                                isSelected
+                                                                    ? 'bg-indigo-600 text-white shadow-xs'
+                                                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                                                            }`}
+                                                        >
+                                                            {st.status}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+
+                                        {/* Footer Actions */}
+                                        <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    handleClearFilters();
+                                                    setIsFilterModalOpen(false);
+                                                }}
+                                                className="text-xs font-semibold text-rose-600 hover:text-rose-700 dark:text-rose-400 cursor-pointer"
+                                            >
+                                                Clear All Filters
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setIsFilterModalOpen(false)}
+                                                className="rounded-xl bg-indigo-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 cursor-pointer"
+                                            >
+                                                Done
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* New Task Modal Button */}
                             <button
                                 type="button"
-                                onClick={handleClearFilters}
-                                className="ml-auto text-xs text-indigo-600 hover:underline dark:text-indigo-400 font-medium"
+                                onClick={() => setIsCreateModalOpen(true)}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 text-xs font-bold text-white shadow-xs transition hover:bg-indigo-700 active:scale-95 cursor-pointer"
                             >
-                                Clear All Filters
+                                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" />
+                                </svg>
+                                New Task
                             </button>
-                        )}
+                        </div>
                     </div>
+                </div>
+
+                {/* ── Active Filters Sub-Header ── */}
+                {activeFilterChips.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-indigo-100 bg-indigo-50/60 px-4 py-2.5 dark:border-indigo-900/50 dark:bg-indigo-950/30">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                            Active Filters:
+                        </span>
+                        {activeFilterChips.map((chip) => (
+                            <span
+                                key={chip.key}
+                                className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-xs ring-1 ring-indigo-200/80 dark:bg-slate-800 dark:text-slate-200 dark:ring-indigo-800"
+                            >
+                                <span>{chip.label}</span>
+                                <button
+                                    type="button"
+                                    onClick={chip.onRemove}
+                                    className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                                    title="Remove filter"
+                                >
+                                    ✕
+                                </button>
+                            </span>
+                        ))}
+                        <button
+                            type="button"
+                            onClick={handleClearFilters}
+                            className="ml-auto rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-rose-600 shadow-xs ring-1 ring-rose-200 transition hover:bg-rose-50 dark:bg-slate-800 dark:text-rose-400 dark:ring-rose-900 cursor-pointer"
+                        >
+                            Clear All
+                        </button>
+                    </div>
+                )}
+
+                {/* ── Today's Due Tasks (Live HH:MM:SS Countdown) ── */}
+                <div className="rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/70 via-white to-indigo-50/40 p-4 shadow-xs dark:border-amber-900/50 dark:from-amber-950/20 dark:via-slate-900 dark:to-indigo-950/20">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div className="flex items-center gap-2">
+                            <span className="relative flex h-2.5 w-2.5">
+                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500"></span>
+                            </span>
+                            <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                                Today&apos;s Due Tasks
+                            </h2>
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-900/50 dark:text-amber-300">
+                                {todayDueTasks.length}
+                            </span>
+                        </div>
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                            Live countdown (HH:MM:SS)
+                        </span>
+                    </div>
+
+                    {todayDueTasks.length === 0 ? (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 py-1">
+                            No open tasks due today.
+                        </p>
+                    ) : (
+                        <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+                            {todayDueTasks.map((t) => {
+                                const countdown = formatCountdownHMS(t.due_date);
+                                return (
+                                    <button
+                                        key={t.id}
+                                        type="button"
+                                        onClick={() => setSelectedTaskDetail(t)}
+                                        className={`flex items-center justify-between gap-3 rounded-xl border p-3 text-left transition hover:shadow-sm cursor-pointer ${
+                                            countdown.isPast
+                                                ? 'border-rose-200 bg-rose-50/70 hover:bg-rose-50 dark:border-rose-900/60 dark:bg-rose-950/30'
+                                                : 'border-slate-200 bg-white hover:border-indigo-300 dark:border-slate-800 dark:bg-slate-900/90'
+                                        }`}
+                                    >
+                                        <div className="min-w-0 flex-1">
+                                            <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                                                {t.task}
+                                            </p>
+                                            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                                                {t.due_time?.category?.name || 'Task'}
+                                                {t.assigned_user?.name ? ` • ${t.assigned_user.name}` : ''}
+                                            </p>
+                                        </div>
+                                        <div className="shrink-0 text-right">
+                                            <span
+                                                className={`inline-block rounded-lg px-2.5 py-1 font-mono text-xs font-extrabold tabular-nums ${
+                                                    countdown.isPast
+                                                        ? 'bg-rose-600 text-white'
+                                                        : 'bg-indigo-600 text-white'
+                                                }`}
+                                            >
+                                                {countdown.text}
+                                            </span>
+                                            <p className={`mt-0.5 text-[10px] font-semibold ${countdown.isPast ? 'text-rose-600 dark:text-rose-400' : 'text-slate-400'}`}>
+                                                {countdown.isPast ? 'Overdue' : 'Remaining'}
+                                            </p>
+                                        </div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
                 </div>
 
                 {/* CALENDAR VIEW */}

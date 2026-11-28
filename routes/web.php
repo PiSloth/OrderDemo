@@ -35,12 +35,9 @@ use App\Livewire\Kpi\AssociateTasks as KpiAssociateTasks;
 use App\Livewire\Kpi\Audit as KpiAudit;
 use App\Http\Controllers\Kpi\KpiAssignmentController;
 use App\Http\Controllers\Kpi\KpiCertificateController;
-use App\Livewire\Kpi\Dashboard as KpiDashboard;
-use App\Livewire\Kpi\Exclusions as KpiExclusions;
-use App\Livewire\Kpi\Holidays as KpiHolidays;
+use App\Http\Controllers\Kpi\KpiDashboardController;
+use App\Http\Controllers\Kpi\KpiMyTasksController;
 use App\Livewire\Kpi\ImportExport as KpiImportExport;
-use App\Livewire\Kpi\Leaderboard as KpiLeaderboard;
-use App\Livewire\Kpi\MyTasks as KpiMyTasks;
 use App\Livewire\Kpi\Templates as KpiTemplates;
 use App\Livewire\Order\Psi\Branch\StockUpdate;
 use App\Livewire\Orders\Config;
@@ -272,9 +269,10 @@ Route::middleware(['auth'])->group(function () {
 });
 
 Route::middleware(['auth'])->prefix('kpi')->name('kpi.')->group(function () {
-    Route::get('/', KpiDashboard::class)->name('dashboard');
-    Route::get('/dashboard', KpiDashboard::class)->name('dashboard.home');
-    Route::get('/tasks', KpiMyTasks::class)->name('tasks');
+    Route::get('/', [KpiDashboardController::class, 'index'])->name('dashboard');
+    Route::get('/dashboard', [KpiDashboardController::class, 'index'])->name('dashboard.home');
+    Route::get('/tasks', [KpiMyTasksController::class, 'index'])->name('tasks');
+    Route::post('/tasks/{instance}/submit', [KpiMyTasksController::class, 'submit'])->name('tasks.submit');
     Route::get('/audit', [App\Http\Controllers\Kpi\KpiAuditController::class, 'index'])->name('audit');
     Route::post('/audit/instance/{instance}/status', [App\Http\Controllers\Kpi\KpiAuditController::class, 'updateInstanceStatus'])->name('audit.instance.status');
     Route::post('/audit/step/{stepId}/approve', [App\Http\Controllers\Kpi\KpiAuditController::class, 'approveStep'])->name('audit.step.approve');
@@ -288,10 +286,8 @@ Route::middleware(['auth'])->prefix('kpi')->name('kpi.')->group(function () {
     Route::post('/audit/holiday/{id}/delete', [App\Http\Controllers\Kpi\KpiAuditController::class, 'destroyHoliday'])->name('audit.holiday.delete');
     Route::delete('/audit/holiday/{id}', [App\Http\Controllers\Kpi\KpiAuditController::class, 'destroyHoliday'])->name('audit.holiday.destroy');
     Route::get('/certificate', [KpiCertificateController::class, 'index'])->name('certificate');
-    Route::get('/exclusions', KpiExclusions::class)->name('exclusions');
     Route::get('/approvals', KpiApprovals::class)->name('approvals');
     Route::get('/associate-tasks', KpiAssociateTasks::class)->name('associate-tasks');
-    Route::get('/holidays', KpiHolidays::class)->middleware('can:kpiManageHolidays')->name('holidays');
     Route::get('/templates', [KpiGroupController::class, 'index'])->middleware('can:kpiManageTemplates')->name('templates');
     Route::post('/groups', [KpiGroupController::class, 'storeGroup'])->middleware('can:kpiManageTemplates')->name('groups.store');
     Route::put('/groups/{group}', [KpiGroupController::class, 'updateGroup'])->middleware('can:kpiManageTemplates')->name('groups.update');
@@ -319,7 +315,7 @@ Route::middleware(['auth'])->prefix('kpi')->name('kpi.')->group(function () {
     Route::get('/import-export/errors/{file}', [KpiImportExportController::class, 'downloadErrorReport'])
         ->middleware('can:kpiManageImports')
         ->name('import-export.errors');
-    Route::get('/leaderboard', KpiLeaderboard::class)->name('leaderboard');
+    Route::get('/leaderboard', fn () => redirect()->route('kpi.dashboard.home'))->name('leaderboard');
     Route::get('/manual', Manual::class)->middleware('can:kpiManageAssignments')->name('manual');
     Route::get('/certificate', [KpiCertificateController::class, 'index'])->name('certificate');
 });

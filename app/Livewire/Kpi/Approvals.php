@@ -324,6 +324,19 @@ class Approvals extends Component
                 return;
             }
 
+            // Auto-approve any duplicate subsequent pending step assigned to the exact same approver
+            $approvalSteps
+                ->filter(fn(KpiTaskApprovalStep $approvalStep) => $approvalStep->step_order > $lockedStep->step_order
+                    && $approvalStep->status === 'pending'
+                    && (int) $approvalStep->approver_user_id === (int) $lockedStep->approver_user_id)
+                ->each(function (KpiTaskApprovalStep $dupStep) use ($now, $remark): void {
+                    $dupStep->update([
+                        'status' => 'approved',
+                        'acted_at' => $now,
+                        'remark' => $remark,
+                    ]);
+                });
+
             $nextPendingStep = $approvalSteps
                 ->first(fn(KpiTaskApprovalStep $approvalStep) => $approvalStep->step_order > $lockedStep->step_order && $approvalStep->status === 'pending');
 

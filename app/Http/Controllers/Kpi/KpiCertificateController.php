@@ -72,8 +72,8 @@ class KpiCertificateController extends Controller
                 'overall' => $overall,
                 'groups' => $certificateGroups->map(fn ($g) => $this->serializeGroup($g))->values(),
             ],
-            'appendixRows' => $this->buildAppendixRows($selectedUser->id, $monthStart, $monthEnd),
-            'passedEvidenceRows' => $this->buildPassedEvidenceRows($selectedUser->id, $monthStart, $monthEnd),
+            'appendixRows' => $this->buildAppendixRows($selectedUser->id, $monthStart, $monthEnd, $auditService),
+            'passedEvidenceRows' => $this->buildPassedEvidenceRows($selectedUser->id, $monthStart, $monthEnd, $auditService),
             'selectedSubmission' => $selectedSubmission ? $this->serializeSubmission($selectedSubmission) : null,
             'isSuperAdmin' => Gate::allows('isSuperAdmin'),
             'canManageTemplates' => Gate::allows('kpiManageTemplates'),
@@ -172,7 +172,7 @@ class KpiCertificateController extends Controller
         return $today->lt($monthEnd) ? $today : $monthEnd->copy()->startOfDay();
     }
 
-    protected function buildAppendixRows(int $userId, Carbon $monthStart, Carbon $monthEnd): array
+    protected function buildAppendixRows(int $userId, Carbon $monthStart, Carbon $monthEnd, KpiMonthlyAuditService $auditService): array
     {
         $submissions = KpiTaskSubmission::query()
             ->with(['instance.template.group', 'instance.assignment.template.group', 'approvalSteps.approver'])
@@ -185,10 +185,18 @@ class KpiCertificateController extends Controller
                         ->whereDate('period_end', '>=', $monthStart->toDateString());
                 })
                 ->orWhereBetween('task_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
-                ->orWhereBetween('due_at', [$monthStart->startOfDay(), $monthEnd->endOfDay()])
-                ->orWhereBetween('submitted_at', [$monthStart->startOfDay(), $monthEnd->endOfDay()]);
+                ->orWhereBetween('due_at', [$monthStart->copy()->startOfDay(), $monthEnd->copy()->endOfDay()])
+                ->orWhere(function (Builder $sub) use ($monthStart, $monthEnd) {
+                    $sub->whereNull('task_date')
+                        ->whereNull('due_at')
+                        ->whereNull('period_end')
+                        ->whereNull('period_start')
+                        ->whereBetween('submitted_at', [$monthStart->copy()->startOfDay(), $monthEnd->copy()->endOfDay()]);
+                });
             }))
-            ->get();
+            ->get()
+            ->filter(fn (KpiTaskSubmission $submission) => $submission->instance && $auditService->instanceBelongsToMonth($submission->instance, $monthStart, $monthEnd))
+            ->values();
 
         return $submissions
             ->flatMap(function (KpiTaskSubmission $submission) {
@@ -209,7 +217,7 @@ class KpiCertificateController extends Controller
             ->all();
     }
 
-    protected function buildPassedEvidenceRows(int $userId, Carbon $monthStart, Carbon $monthEnd): array
+    protected function buildPassedEvidenceRows(int $userId, Carbon $monthStart, Carbon $monthEnd, KpiMonthlyAuditService $auditService): array
     {
         $submissions = KpiTaskSubmission::query()
             ->with(['images', 'instance.template.group', 'instance.assignment.template.group', 'approvalSteps.approver'])
@@ -222,11 +230,19 @@ class KpiCertificateController extends Controller
                         ->whereDate('period_end', '>=', $monthStart->toDateString());
                 })
                 ->orWhereBetween('task_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
-                ->orWhereBetween('due_at', [$monthStart->startOfDay(), $monthEnd->endOfDay()])
-                ->orWhereBetween('submitted_at', [$monthStart->startOfDay(), $monthEnd->endOfDay()]);
+                ->orWhereBetween('due_at', [$monthStart->copy()->startOfDay(), $monthEnd->copy()->endOfDay()])
+                ->orWhere(function (Builder $sub) use ($monthStart, $monthEnd) {
+                    $sub->whereNull('task_date')
+                        ->whereNull('due_at')
+                        ->whereNull('period_end')
+                        ->whereNull('period_start')
+                        ->whereBetween('submitted_at', [$monthStart->copy()->startOfDay(), $monthEnd->copy()->endOfDay()]);
+                });
             }))
             ->orderByDesc('submitted_at')
-            ->get();
+            ->get()
+            ->filter(fn (KpiTaskSubmission $submission) => $submission->instance && $auditService->instanceBelongsToMonth($submission->instance, $monthStart, $monthEnd))
+            ->values();
 
         return $submissions
             ->map(function (KpiTaskSubmission $submission) {

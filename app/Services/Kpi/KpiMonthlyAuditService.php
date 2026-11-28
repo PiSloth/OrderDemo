@@ -61,6 +61,31 @@ class KpiMonthlyAuditService
         ];
     }
 
+    public function instanceBelongedDate(KpiTaskInstance $instance): ?Carbon
+    {
+        $date = $instance->task_date
+            ?? $instance->due_at
+            ?? $instance->period_end
+            ?? $instance->period_start
+            ?? $instance->submitted_at;
+
+        return $date ? Carbon::parse($date)->startOfDay() : null;
+    }
+
+    public function instanceBelongsToMonth(KpiTaskInstance $instance, Carbon $monthStart, Carbon $monthEnd): bool
+    {
+        $belongedDate = $this->instanceBelongedDate($instance);
+
+        if (!$belongedDate) {
+            return false;
+        }
+
+        return $belongedDate->betweenIncluded(
+            $monthStart->copy()->startOfDay(),
+            $monthEnd->copy()->endOfDay()
+        );
+    }
+
     public function queryInstancesForUser(int $userId, Carbon $monthStart, Carbon $monthEnd): Collection
     {
         return KpiTaskInstance::query()
@@ -93,11 +118,18 @@ class KpiMonthlyAuditService
                         ->whereDate('due_at', '<=', $monthEnd->toDateString());
                 })
                 ->orWhere(function (Builder $sub) use ($monthStart, $monthEnd) {
-                    $sub->whereDate('submitted_at', '>=', $monthStart->toDateString())
+                    $sub->whereNull('task_date')
+                        ->whereNull('due_at')
+                        ->whereNull('period_end')
+                        ->whereNull('period_start')
+                        ->whereDate('submitted_at', '>=', $monthStart->toDateString())
                         ->whereDate('submitted_at', '<=', $monthEnd->toDateString());
                 });
             })
-            ->get();
+            ->get()
+            ->filter(fn (KpiTaskInstance $instance) => $this->instanceBelongsToMonth($instance, $monthStart, $monthEnd))
+            ->values()
+            ->toBase();
     }
 
     public function resolveAssignments(int $userId, Carbon $monthStart, Carbon $monthEnd, Collection $instances): Collection
@@ -119,7 +151,7 @@ class KpiMonthlyAuditService
 
         $activeTemplateIds = $activeAssignments->map(fn ($a) => $a->task_template_id ?? $a->template?->id)->filter()->unique()->all();
 
-        $instanceTemplateIds = $instances->map(function (KpiTaskInstance $inst) {
+        $instanceTemplateIds = $instances->toBase()->map(function (KpiTaskInstance $inst) {
             return $inst->task_template_id
                 ?? $inst->template?->id
                 ?? $inst->assignment?->task_template_id
@@ -223,7 +255,7 @@ class KpiMonthlyAuditService
         $exclusionMaps = $this->availability->exclusionMapsForUser($userId, $monthStart, $monthEnd);
         $daysCarbon = collect(range(1, $monthEnd->day))->map(fn (int $day) => $monthStart->copy()->day($day));
 
-        $rows = $assignments->map(function (KpiTaskAssignment $assignment) use ($instances, $daysCarbon, $holidayMap, $exclusionMaps, $evaluationEnd): array {
+        $rows = $assignments->map(function (KpiTaskAssignment $assignment) use ($instances, $daysCarbon, $holidayMap, $exclusionMaps, $monthStart, $evaluationEnd): array {
             $assignmentInstances = $this->filterInstancesForAssignment($instances, $assignment)->values();
 
             $instanceGroup = $assignmentInstances->first(fn ($inst) => !empty($inst->kpi_group_id) && !empty($inst->group))?->group
@@ -236,7 +268,7 @@ class KpiMonthlyAuditService
                 ?? $assignmentInstances->first(fn ($inst) => !empty($inst->assignment?->template))?->assignment?->template;
 
             $cells = $daysCarbon->map(fn (Carbon $day) => $this->buildCell($assignment, $assignmentInstances, $day, $holidayMap, $exclusionMaps));
-            $summary = $this->buildSummary($assignment, $assignmentInstances, $cells, $evaluationEnd);
+            $summary = $this->buildSummary($assignment, $assignmentInstances, $cells, $evaluationEnd, $monthStart);
             $ruleEvaluation = $this->ruleEvaluator->evaluateTemplate($template?->rule, [
                 'pass_rate' => (float) ($summary['percentage'] ?? 0),
                 'failed_count' => (int) ($summary['failed'] ?? 0),
@@ -509,13 +541,43 @@ class KpiMonthlyAuditService
     public function markerForInstanceOnDate(KpiTaskInstance $instance, string $dateKey): ?array
     {
         $status = (string) $instance->status;
-        $latestSubmissionDate = $instance->latestSubmission?->submitted_at?->toDateString()
-            ?? $instance->submitted_at?->toDateString();
-        $anchorDate = $latestSubmissionDate
-            ?? $instance->task_date?->toDateString()
-            ?? $instance->due_at?->toDateString()
+        $belongedDate = $this->instanceBelongedDate($instance);
+        $belongedDateString = $belongedDate?->toDateString();
+        $belongedMonth = $belongedDate?->format('Y-m');
+
+        $dueDate = $instance->due_at ? Carbon::parse($instance->due_at)->startOfDay() : null;
+        $dueDateInBelongedMonth = ($dueDate && $belongedMonth && $dueDate->format('Y-m') === $belongedMonth)
+            ? $dueDate->toDateString()
+            : null;
+        $belongedPinDate = $dueDateInBelongedMonth ?? $belongedDateString ?? $instance->created_at?->toDateString();
+
+        $latestSubmissionAt = $instance->latestSubmission?->submitted_at ?? $instance->submitted_at;
+        $latestSubmissionDate = $latestSubmissionAt?->toDateString();
+        $latestSubmissionMonth = $latestSubmissionAt?->format('Y-m');
+
+        $frequency = $instance->template?->frequency
+            ?? $instance->assignment?->template?->frequency
+            ?? $instance->period_type;
+
+        // Option A:
+        // - Daily tasks stay anchored on their belonged task_date so late submissions don't shift days.
+        // - Non-daily tasks use submitted_at if submitted within the same belonged month;
+        //   if submitted overdue in another month, pin to the belonged/due date within the belonged month.
+        if ($frequency === 'daily') {
+            $submissionDisplayDate = $belongedDateString ?? $belongedPinDate;
+        } elseif ($latestSubmissionDate && $belongedMonth && $latestSubmissionMonth === $belongedMonth) {
+            $submissionDisplayDate = $latestSubmissionDate;
+        } elseif ($latestSubmissionDate && !$belongedMonth) {
+            $submissionDisplayDate = $latestSubmissionDate;
+        } else {
+            $submissionDisplayDate = $belongedPinDate;
+        }
+
+        $anchorDate = $belongedDateString
+            ?? $dueDate?->toDateString()
             ?? $instance->period_end?->toDateString()
             ?? $instance->period_start?->toDateString()
+            ?? $latestSubmissionDate
             ?? $instance->created_at?->toDateString();
 
         if (
@@ -523,7 +585,7 @@ class KpiMonthlyAuditService
             && Carbon::parse($instance->due_at)->lt(now())
             && in_array($status, ['pending', 'rejected'], true)
         ) {
-            $overdueDate = Carbon::parse($instance->due_at)->toDateString();
+            $overdueDate = $dueDateInBelongedMonth ?? $belongedDateString ?? Carbon::parse($instance->due_at)->toDateString();
 
             if ($overdueDate === $dateKey) {
                 return [
@@ -536,11 +598,11 @@ class KpiMonthlyAuditService
         }
 
         $markDate = match ($status) {
-            'passed', 'failed_late', 'rejected' => $latestSubmissionDate ?? $anchorDate,
-            'failed_missed' => $instance->due_at?->toDateString() ?? $instance->task_date?->toDateString() ?? $anchorDate,
-            'waiting_first_approval', 'waiting_final_approval', 'first_approval', 'final_approval', 'waiting_approval', 'submitted', 'pending_approval' => $latestSubmissionDate ?? $anchorDate,
+            'passed', 'failed_late', 'rejected' => $submissionDisplayDate ?? $anchorDate,
+            'failed_missed' => $belongedPinDate ?? $anchorDate,
+            'waiting_first_approval', 'waiting_final_approval', 'first_approval', 'final_approval', 'waiting_approval', 'submitted', 'pending_approval' => $submissionDisplayDate ?? $anchorDate,
             'pending' => $anchorDate,
-            default => $latestSubmissionDate ?? $anchorDate,
+            default => $submissionDisplayDate ?? $anchorDate,
         };
 
         if ($markDate !== $dateKey) {
@@ -673,21 +735,28 @@ class KpiMonthlyAuditService
         KpiTaskAssignment $assignment,
         Collection $instances,
         Collection $cells,
-        Carbon $evaluationEnd
+        Carbon $evaluationEnd,
+        ?Carbon $monthStart = null
     ): array {
         if ($assignment->template?->frequency === 'daily') {
             return $this->buildDailySummary($cells, $evaluationEnd);
         }
 
-        $eligibleInstances = $instances
-            ->filter(function (KpiTaskInstance $instance) use ($evaluationEnd): bool {
-                $anchorDate = $instance->task_date
-                    ?? $instance->period_start
-                    ?? $instance->period_end
-                    ?? $instance->due_at
-                    ?? $instance->submitted_at;
+        $monthStartDay = $monthStart?->copy()->startOfDay();
 
-                return $anchorDate ? $anchorDate->copy()->startOfDay()->lte($evaluationEnd) : false;
+        $eligibleInstances = $instances
+            ->filter(function (KpiTaskInstance $instance) use ($evaluationEnd, $monthStartDay): bool {
+                $anchorDate = $this->instanceBelongedDate($instance);
+
+                if (!$anchorDate) {
+                    return false;
+                }
+
+                if ($monthStartDay && $anchorDate->lt($monthStartDay)) {
+                    return false;
+                }
+
+                return $anchorDate->lte($evaluationEnd);
             })
             ->values();
 

@@ -23,15 +23,12 @@ export default function KpiLayout({ children, title }) {
         { label: 'My Tasks', href: '/kpi/tasks' },
         { label: 'Audit', href: '/kpi/audit' },
         { label: 'Certificate', href: '/kpi/certificate' },
-        { label: 'Exclusions', href: '/kpi/exclusions' },
         { label: 'Approvals', href: '/kpi/approvals' },
         { label: 'Associate Tasks', href: '/kpi/associate-tasks' },
-        { label: 'Holidays', href: '/kpi/holidays', show: can.kpiManageHolidays },
         { label: 'Templates', href: '/kpi/templates', show: can.kpiManageTemplates },
         { label: 'Assignments', href: '/kpi/assignments', show: can.kpiManageAssignments },
         { label: 'KPI Manual', href: '/kpi/manual', show: can.kpiManageAssignments },
         { label: 'Import / Export', href: '/kpi/import-export', show: can.kpiManageImports },
-        { label: 'Leaderboard', href: '/kpi/leaderboard' },
     ];
 
     return (

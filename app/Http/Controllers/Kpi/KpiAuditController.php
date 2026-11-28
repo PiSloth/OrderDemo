@@ -71,15 +71,10 @@ class KpiAuditController extends Controller
 
             $totalPendingByUser[$uid] = ($totalPendingByUser[$uid] ?? 0) + 1;
 
-            $anchorDate = $inst->task_date
-                ?? $inst->period_start
-                ?? $inst->period_end
-                ?? $inst->due_at
-                ?? $inst->submitted_at;
+            $belongedDate = $auditService->instanceBelongedDate($inst);
 
-            if ($anchorDate) {
-                $c = Carbon::parse($anchorDate);
-                if ($c->betweenIncluded($monthStart, $monthEnd)) {
+            if ($belongedDate) {
+                if ($belongedDate->betweenIncluded($monthStart->copy()->startOfDay(), $monthEnd->copy()->endOfDay())) {
                     $monthPendingByUser[$uid] = ($monthPendingByUser[$uid] ?? 0) + 1;
                 }
             } else {
@@ -488,6 +483,15 @@ class KpiAuditController extends Controller
 
             $now = now();
             $step->update(['status' => 'approved', 'acted_at' => $now, 'remark' => $remark ?: null]);
+
+            // Auto-approve any duplicate subsequent pending step assigned to the exact same approver
+            $allSteps
+                ->filter(fn($s) => ($s->step_order ?? $s->step) > ($step->step_order ?? $step->step)
+                    && $s->status === 'pending'
+                    && (int) $s->approver_user_id === (int) $step->approver_user_id)
+                ->each(function ($dupStep) use ($now, $remark) {
+                    $dupStep->update(['status' => 'approved', 'acted_at' => $now, 'remark' => $remark ?: null]);
+                });
 
             $nextPending = $allSteps->first(
                 fn($s) => ($s->step_order ?? $s->step) > ($step->step_order ?? $step->step) && $s->status === 'pending'

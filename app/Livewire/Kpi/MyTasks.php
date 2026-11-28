@@ -844,7 +844,7 @@ class MyTasks extends Component
                     'status' => 'pending',
                 ]);
 
-                if ($instance->assignment?->final_approver_user_id) {
+                if ($instance->assignment?->final_approver_user_id && (int) $instance->assignment->final_approver_user_id !== (int) $instance->assignment->first_approver_user_id) {
                     $submission->approvalSteps()->create([
                         'step_order' => 2,
                         'approver_user_id' => $instance->assignment->final_approver_user_id,
@@ -929,7 +929,7 @@ class MyTasks extends Component
                 'status' => 'pending',
             ]);
 
-            if ($instance->assignment?->final_approver_user_id) {
+            if ($instance->assignment?->final_approver_user_id && (int) $instance->assignment->final_approver_user_id !== (int) $instance->assignment->first_approver_user_id) {
                 $submission->approvalSteps()->create([
                     'step_order' => 2,
                     'approver_user_id' => $instance->assignment->final_approver_user_id,
@@ -1013,7 +1013,7 @@ class MyTasks extends Component
                     'status' => 'pending',
                 ]);
 
-                if ($linkedInstance->assignment?->final_approver_user_id) {
+                if ($linkedInstance->assignment?->final_approver_user_id && (int) $linkedInstance->assignment->final_approver_user_id !== (int) $linkedInstance->assignment->first_approver_user_id) {
                     $linkedSubmission->approvalSteps()->create([
                         'step_order' => 2,
                         'approver_user_id' => $linkedInstance->assignment->final_approver_user_id,

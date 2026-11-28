@@ -145,24 +145,22 @@ class TaskComment extends Model
         }
 
         // The user who created the action step request cannot approve their own request (unless negotiating counter-offer)
-        if (!$this->isInNegotiation() && $this->user_id === $userId) {
+        if (!$this->isInNegotiation() && (int) $this->user_id === (int) $userId) {
             return false;
         }
 
         if ($this->isDueDateChangeRequest() || $this->isStatusChangeRequest()) {
-            // Task creator / requester can approve
-            if ($task->created_by_user_id && (int) $task->created_by_user_id === (int) $userId) {
+            // Task creator / requester or requester's department (including requested_by_department_id) can approve
+            if ($task->isRequester($user)) {
                 return true;
             }
 
-            // Users in the task creator / requester's department can approve
-            if ($task->createdByUser && $task->createdByUser->department_id && (int) $user->department_id === (int) $task->createdByUser->department_id) {
-                return true;
-            }
-
-            // Legacy fallback when created_by_user_id is absent
-            if (!$task->created_by_user_id && $task->requested_by_department_id && (int) $user->department_id === (int) $task->requested_by_department_id) {
-                return true;
+            // For due date changes requested by a requester (not resolver), allow the resolver / resolver's department to accept/reject
+            if ($this->isDueDateChangeRequest()) {
+                $commentAuthor = $this->user;
+                if ($commentAuthor && $task->isRequester($commentAuthor) && !$task->isResolver($commentAuthor) && $task->isResolver($user)) {
+                    return true;
+                }
             }
 
             // If in counter-offer negotiation, allow the other party (resolver or requester) who did not make the last proposal to respond
@@ -179,12 +177,15 @@ class TaskComment extends Model
         if ($this->isResolverChangeRequest()) {
             $targetUserId = $this->action_data['new_assigned_user_id'] ?? null;
             if ($targetUserId) {
+                if ((int) $targetUserId === (int) $userId) {
+                    return true;
+                }
                 $targetUser = User::find($targetUserId);
-                if ($targetUser && $targetUser->department_id && $user->department_id === $targetUser->department_id) {
+                if ($targetUser && $targetUser->department_id && $user->department_id && (int) $user->department_id === (int) $targetUser->department_id) {
                     return true;
                 }
             }
-            return $task->created_by_user_id === $userId;
+            return $task->isRequester($user);
         }
 
         return false;

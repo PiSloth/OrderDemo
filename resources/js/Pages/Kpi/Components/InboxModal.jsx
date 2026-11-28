@@ -138,8 +138,8 @@ export default function InboxModal({
 
     return createPortal(
         <div
-            style={{ position: 'fixed', inset: 0, zIndex: 9000, backgroundColor: 'rgba(2,6,23,0.85)', scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-            className="fixed inset-0 z-[9000] w-screen h-screen bg-slate-950/85 backdrop-blur-md flex flex-col p-0 m-0 overflow-hidden no-scrollbar"
+            style={{ position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, zIndex: 9000, backgroundColor: 'rgba(2,6,23,0.85)', scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+            className="zoom-fullscreen-modal fixed inset-0 z-[9000] bg-slate-950/85 backdrop-blur-md flex flex-col p-0 m-0 overflow-hidden no-scrollbar"
         >
             <div className="w-full h-full bg-white dark:bg-slate-900 flex flex-col overflow-hidden rounded-none shadow-none no-scrollbar">
                 {/* 1. Full Screen Header Bar */}

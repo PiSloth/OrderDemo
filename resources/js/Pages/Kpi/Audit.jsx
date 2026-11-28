@@ -475,13 +475,13 @@ export default function Audit({
                                 Request
                             </button>
 
-                            {/* ── Inbox button (approvers only) ── */}
-                            {canApproveExclusions && (
+                            {/* ── Inbox button (approvers & holiday managers) ── */}
+                            {(canApproveExclusions || canManageHolidays) && (
                                 <button
                                     type="button"
                                     onClick={() => setInboxOpen(true)}
                                     className="relative flex items-center gap-1.5 h-10 px-3.5 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold hover:border-amber-400 hover:text-amber-600 transition shadow-xs cursor-pointer"
-                                    title="View pending exclusion requests"
+                                    title="View exclusion requests and holidays"
                                 >
                                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />

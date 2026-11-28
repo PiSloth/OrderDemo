@@ -39,15 +39,12 @@
             ['label' => 'My Tasks', 'route' => 'kpi.tasks', 'gate' => null],
             ['label' => 'Audit', 'route' => 'kpi.audit', 'gate' => null],
             ['label' => 'Certificate', 'route' => 'kpi.certificate', 'gate' => null],
-            ['label' => 'Exclusions', 'route' => 'kpi.exclusions', 'gate' => null],
             ['label' => 'Approvals', 'route' => 'kpi.approvals', 'gate' => null],
             ['label' => 'Associate Tasks', 'route' => 'kpi.associate-tasks', 'gate' => null],
-            ['label' => 'Holidays', 'route' => 'kpi.holidays', 'gate' => 'kpiManageHolidays'],
             ['label' => 'Templates', 'route' => 'kpi.templates', 'gate' => 'kpiManageTemplates'],
             ['label' => 'Assignments', 'route' => 'kpi.assignments', 'gate' => 'kpiManageAssignments'],
             ['label' => 'KPI Manual', 'route' => 'kpi.manual', 'gate' => 'kpiManageAssignments'],
             ['label' => 'Import / Export', 'route' => 'kpi.import-export', 'gate' => 'kpiManageImports'],
-            ['label' => 'Leaderboard', 'route' => 'kpi.leaderboard', 'gate' => null],
         ];
     @endphp
 

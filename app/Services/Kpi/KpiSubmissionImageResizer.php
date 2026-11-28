@@ -22,13 +22,28 @@ class KpiSubmissionImageResizer
             throw new RuntimeException('Unable to read uploaded image.');
         }
 
+        [$width, $height, $imageType] = getimagesizefromstring($binary);
+
+        // Fast-path: if the frontend already resized & compressed the image within bounds,
+        // store directly without decoding/re-encoding through GD.
+        if (
+            in_array($imageType, [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)
+            && max($width, $height) <= $maxDimension
+            && strlen($binary) <= 512 * 1024
+        ) {
+            $extension = $this->extensionForType($imageType);
+            $path = 'kpi-task-submissions/' . now()->format('Y/m') . '/' . Str::uuid() . '.' . $extension;
+            Storage::disk('public')->put($path, $binary);
+
+            return $path;
+        }
+
         $source = imagecreatefromstring($binary);
 
         if (!$source) {
             throw new RuntimeException('Unable to process uploaded image.');
         }
 
-        [$width, $height, $imageType] = getimagesizefromstring($binary);
         $scale = min(1, $maxDimension / max($width, $height));
         $targetWidth = max(1, (int) round($width * $scale));
         $targetHeight = max(1, (int) round($height * $scale));

@@ -200,16 +200,14 @@ export default function AuditDetailModal({
 
     return createPortal(
         <>
-            {/* Main Inspection Modal */}
+            {/* Main Inspection Modal (Full-Page, counter-zoomed under html { zoom: 0.75 }) */}
             <div
-                style={{ position: 'fixed', inset: 0, zIndex: 9100, backgroundColor: 'rgba(2,6,23,0.65)', scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-                className={`overflow-y-auto no-scrollbar flex items-start justify-center py-6 px-4 backdrop-blur-sm ${selectedPhotoIndex !== null ? 'hidden' : ''}`}
-                onClick={onClose}
+                style={{ position: 'fixed', top: 0, right: 0, bottom: 0, left: 0, zIndex: 9100, scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+                className={`zoom-fullscreen-modal bg-white dark:bg-slate-900 flex flex-col overflow-hidden no-scrollbar ${selectedPhotoIndex !== null ? 'hidden' : ''}`}
             >
                 <div
                     style={{ position: 'relative', zIndex: 9101, scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-                    className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col my-auto no-scrollbar"
-                    onClick={(e) => e.stopPropagation()}
+                    className="w-full h-full bg-white dark:bg-slate-900 flex flex-col overflow-hidden no-scrollbar"
                 >
 
                     {/* ── Status type filter pills & My Approval check button ── */}
@@ -363,7 +361,8 @@ export default function AuditDetailModal({
                     </div>
 
                     {/* ── Body ── */}
-                    <div className="p-6 space-y-6">
+                    <div className="flex-1 overflow-y-auto no-scrollbar">
+                        <div className="max-w-5xl mx-auto w-full p-6 sm:p-8 space-y-6">
                         {/* Template Description & Guidelines */}
                         {(template.description || template.guideline) && (
                             <div className="p-4 rounded-xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/40 space-y-3">
@@ -604,6 +603,7 @@ export default function AuditDetailModal({
                                 </div>
                             </form>
                         )}
+                        </div>
                     </div>
                 </div>
             </div>
