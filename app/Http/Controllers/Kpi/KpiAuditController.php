@@ -500,17 +500,34 @@ class KpiAuditController extends Controller
             if ($nextPending) {
                 $submission->update(['status' => 'waiting_final_approval', 'first_approved_at' => $submission->first_approved_at ?: $now]);
                 $submission->instance->update(['status' => 'waiting_final_approval', 'failure_reason' => null]);
+                KpiTaskInstance::syncApprovalForTodoList(
+                    $submission->instance,
+                    'waiting_final_approval',
+                    (int) ($step->step_order ?? $step->step),
+                    $now,
+                    $remark ?: null
+                );
                 return;
             }
 
             $finalStatus = $submission->is_late ? 'failed_late' : 'passed';
+            $finalReason = $submission->is_late ? 'Approved after cutoff time.' : null;
             $submission->update(['status' => 'approved', 'first_approved_at' => $submission->first_approved_at ?: $now, 'final_approved_at' => $now, 'rejection_reason' => null]);
-            KpiTaskInstance::syncStatusForTodoList($submission->instance, [
+            $submission->instance->update([
                 'status' => $finalStatus,
                 'final_outcome' => $finalStatus,
                 'finalized_at' => $now,
-                'failure_reason' => $submission->is_late ? 'Approved after cutoff time.' : null,
+                'failure_reason' => $finalReason,
             ]);
+            KpiTaskInstance::syncApprovalForTodoList(
+                $submission->instance,
+                'final_approved',
+                (int) ($step->step_order ?? $step->step),
+                $now,
+                $remark ?: null,
+                $finalStatus,
+                $finalReason
+            );
             \App\Models\TodoList::syncKpiApproval($submission->instance);
         });
 
@@ -546,6 +563,13 @@ class KpiAuditController extends Controller
 
             $submission->update(['status' => 'rejected', 'rejection_reason' => $remark]);
             $submission->instance->update(['status' => 'rejected', 'failure_reason' => $remark, 'final_outcome' => null, 'finalized_at' => null]);
+            KpiTaskInstance::syncApprovalForTodoList(
+                $submission->instance,
+                'rejected',
+                (int) ($step->step_order ?? $step->step),
+                $now,
+                $remark
+            );
         });
 
         return redirect()->back()->with('message', 'Submission rejected.');

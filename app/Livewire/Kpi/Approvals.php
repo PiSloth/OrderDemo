@@ -321,6 +321,14 @@ class Approvals extends Component
                     'finalized_at' => null,
                 ]);
 
+                KpiTaskInstance::syncApprovalForTodoList(
+                    $submission->instance,
+                    'rejected',
+                    (int) $lockedStep->step_order,
+                    $now,
+                    $remark
+                );
+
                 return;
             }
 
@@ -351,6 +359,14 @@ class Approvals extends Component
                     'failure_reason' => null,
                 ]);
 
+                KpiTaskInstance::syncApprovalForTodoList(
+                    $submission->instance,
+                    'waiting_final_approval',
+                    (int) $lockedStep->step_order,
+                    $now,
+                    $remark
+                );
+
                 return;
             }
 
@@ -364,12 +380,22 @@ class Approvals extends Component
                 'rejection_reason' => null,
             ]);
 
-            KpiTaskInstance::syncStatusForTodoList($submission->instance, [
+            $submission->instance->update([
                 'status' => $finalStatus,
                 'final_outcome' => $finalStatus,
                 'finalized_at' => $now,
                 'failure_reason' => $finalReason,
             ]);
+
+            KpiTaskInstance::syncApprovalForTodoList(
+                $submission->instance,
+                'final_approved',
+                (int) $lockedStep->step_order,
+                $now,
+                $remark,
+                $finalStatus,
+                $finalReason
+            );
 
             \App\Models\TodoList::syncKpiApproval($submission->instance);
         });

@@ -124,6 +124,17 @@ class KpiMyTasksController extends Controller
             ? TodoList::with('status')->whereIn('kpi_task_instance_id', $orphanOnDemandIds)->get()->keyBy('kpi_task_instance_id')
             : collect();
 
+        // Batch-check if any sibling instance for the same todo_list_id is already submitted/finalized
+        $todoListIds = $instances->pluck('todo_list_id')->filter()->unique()->values()->all();
+        $lockedTodoListIds = !empty($todoListIds)
+            ? KpiTaskInstance::query()
+                ->whereIn('todo_list_id', $todoListIds)
+                ->whereIn('status', ['waiting_first_approval', 'waiting_final_approval', 'passed', 'failed_late', 'failed_missed'])
+                ->pluck('todo_list_id')
+                ->unique()
+                ->flip()
+            : collect();
+
         $canModify = (int) $authUser->id === $targetUserId;
         $now = now();
         $todayStart = $now->copy()->startOfDay();
@@ -132,8 +143,9 @@ class KpiMyTasksController extends Controller
 
         $openTasks = $instances
             ->filter(fn (KpiTaskInstance $inst) => !$this->isFinalized($inst))
-            ->map(function (KpiTaskInstance $instance) use ($linkedTodosByInstanceId, $canModify, $isSuperAdmin, $now, $todayStart, $todayEnd, $todayStr) {
+            ->map(function (KpiTaskInstance $instance) use ($linkedTodosByInstanceId, $lockedTodoListIds, $canModify, $isSuperAdmin, $now, $todayStart, $todayEnd, $todayStr) {
                 $todoClosed = $this->isTodoTaskClosed($instance, $linkedTodosByInstanceId);
+                $todoAlreadySubmitted = $instance->todo_list_id !== null && $lockedTodoListIds->has($instance->todo_list_id);
                 $isOverdue = $instance->due_at ? Carbon::parse($instance->due_at)->lt($now) : false;
                 $isWaitingApproval = Str::startsWith((string) $instance->status, 'waiting_');
                 $isRejected = $instance->status === 'rejected';
@@ -156,6 +168,7 @@ class KpiMyTasksController extends Controller
 
                 $canSubmit = $canModify
                     && $todoClosed
+                    && !$todoAlreadySubmitted
                     && !($template?->requires_table)
                     && (!$windowClosed || $isOnDemand)
                     && in_array($instance->status, ['pending', 'rejected'], true);
@@ -369,6 +382,34 @@ class KpiMyTasksController extends Controller
             }
 
             DB::transaction(function () use ($instance, $storedPaths, $photos, $photoTitles, $photoRemarks, $employeeRemark): void {
+                // Enforce single-submitter lock across all associated staff for the same Todo task
+                if ($instance->todo_list_id !== null) {
+                    $alreadySubmittedSibling = KpiTaskInstance::query()
+                        ->where('todo_list_id', $instance->todo_list_id)
+                        ->with('user:id,name')
+                        ->lockForUpdate()
+                        ->get()
+                        ->first(fn (KpiTaskInstance $inst) => in_array(
+                            $inst->status,
+                            ['waiting_first_approval', 'waiting_final_approval', 'passed', 'failed_late', 'failed_missed'],
+                            true
+                        ));
+
+                    if ($alreadySubmittedSibling) {
+                        $byName = $alreadySubmittedSibling->user?->name ?? 'another staff member';
+                        throw ValidationException::withMessages([
+                            'task' => "This Todo task has already been submitted by {$byName}. Duplicate submission is not allowed.",
+                        ]);
+                    }
+                } else {
+                    $freshInstance = KpiTaskInstance::query()->whereKey($instance->id)->lockForUpdate()->firstOrFail();
+                    if (!in_array($freshInstance->status, ['pending', 'rejected'], true)) {
+                        throw ValidationException::withMessages([
+                            'task' => 'This task has already been submitted.',
+                        ]);
+                    }
+                }
+
                 $submittedAt = now();
                 $sequence = (int) $instance->submissions()->max('sequence') + 1;
 
