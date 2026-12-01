@@ -57,6 +57,9 @@ class HandleInertiaRequests extends Middleware
                 'can' => [
                     'isSuperAdmin' => $request->user() ? $request->user()->can('isSuperAdmin') : false,
                     'kpiManageTemplates' => $request->user() ? $request->user()->can('kpiManageTemplates') : false,
+                    'kpiManageAssignments' => $request->user() ? $request->user()->can('kpiManageAssignments') : false,
+                    'kpiManageImports' => $request->user() ? $request->user()->can('kpiManageImports') : false,
+                    'manageOperationTitles' => $request->user() ? $request->user()->can('manageOperationTitles') : false,
                     'itSatisfactionView' => $request->user() ? (in_array(strtolower($request->user()->role ?? ''), ['super admin', 'super_admin', 'admin']) || $request->user()->can('it.satisfaction.view')) : false,
                     'itSatisfactionCreate' => $request->user() ? (in_array(strtolower($request->user()->role ?? ''), ['super admin', 'super_admin', 'admin']) || $request->user()->can('it.satisfaction.create')) : false,
                     'itSatisfactionUpdate' => $request->user() ? (in_array(strtolower($request->user()->role ?? ''), ['super admin', 'super_admin', 'admin']) || $request->user()->can('it.satisfaction.update')) : false,

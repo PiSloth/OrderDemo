@@ -118,6 +118,27 @@ function getInitials(name) {
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+function UserAvatarImage({ src, name, className = 'w-7 h-7' }) {
+    const [imgError, setImgError] = useState(false);
+
+    useEffect(() => {
+        setImgError(false);
+    }, [src]);
+
+    if (src && !imgError) {
+        return (
+            <img
+                src={src}
+                alt={name || 'User'}
+                onError={() => setImgError(true)}
+                className={`${className} rounded-full object-cover`}
+            />
+        );
+    }
+
+    return <span>{getInitials(name)}</span>;
+}
+
 export default function AuditDetailModal({
     isOpen,
     onClose,
@@ -508,10 +529,14 @@ export default function AuditDetailModal({
                                                 <button
                                                     type="button"
                                                     onClick={() => setActiveApproverTooltipId(tooltipOpen ? null : step.id)}
-                                                    className={`w-7 h-7 rounded-full border-2 flex items-center justify-center text-[10px] font-extrabold transition cursor-pointer shrink-0 ${avatarRing}`}
+                                                    className={`w-8 h-8 rounded-full border-2 overflow-hidden flex items-center justify-center text-[10px] font-extrabold transition cursor-pointer shrink-0 ${avatarRing}`}
                                                     title={`${approverName} (${step.status})`}
                                                 >
-                                                    {getInitials(approverName)}
+                                                    <UserAvatarImage
+                                                        src={step.approver?.profile_photo_url}
+                                                        name={approverName}
+                                                        className="w-full h-full"
+                                                    />
                                                 </button>
 
                                                 {/* >= md: show name inline */}
@@ -624,10 +649,19 @@ export default function AuditDetailModal({
                                     </span>
                                 )}
                                 {latestSubmission && (
-                                    <span className="ml-auto text-[11px]">
-                                        Submitted by <strong className="text-slate-700 dark:text-slate-200">{latestSubmission.submitted_by?.name || 'User'}</strong>
-                                        {' • '}
-                                        {latestSubmission.submitted_at ? new Date(latestSubmission.submitted_at).toLocaleString() : 'N/A'}
+                                    <span className="ml-auto inline-flex items-center gap-1.5 text-[11px]">
+                                        <span className="w-5 h-5 rounded-full overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-[9px] font-bold text-slate-600 dark:text-slate-300 shrink-0">
+                                            <UserAvatarImage
+                                                src={latestSubmission.submitted_by?.profile_photo_url}
+                                                name={latestSubmission.submitted_by?.name || 'User'}
+                                                className="w-full h-full"
+                                            />
+                                        </span>
+                                        <span>
+                                            Submitted by <strong className="text-slate-700 dark:text-slate-200">{latestSubmission.submitted_by?.name || 'User'}</strong>
+                                            {' • '}
+                                            {latestSubmission.submitted_at ? new Date(latestSubmission.submitted_at).toLocaleString() : 'N/A'}
+                                        </span>
                                     </span>
                                 )}
                             </div>

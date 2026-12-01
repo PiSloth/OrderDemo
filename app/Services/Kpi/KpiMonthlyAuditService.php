@@ -700,6 +700,7 @@ class KpiMonthlyAuditService
                 'submitted_by' => $latest->submittedBy ? [
                     'id' => $latest->submittedBy->id,
                     'name' => $latest->submittedBy->name,
+                    'profile_photo_url' => $latest->submittedBy->profile_photo_url ?? null,
                 ] : null,
                 'images' => $latest->images ? $latest->images->map(fn ($img) => [
                     'id' => $img->id,
@@ -720,6 +721,7 @@ class KpiMonthlyAuditService
                     'approver' => $step->approver ? [
                         'id' => $step->approver->id,
                         'name' => $step->approver->name,
+                        'profile_photo_url' => $step->approver->profile_photo_url ?? null,
                     ] : null,
                 ])->all() : [],
             ] : null,
