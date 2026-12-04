@@ -73,11 +73,86 @@ class MobileAuthController extends Controller
     }
 
     /**
+     * Update authenticated user's profile and optionally change password.
+     * Revokes all other Sanctum tokens whenever the password is changed.
+     */
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'name' => 'sometimes|required|string|max:255',
+            'current_password' => 'required_with:password|string',
+            'password' => 'nullable|string|min:8|confirmed',
+        ]);
+
+        if (!empty($validated['password'])) {
+            if (!Hash::check($validated['current_password'], $user->password)) {
+                throw ValidationException::withMessages([
+                    'current_password' => ['The provided current password is incorrect.'],
+                ]);
+            }
+
+            $user->password = Hash::make($validated['password']);
+        }
+
+        if (isset($validated['name'])) {
+            $user->name = $validated['name'];
+        }
+
+        $user->save();
+
+        // Revoke all other Sanctum tokens when the user changes their password
+        if (!empty($validated['password'])) {
+            $currentTokenId = $user->currentAccessToken()?->id;
+
+            $user->tokens()
+                ->when($currentTokenId, fn ($query) => $query->where('id', '!=', $currentTokenId))
+                ->delete();
+        }
+
+        return response()->json([
+            'message' => 'Profile updated successfully.',
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'role' => $user->role,
+                'department' => $user->department?->name,
+                'position' => $user->position?->name,
+            ],
+        ]);
+    }
+
+    /**
+     * Register or update the authenticated user's Expo push notification token.
+     */
+    public function registerPushToken(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'expo_push_token' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $user = $request->user();
+        $user->expo_push_token = $validated['expo_push_token'] ?: null;
+        $user->save();
+
+        return response()->json([
+            'message' => 'Push token updated.',
+        ]);
+    }
+
+    /**
      * Logout and revoke current token.
      */
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()->delete();
+        $user = $request->user();
+        if ($user) {
+            $user->expo_push_token = null;
+            $user->save();
+            $user->currentAccessToken()?->delete();
+        }
 
         return response()->json([
             'message' => 'Successfully logged out.',

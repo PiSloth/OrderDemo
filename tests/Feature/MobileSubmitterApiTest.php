@@ -131,5 +131,83 @@ class MobileSubmitterApiTest extends TestCase
         ]);
     }
 
+    public function test_approver_can_review_reject_and_approve_resubmitted_kpi_task(): void
+    {
+        Storage::fake('public');
+
+        $submitter = $this->createTestUser();
+        $approver = $this->createTestUser();
+        $task = $this->createTestTaskInstance($submitter);
+
+        $task->assignment->update([
+            'first_approver_user_id' => $approver->id,
+        ]);
+
+        // 1. Submitter submits with photo + label + remark
+        $photo1 = UploadedFile::fake()->image('tray_1.jpg', 800, 600);
+        $this->actingAs($submitter, 'sanctum')
+            ->postJson("/api/v1/mobile/tasks/{$task->id}/submit", [
+                'remark' => 'Initial showcase check.',
+                'images' => [$photo1],
+                'image_titles' => ['Gold Tray Front'],
+                'image_remarks' => ['All trays aligned'],
+            ])
+            ->assertStatus(200);
+
+        $this->assertEquals('waiting_first_approval', $task->fresh()->status);
+
+        // 2. Approver sees submission in awaiting approvals queue with photo URL & caption
+        $queueRes = $this->actingAs($approver, 'sanctum')
+            ->getJson('/api/v1/mobile/kpi-approvals')
+            ->assertStatus(200)
+            ->assertJsonPath('count', 1);
+
+        $stepId = $queueRes->json('data.0.step_id');
+        $this->assertNotNull($stepId);
+        $this->assertEquals('Gold Tray Front', $queueRes->json('data.0.images.0.title'));
+        $this->assertEquals('All trays aligned', $queueRes->json('data.0.images.0.remark'));
+        $this->assertNotEmpty($queueRes->json('data.0.images.0.image_url'));
+
+        // 3. Approver rejects with required reason -> task becomes rejected so submitter can resubmit
+        $this->actingAs($approver, 'sanctum')
+            ->postJson("/api/v1/mobile/kpi-approvals/{$stepId}/decide", [
+                'decision' => 'rejected',
+                'remark' => 'Photo is blurry, please retake.',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('status', 'rejected');
+
+        $this->assertEquals('rejected', $task->fresh()->status);
+
+        // 4. Submitter resubmits -> new approval step created for approver
+        $photo2 = UploadedFile::fake()->image('tray_2.jpg', 800, 600);
+        $this->actingAs($submitter, 'sanctum')
+            ->postJson("/api/v1/mobile/tasks/{$task->id}/submit", [
+                'remark' => 'Retook clearer photo.',
+                'images' => [$photo2],
+                'image_titles' => ['Gold Tray Clear'],
+                'image_remarks' => ['Sharp focus'],
+            ])
+            ->assertStatus(200);
+
+        $queueRes2 = $this->actingAs($approver, 'sanctum')
+            ->getJson('/api/v1/mobile/kpi-approvals')
+            ->assertStatus(200)
+            ->assertJsonPath('count', 1);
+
+        $newStepId = $queueRes2->json('data.0.step_id');
+
+        // 5. Approver approves -> finalized as passed
+        $this->actingAs($approver, 'sanctum')
+            ->postJson("/api/v1/mobile/kpi-approvals/{$newStepId}/decide", [
+                'decision' => 'approved',
+                'remark' => 'Looks great!',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('status', 'passed');
+
+        $this->assertEquals('passed', $task->fresh()->status);
+    }
+
 }
 

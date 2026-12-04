@@ -1,124 +1,343 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, View, ActivityIndicator, SafeAreaView, StatusBar } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Alert,
+  AppState,
+  StyleSheet,
+  View,
+  ActivityIndicator,
+  StatusBar,
+  BackHandler,
+} from 'react-native';
+import * as Updates from 'expo-updates';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { TamaguiProvider } from 'tamagui';
+import tamaguiConfig from './tamagui.config';
+import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { LoginScreen } from './src/screens/LoginScreen';
+import { TodoDashboardScreen } from './src/screens/TodoDashboardScreen';
 import { TaskListScreen } from './src/screens/TaskListScreen';
 import { TaskSubmitScreen } from './src/screens/TaskSubmitScreen';
+import { KpiApprovalReviewScreen } from './src/screens/KpiApprovalReviewScreen';
 import { NotificationScreen } from './src/screens/NotificationScreen';
-import api from './src/services/api';
-import { TaskInstance, UserProfile } from './src/types';
+import { FooterAppBar, FooterTab } from './src/components/FooterAppBar';
+import { notificationService } from './src/services/notificationService';
+import { alertReadStorage } from './src/services/alertReadStorage';
+import { taskService } from './src/services/taskService';
+import { todoDashboardService } from './src/services/todoDashboardService';
+import { localNotificationService } from './src/services/localNotificationService';
+import { lightColors } from './src/theme';
+import { KpiApprovalItem, TaskInstance } from './src/types';
 
-export default function App() {
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [currentScreen, setCurrentScreen] = useState<'taskList' | 'taskSubmit' | 'notifications'>('taskList');
+type ScreenName = FooterTab | 'taskSubmit' | 'kpiApprovalReview';
+
+const AppNavigator: React.FC = () => {
+  const { user, loading, logout } = useAuth();
+  const [currentScreen, setCurrentScreen] = useState<ScreenName>('home');
   const [selectedTask, setSelectedTask] = useState<TaskInstance | null>(null);
+  const [selectedApproval, setSelectedApproval] =
+    useState<KpiApprovalItem | null>(null);
+  const [homeDueCount, setHomeDueCount] = useState(0);
+  const [kpiDueCount, setKpiDueCount] = useState(0);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [quickAddSignal, setQuickAddSignal] = useState(0);
 
-  // Check saved session on app startup
-  useEffect(() => {
-    const bootstrapAsync = async () => {
-      try {
-        const storedToken = await AsyncStorage.getItem('user_token');
-        const storedProfile = await AsyncStorage.getItem('user_profile');
-
-        if (storedToken && storedProfile) {
-          setUser(JSON.parse(storedProfile));
-          fetchUnreadCount();
-        }
-      } catch (e) {
-        console.error('Failed to restore session:', e);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    bootstrapAsync();
-  }, []);
-
-  const fetchUnreadCount = async () => {
+  const fetchUnreadCount = useCallback(async () => {
     try {
-      const response = await api.get('/notifications');
-      setUnreadCount(response.data.unread_count || 0);
+      const [res, readMap] = await Promise.all([
+        notificationService.list(),
+        alertReadStorage.loadReadMap(user?.id ?? null),
+      ]);
+      const { unreadCount: localUnread } = alertReadStorage.applyLocalState(
+        res.notifications || [],
+        readMap
+      );
+      setUnreadCount(localUnread);
     } catch (e) {
       console.warn('Failed to fetch unread count:', e);
     }
-  };
+  }, [user?.id]);
 
-  const handleLogout = async () => {
-    try {
-      await api.post('/auth/logout');
-    } catch (e) {
-      // Ignore network failure on logout
+  useEffect(() => {
+    if (user) {
+      fetchUnreadCount();
+      localNotificationService.initializeAndRegisterPush();
+    } else {
+      setCurrentScreen('home');
+      setSelectedTask(null);
+      setSelectedApproval(null);
+      setHomeDueCount(0);
+      setKpiDueCount(0);
+      setUnreadCount(0);
     }
-    await AsyncStorage.removeItem('user_token');
-    await AsyncStorage.removeItem('user_profile');
-    setUser(null);
-    setCurrentScreen('taskList');
-    setSelectedTask(null);
-  };
+  }, [user, fetchUnreadCount]);
+
+  const syncBadgeCounts = useCallback(async () => {
+    try {
+      const [payload, kpiRes] = await Promise.all([
+        todoDashboardService.fetchDashboard().catch(() => null),
+        taskService.list().catch(() => null),
+      ]);
+      if (payload) {
+        setHomeDueCount(payload.overview?.due_today || 0);
+        await localNotificationService.notifyNewTasks(payload);
+        await localNotificationService.syncTaskReminders(payload);
+      }
+      if (kpiRes) {
+        setKpiDueCount(kpiRes.must_do_summary?.due_today || 0);
+        if (kpiRes.data) {
+          await localNotificationService.syncKpiReminders(kpiRes.data);
+        }
+      }
+      fetchUnreadCount();
+    } catch {
+      // Silent background sync
+    }
+  }, [fetchUnreadCount]);
+
+  // Background/foreground sync for new-task alerts, due badges, and reminders
+  useEffect(() => {
+    if (!user) return;
+
+    syncBadgeCounts();
+
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        syncBadgeCounts();
+      }
+    });
+
+    const intervalId = setInterval(syncBadgeCounts, 60000);
+
+    return () => {
+      appStateSub.remove();
+      clearInterval(intervalId);
+    };
+  }, [user, syncBadgeCounts]);
+
+  const handleLogout = useCallback(async () => {
+    await localNotificationService.clearOnLogout();
+    await logout();
+  }, [logout]);
+
+  // Handle Android hardware back button
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        if (currentScreen === 'taskSubmit') {
+          setCurrentScreen('taskList');
+          setSelectedTask(null);
+          return true;
+        }
+        if (currentScreen === 'kpiApprovalReview') {
+          setCurrentScreen('taskList');
+          setSelectedApproval(null);
+          return true;
+        }
+        if (currentScreen !== 'home') {
+          setCurrentScreen('home');
+          return true;
+        }
+        return false;
+      }
+    );
+
+    return () => subscription.remove();
+  }, [currentScreen]);
 
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#38BDF8" />
+        <ActivityIndicator size="large" color={lightColors.primary} />
       </View>
     );
   }
 
   if (!user) {
-    return <LoginScreen onLoginSuccess={(profile) => { setUser(profile); fetchUnreadCount(); }} />;
+    return <LoginScreen />;
   }
 
+  const showFooterBar =
+    currentScreen !== 'taskSubmit' && currentScreen !== 'kpiApprovalReview';
+
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <StatusBar
+        barStyle="dark-content"
+        backgroundColor={lightColors.background}
+      />
 
-      {currentScreen === 'taskList' && (
-        <TaskListScreen
-          onSelectTask={(task) => {
-            setSelectedTask(task);
-            setCurrentScreen('taskSubmit');
+      <View style={styles.content}>
+        {currentScreen === 'home' && (
+          <TodoDashboardScreen
+            quickAddSignal={quickAddSignal}
+            onQuickAddHandled={() => setQuickAddSignal(0)}
+          />
+        )}
+
+        {currentScreen === 'taskList' && (
+          <TaskListScreen
+            onSelectTask={(task) => {
+              setSelectedTask(task);
+              setCurrentScreen('taskSubmit');
+            }}
+            onSelectApproval={(item) => {
+              setSelectedApproval(item);
+              setCurrentScreen('kpiApprovalReview');
+            }}
+            onTaskSubmitted={syncBadgeCounts}
+          />
+        )}
+
+        {currentScreen === 'kpiApprovalReview' && selectedApproval && (
+          <KpiApprovalReviewScreen
+            item={selectedApproval}
+            onBack={() => {
+              setCurrentScreen('taskList');
+              setSelectedApproval(null);
+            }}
+            onQueueUpdated={syncBadgeCounts}
+            onDecisionSuccess={() => {
+              setCurrentScreen('taskList');
+              setSelectedApproval(null);
+              syncBadgeCounts();
+            }}
+          />
+        )}
+
+        {currentScreen === 'taskSubmit' && selectedTask && (
+          <TaskSubmitScreen
+            task={selectedTask}
+            onBack={() => {
+              setCurrentScreen('taskList');
+              setSelectedTask(null);
+            }}
+            onSubmitSuccess={() => {
+              setCurrentScreen('taskList');
+              setSelectedTask(null);
+              syncBadgeCounts();
+            }}
+          />
+        )}
+
+        {currentScreen === 'notifications' && (
+          <NotificationScreen
+            onBack={() => setCurrentScreen('home')}
+            onCountChange={setUnreadCount}
+          />
+        )}
+      </View>
+
+      {showFooterBar && (
+        <FooterAppBar
+          activeTab={currentScreen as FooterTab}
+          homeDueCount={homeDueCount}
+          kpiDueCount={kpiDueCount}
+          unreadCount={unreadCount}
+          onSelectTab={(tab) => {
+            setSelectedTask(null);
+            setQuickAddSignal(0);
+            setCurrentScreen(tab);
           }}
-          onOpenNotifications={() => setCurrentScreen('notifications')}
+          onQuickAdd={() => {
+            setSelectedTask(null);
+            setCurrentScreen('home');
+            setQuickAddSignal((n) => n + 1);
+          }}
           onLogout={handleLogout}
-          unreadNotificationCount={unreadCount}
-        />
-      )}
-
-      {currentScreen === 'taskSubmit' && selectedTask && (
-        <TaskSubmitScreen
-          task={selectedTask}
-          onBack={() => {
-            setCurrentScreen('taskList');
-            setSelectedTask(null);
-          }}
-          onSubmitSuccess={() => {
-            setCurrentScreen('taskList');
-            setSelectedTask(null);
-            fetchUnreadCount();
-          }}
-        />
-      )}
-
-      {currentScreen === 'notifications' && (
-        <NotificationScreen
-          onBack={() => setCurrentScreen('taskList')}
-          onRefreshCount={fetchUnreadCount}
         />
       )}
     </SafeAreaView>
+  );
+};
+
+export default function App() {
+  const checkingUpdateRef = useRef(false);
+  const lastUpdateCheckRef = useRef(0);
+  const promptedUpdateRef = useRef(false);
+
+  const checkForOtaUpdate = useCallback(async () => {
+    if (__DEV__ || !Updates.isEnabled) return;
+    if (checkingUpdateRef.current || promptedUpdateRef.current) return;
+
+    const now = Date.now();
+    if (now - lastUpdateCheckRef.current < 60_000) return;
+
+    checkingUpdateRef.current = true;
+    lastUpdateCheckRef.current = now;
+
+    try {
+      const check = await Updates.checkForUpdateAsync();
+      if (check.isAvailable) {
+        const fetched = await Updates.fetchUpdateAsync();
+        if (fetched.isNew) {
+          promptedUpdateRef.current = true;
+          Alert.alert(
+            'Update Ready',
+            'A new version of Excellent Workspace has been downloaded. Restart now to apply?',
+            [
+              {
+                text: 'Later',
+                style: 'cancel',
+                onPress: () => {
+                  promptedUpdateRef.current = false;
+                },
+              },
+              {
+                text: 'Restart Now',
+                onPress: async () => {
+                  try {
+                    await Updates.reloadAsync();
+                  } catch {
+                    promptedUpdateRef.current = false;
+                  }
+                },
+              },
+            ]
+          );
+        }
+      }
+    } catch {
+      // Never interrupt app UX if offline or EAS update server is unreachable
+    } finally {
+      checkingUpdateRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    checkForOtaUpdate();
+
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        checkForOtaUpdate();
+      }
+    });
+
+    return () => sub.remove();
+  }, [checkForOtaUpdate]);
+
+  return (
+    <TamaguiProvider config={tamaguiConfig} defaultTheme="light">
+      <SafeAreaProvider>
+        <AuthProvider>
+          <AppNavigator />
+        </AuthProvider>
+      </SafeAreaProvider>
+    </TamaguiProvider>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0F172A',
+    backgroundColor: lightColors.background,
+  },
+  content: {
+    flex: 1,
   },
   centered: {
     flex: 1,
-    backgroundColor: '#0F172A',
+    backgroundColor: lightColors.background,
     justifyContent: 'center',
     alignItems: 'center',
   },

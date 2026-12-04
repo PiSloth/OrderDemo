@@ -1,181 +1,1042 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  StyleSheet,
-  View,
-  Text,
-  FlatList,
-  TouchableOpacity,
   ActivityIndicator,
+  Alert,
+  Animated,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   RefreshControl,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import api from '../services/api';
-import { TaskInstance } from '../types';
+import { Text, XStack, YStack } from 'tamagui';
+import { Calendar } from '@tamagui/lucide-icons-2/icons/Calendar';
+import { Check } from '@tamagui/lucide-icons-2/icons/Check';
+import { ChevronDown } from '@tamagui/lucide-icons-2/icons/ChevronDown';
+import { ChevronRight } from '@tamagui/lucide-icons-2/icons/ChevronRight';
+import { ClipboardCheck } from '@tamagui/lucide-icons-2/icons/ClipboardCheck';
+import { FileWarning } from '@tamagui/lucide-icons-2/icons/FileWarning';
+import { Flag } from '@tamagui/lucide-icons-2/icons/Flag';
+import { RotateCcw } from '@tamagui/lucide-icons-2/icons/RotateCcw';
+import { Search } from '@tamagui/lucide-icons-2/icons/Search';
+import { Send } from '@tamagui/lucide-icons-2/icons/Send';
+import { SlidersHorizontal } from '@tamagui/lucide-icons-2/icons/SlidersHorizontal';
+import { Upload } from '@tamagui/lucide-icons-2/icons/Upload';
+import { UserCheck } from '@tamagui/lucide-icons-2/icons/UserCheck';
+import { useTasks } from '../hooks/useTasks';
+import { taskService } from '../services/taskService';
+import { getApiErrorMessage } from '../services/api';
+import { EmptyState } from '../components/EmptyState';
+import { lightColors } from '../theme';
+import { KpiApprovalItem, TaskInstance, TaskTabKey } from '../types';
+
+const CATEGORY_FILTERS: readonly { key: TaskTabKey; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'must_do', label: 'Must Do' },
+  { key: 'daily', label: 'Daily' },
+  { key: 'weekly', label: 'Weekly' },
+  { key: 'monthly', label: 'Monthly' },
+  { key: 'on_demand', label: 'On-Demand' },
+  { key: 'waiting', label: 'Submitted Today' },
+];
+
+type KpiSectionKey =
+  | 'approvals'
+  | 'attention'
+  | 'due_today'
+  | 'daily'
+  | 'weekly'
+  | 'monthly'
+  | 'on_demand'
+  | 'waiting';
 
 interface TaskListScreenProps {
   onSelectTask: (task: TaskInstance) => void;
-  onOpenNotifications: () => void;
-  onLogout: () => void;
-  unreadNotificationCount: number;
+  onSelectApproval?: (item: KpiApprovalItem) => void;
+  onTaskSubmitted?: () => void;
 }
+
+function formatShortDate(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function isSubmittedTask(task: TaskInstance): boolean {
+  return Boolean(
+    task.is_waiting_approval ||
+      task.category === 'waiting' ||
+      task.status === 'submitted' ||
+      task.status === 'pending_approval' ||
+      task.status === 'waiting_first_approval' ||
+      task.status === 'waiting_final_approval'
+  );
+}
+
+function isSubmittedToday(task: TaskInstance): boolean {
+  if (!isSubmittedTask(task)) return false;
+  if (typeof task.is_submitted_today === 'boolean') {
+    return task.is_submitted_today;
+  }
+  const iso = task.submitted_at || task.latest_submission?.submitted_at;
+  if (!iso) return false;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
+}
+
+const KpiSkeletonRows: React.FC<{ count?: number }> = ({ count = 4 }) => {
+  const pulse = useRef(new Animated.Value(0.45)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 0.9,
+          duration: 700,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 0.45,
+          duration: 700,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  return (
+    <YStack gap={4}>
+      {Array.from({ length: count }).map((_, idx) => (
+        <Animated.View
+          key={`kpi-skel-${idx}`}
+          style={[styles.skeletonRow, { opacity: pulse }]}
+        >
+          <View style={styles.skeletonCheckbox} />
+          <YStack flex={1} gap={7}>
+            <View
+              style={[
+                styles.skeletonTitleBar,
+                { width: idx % 2 === 0 ? '74%' : '58%' },
+              ]}
+            />
+            <View
+              style={[
+                styles.skeletonSubtitleBar,
+                { width: idx % 2 === 0 ? '48%' : '40%' },
+              ]}
+            />
+          </YStack>
+          <View style={styles.skeletonTagBar} />
+        </Animated.View>
+      ))}
+    </YStack>
+  );
+};
 
 export const TaskListScreen: React.FC<TaskListScreenProps> = ({
   onSelectTask,
-  onOpenNotifications,
-  onLogout,
-  unreadNotificationCount,
+  onSelectApproval,
+  onTaskSubmitted,
 }) => {
-  const [tasks, setTasks] = useState<TaskInstance[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'submitted' | 'approved' | 'rejected'>('all');
+  const {
+    tasks,
+    mustDoSummary,
+    selectedMonth,
+    monthOptions,
+    changeMonth,
+    searchQuery,
+    setSearchQuery,
+    loading,
+    refreshing,
+    loadingMore,
+    hasMore,
+    totalCount,
+    loadMore,
+    error,
+    refresh,
+  } = useTasks();
 
-  const fetchTasks = async (filter = statusFilter) => {
+  const [approvals, setApprovals] = useState<KpiApprovalItem[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState<TaskTabKey>('all');
+  const [showFilters, setShowFilters] = useState(false);
+  const [expandedTaskId, setExpandedTaskId] = useState<number | null>(null);
+  const [quickSubmittingId, setQuickSubmittingId] = useState<number | null>(
+    null
+  );
+  const [collapsedSections, setCollapsedSections] = useState<
+    Record<KpiSectionKey, boolean>
+  >({
+    approvals: false,
+    attention: false,
+    due_today: false,
+    daily: false,
+    weekly: false,
+    monthly: false,
+    on_demand: false,
+    waiting: false,
+  });
+
+  const loadApprovals = useCallback(async () => {
     try {
-      const response = await api.get('/tasks', {
-        params: { status: filter },
-      });
-      setTasks(response.data.data || []);
-    } catch (error) {
-      console.error('Error fetching submitter tasks:', error);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
+      const res = await taskService.listApprovals();
+      setApprovals(res.data || []);
+    } catch {
+      // Non-blocking if user has no approver queue
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchTasks();
-  }, [statusFilter]);
+    loadApprovals();
+  }, [loadApprovals]);
 
-  const onRefresh = () => {
-    setRefreshing(true);
-    fetchTasks();
+  const handleRefreshAll = useCallback(() => {
+    refresh();
+    loadApprovals();
+  }, [refresh, loadApprovals]);
+
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (!hasMore || loadingMore || loading || refreshing) return;
+      const { layoutMeasurement, contentOffset, contentSize } = event.nativeEvent;
+      const distanceFromBottom =
+        contentSize.height - (layoutMeasurement.height + contentOffset.y);
+      if (distanceFromBottom <= 220) {
+        loadMore();
+      }
+    },
+    [hasMore, loadingMore, loading, refreshing, loadMore]
+  );
+
+  const toggleSection = (key: KpiSectionKey) => {
+    setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'approved':
-        return { label: 'Approved', bg: '#065F46', text: '#34D399' };
-      case 'pending_approval':
-      case 'submitted':
-        return { label: 'Pending Approval', bg: '#1E3A8A', text: '#60A5FA' };
-      case 'rejected':
-        return { label: 'Rejected', bg: '#881337', text: '#F87171' };
-      default:
-        return { label: 'Action Required', bg: '#78350F', text: '#FBBF24' };
+  const handleQuickSubmit = (task: TaskInstance) => {
+    const title = task.template?.title || task.title || 'this task';
+    Alert.alert(
+      'Quick Submit',
+      `Submit "${title}" for approval without photo evidence?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Submit',
+          onPress: async () => {
+            setQuickSubmittingId(task.id);
+            try {
+              await taskService.quickSubmit(task.id);
+              Alert.alert('Submitted', 'Task submitted for approval.');
+              refresh();
+              onTaskSubmitted?.();
+            } catch (err) {
+              Alert.alert(
+                'Submission Failed',
+                getApiErrorMessage(err, 'Could not submit task.')
+              );
+            } finally {
+              setQuickSubmittingId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const filteredTasks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return tasks.filter((t) => {
+      // Submitted tasks are shown only on the same day they were submitted;
+      // on the next day they are hidden from the KPI list.
+      if (isSubmittedTask(t) && !isSubmittedToday(t)) {
+        return false;
+      }
+      if (categoryFilter === 'must_do' && !t.is_must_do) return false;
+      if (
+        categoryFilter !== 'all' &&
+        categoryFilter !== 'must_do' &&
+        t.category !== categoryFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        (t.template?.title || t.title || '').toLowerCase().includes(q) ||
+        (t.template?.group_name || '').toLowerCase().includes(q) ||
+        (t.todo_task_text || '').toLowerCase().includes(q)
+      );
+    });
+  }, [tasks, categoryFilter, searchQuery]);
+
+  const sections = useMemo(() => {
+    const buckets: Record<Exclude<KpiSectionKey, 'approvals'>, TaskInstance[]> = {
+      attention: [],
+      due_today: [],
+      daily: [],
+      weekly: [],
+      monthly: [],
+      on_demand: [],
+      waiting: [],
+    };
+
+    for (const task of filteredTasks) {
+      if (isSubmittedTask(task)) {
+        buckets.waiting.push(task);
+      } else if (task.is_overdue || task.is_rejected) {
+        buckets.attention.push(task);
+      } else if (task.is_due_today) {
+        buckets.due_today.push(task);
+      } else if (task.category === 'daily') {
+        buckets.daily.push(task);
+      } else if (task.category === 'weekly') {
+        buckets.weekly.push(task);
+      } else if (task.category === 'monthly') {
+        buckets.monthly.push(task);
+      } else {
+        buckets.on_demand.push(task);
+      }
     }
-  };
 
-  const renderTaskItem = ({ item }: { item: TaskInstance }) => {
-    const badge = getStatusBadge(item.status);
-    const dueDateText = item.due_at ? new Date(item.due_at).toLocaleDateString() : 'No Deadline';
+    return buckets;
+  }, [filteredTasks]);
+
+  const filteredApprovals = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return approvals;
+    return approvals.filter(
+      (a) =>
+        a.title.toLowerCase().includes(q) ||
+        a.submitter_name.toLowerCase().includes(q) ||
+        a.group_name.toLowerCase().includes(q)
+    );
+  }, [approvals, searchQuery]);
+
+  const activeMonthLabel =
+    monthOptions.find((m) => m.value === selectedMonth)?.label ||
+    selectedMonth ||
+    'This Month';
+
+  const submittedTodayCount = tasks.filter(isSubmittedToday).length;
+  const openCount = tasks.filter((t) => !isSubmittedTask(t)).length;
+  const visibleTotal = openCount + submittedTodayCount;
+  const progressPct =
+    visibleTotal > 0 ? Math.round((submittedTodayCount / visibleTotal) * 100) : 100;
+
+  if (loading && tasks.length === 0) {
+    return (
+      <View style={styles.container}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <XStack items="center" justify="space-between" mb={16}>
+            <YStack gap={6}>
+              <View style={styles.skeletonHeaderTitle} />
+              <View style={styles.skeletonHeaderSub} />
+            </YStack>
+            <View style={styles.skeletonHeaderCircle} />
+          </XStack>
+          <View style={styles.skeletonSummaryBox} />
+          <View style={styles.skeletonSectionBar} />
+          <KpiSkeletonRows count={6} />
+        </ScrollView>
+      </View>
+    );
+  }
+
+  if (error && tasks.length === 0) {
+    return (
+      <View style={styles.container}>
+        <EmptyState
+          icon="⚠️"
+          title="Unable to Load KPI Tasks"
+          subtitle={error}
+          actionLabel="Retry"
+          onAction={refresh}
+        />
+      </View>
+    );
+  }
+
+  const renderSectionHeader = (
+    key: KpiSectionKey,
+    title: string,
+    count: number,
+    options?: {
+      color?: '#BE123C' | '#8C857B' | typeof lightColors.textPrimary;
+      icon?: React.ReactNode;
+    }
+  ) => {
+    const isCollapsed = collapsedSections[key];
+    const headerColor = options?.color ?? lightColors.textPrimary;
 
     return (
       <TouchableOpacity
-        style={styles.taskCard}
-        onPress={() => onSelectTask(item)}
+        style={styles.sectionHeader}
+        onPress={() => toggleSection(key)}
         activeOpacity={0.7}
       >
-        <View style={styles.cardHeader}>
-          <Text style={styles.taskTitle} numberOfLines={1}>
-            {item.title}
+        <XStack items="center" gap={6} flex={1}>
+          {options?.icon}
+          <Text color={headerColor} fontSize={14} fontWeight="700">
+            {title}
           </Text>
-          <View style={[styles.badge, { backgroundColor: badge.bg }]}>
-            <Text style={[styles.badgeText, { color: badge.text }]}>{badge.label}</Text>
-          </View>
-        </View>
-
-        <Text style={styles.taskMeta}>
-          📅 Due: <Text style={styles.taskMetaBold}>{dueDateText}</Text>
-        </Text>
-
-        {item.template && (
-          <Text style={styles.taskTemplate}>
-            📋 Template: {item.template.title}
+          <Text color="#9A9389" fontSize={12} fontWeight="600">
+            {count}
           </Text>
+        </XStack>
+        {isCollapsed ? (
+          <ChevronRight size={16} color="#9A9389" />
+        ) : (
+          <ChevronDown size={16} color="#9A9389" />
         )}
       </TouchableOpacity>
     );
   };
 
+  const renderMinimalKpiRow = (task: TaskInstance) => {
+    const isBusy = quickSubmittingId === task.id;
+    const isExpanded = expandedTaskId === task.id;
+    const template = task.template;
+    const displayTitle = template?.title || task.title || 'Untitled KPI Task';
+    const groupName = template?.group_name || 'KPI';
+    const periodLabel = String(task.period_type || 'task').replace(/_/g, ' ');
+    const subtitleParts = [
+      groupName,
+      periodLabel,
+      task.todo_task_text ? `Todo: ${task.todo_task_text}` : null,
+    ].filter(Boolean);
+    const subtitle = subtitleParts.join(' · ');
+
+    const photoRangeLabel = template?.requires_images
+      ? `${template.min_images ?? 0}${
+          template.max_images ? `–${template.max_images}` : '+'
+        }`
+      : null;
+
+    const rejectionNote = task.latest_rejection_reason || task.failure_reason;
+
+    const submitted = isSubmittedTask(task);
+
+    const flagInfo = submitted
+      ? null
+      : task.is_rejected
+      ? { color: '#C2410C' as const, label: 'rejected', kind: 'rejected' as const }
+      : task.is_overdue
+      ? { color: '#E11D48' as const, label: 'overdue', kind: 'flag' as const }
+      : task.is_due_today
+      ? { color: '#D97706' as const, label: 'today', kind: 'flag' as const }
+      : null;
+
+    const dateTag =
+      !submitted && !flagInfo
+        ? formatShortDate(task.due_at) || task.due_label || null
+        : null;
+
+    const handleCheckboxPress = () => {
+      if (submitted) {
+        if (task.can_submit) {
+          onSelectTask(task);
+          return;
+        }
+        Alert.alert(
+          'Submitted Today',
+          'This KPI submission is pending approver review.'
+        );
+        return;
+      }
+      if (task.todo_closed === false) {
+        Alert.alert(
+          'Linked Todo Open',
+          'Please close the linked Todo task first before submitting this KPI.'
+        );
+        return;
+      }
+      if (task.can_direct_submit_no_evidence) {
+        handleQuickSubmit(task);
+        return;
+      }
+      if (task.can_submit) {
+        onSelectTask(task);
+        return;
+      }
+      setExpandedTaskId((prev) => (prev === task.id ? null : task.id));
+    };
+
+    return (
+      <View
+        key={task.id}
+        style={[styles.taskRowWrap, isExpanded && styles.taskRowExpanded]}
+      >
+        <View style={styles.taskRow}>
+          {/* Rounded-square checkbox (exact match to TodoDashboardScreen) */}
+          <TouchableOpacity
+            style={[
+              styles.checkbox,
+              submitted && styles.checkboxWaiting,
+            ]}
+            onPress={handleCheckboxPress}
+            disabled={isBusy}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            {isBusy ? (
+              <ActivityIndicator size="small" color={lightColors.primary} />
+            ) : submitted ? (
+              <Check size={13} color={lightColors.textOnPrimary} />
+            ) : null}
+          </TouchableOpacity>
+
+          {/* Title & Sub-header (tap to expand/collapse details) */}
+          <TouchableOpacity
+            style={styles.taskBody}
+            onPress={() =>
+              setExpandedTaskId((prev) => (prev === task.id ? null : task.id))
+            }
+            activeOpacity={0.7}
+          >
+            <YStack flex={1} gap={2}>
+              <Text
+                color={
+                  submitted
+                    ? lightColors.textMuted
+                    : lightColors.textPrimary
+                }
+                fontSize={15}
+                fontWeight="500"
+                textDecorationLine={submitted ? 'line-through' : 'none'}
+              >
+                {displayTitle}
+              </Text>
+              <Text color="#8C857B" fontSize={12} numberOfLines={1}>
+                {subtitle}
+              </Text>
+            </YStack>
+
+            {/* Right-aligned subtle Flag or Date */}
+            {flagInfo ? (
+              <XStack items="center" gap={4} pl={8}>
+                {flagInfo.kind === 'rejected' ? (
+                  <RotateCcw size={12} color={flagInfo.color} />
+                ) : (
+                  <Flag size={12} color={flagInfo.color} />
+                )}
+                <Text color={flagInfo.color} fontSize={12} fontWeight="600">
+                  {flagInfo.label}
+                </Text>
+              </XStack>
+            ) : dateTag ? (
+              <Text color="#8C857B" fontSize={12} fontWeight="600" pl={8}>
+                {dateTag}
+              </Text>
+            ) : null}
+          </TouchableOpacity>
+        </View>
+
+        {/* Quiet Collapsible Detail Drawer (matches TodoDashboardScreen) */}
+        {isExpanded ? (
+          <YStack pl={33} pt={4} pb={8} gap={8}>
+            <XStack flexWrap="wrap" gap={10}>
+              <Text color="#8C857B" fontSize={11} fontWeight="600">
+                Due: {task.due_label || 'No cutoff'}
+              </Text>
+              {photoRangeLabel ? (
+                <Text color="#8C857B" fontSize={11} fontWeight="600">
+                  Photos: {photoRangeLabel}
+                </Text>
+              ) : null}
+              {task.approvers?.first ? (
+                <Text color="#8C857B" fontSize={11} fontWeight="600">
+                  Approver: {task.approvers.first}
+                </Text>
+              ) : null}
+            </XStack>
+
+            {task.is_rejected && rejectionNote ? (
+              <View style={styles.rejectionBox}>
+                <Text color="#9A3412" fontSize={12}>
+                  <Text color="#9A3412" fontSize={12} fontWeight="700">
+                    Rejection note:{' '}
+                  </Text>
+                  {rejectionNote}
+                </Text>
+              </View>
+            ) : null}
+
+            {task.todo_closed === false ? (
+              <XStack items="center" gap={6} style={styles.blockerBox}>
+                <FileWarning size={14} color="#92400E" />
+                <Text color="#92400E" fontSize={12} flex={1}>
+                  Close the linked Todo task first before submitting.
+                </Text>
+              </XStack>
+            ) : null}
+
+            {/* Expanded Action Buttons */}
+            <XStack gap={8} pt={2} flexWrap="wrap">
+              {task.can_direct_submit_no_evidence ? (
+                <TouchableOpacity
+                  style={[styles.expandedActionBtn, styles.quickSubmitBtn]}
+                  onPress={() => handleQuickSubmit(task)}
+                  disabled={isBusy}
+                  activeOpacity={0.75}
+                >
+                  {isBusy ? (
+                    <ActivityIndicator size="small" color="#059669" />
+                  ) : (
+                    <>
+                      <Send size={13} color="#059669" />
+                      <Text color="#059669" fontSize={12} fontWeight="700">
+                        Quick Submit
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              ) : null}
+
+              {task.can_submit ? (
+                <TouchableOpacity
+                  style={[styles.expandedActionBtn, styles.primaryActionBtn]}
+                  onPress={() => onSelectTask(task)}
+                  activeOpacity={0.75}
+                >
+                  {submitted ? (
+                    <RotateCcw size={13} color={lightColors.textOnPrimary} />
+                  ) : (
+                    <Upload size={13} color={lightColors.textOnPrimary} />
+                  )}
+                  <Text
+                    color={lightColors.textOnPrimary}
+                    fontSize={12}
+                    fontWeight="700"
+                  >
+                    {submitted
+                      ? 'Resubmit'
+                      : template?.requires_images
+                      ? 'Submit Evidence'
+                      : 'Submit with Remark'}
+                  </Text>
+                </TouchableOpacity>
+              ) : submitted ? (
+                <Text color="#8C857B" fontSize={12} fontWeight="600">
+                  Submitted · Pending approver review
+                </Text>
+              ) : null}
+            </XStack>
+          </YStack>
+        ) : null}
+      </View>
+    );
+  };
+
+  const hasAnyVisible = filteredTasks.length > 0 || filteredApprovals.length > 0;
+
   return (
     <View style={styles.container}>
-      {/* Navigation Header */}
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.headerSubtitle}>Submitter View</Text>
-          <Text style={styles.headerTitle}>My Assigned Tasks</Text>
-        </View>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        onScroll={handleScroll}
+        scrollEventThrottle={200}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefreshAll}
+            tintColor={lightColors.primary}
+          />
+        }
+      >
+        {/* Minimalist Things-style Header (matches TodoDashboardScreen) */}
+        <XStack items="center" justify="space-between" mb={16}>
+          <YStack gap={2} flex={1} pr={10}>
+            <XStack items="center" gap={8}>
+              <ClipboardCheck size={24} color="#E5941A" />
+              <Text
+                color={lightColors.textPrimary}
+                fontSize={28}
+                fontWeight="800"
+                letterSpacing={-0.5}
+              >
+                KPI
+              </Text>
+            </XStack>
+            <Text color="#8C857B" fontSize={13} pl={32}>
+              {activeMonthLabel} · {mustDoSummary.total} must-do ·{' '}
+              {submittedTodayCount} submitted today
+            </Text>
+          </YStack>
 
-        <View style={styles.headerActions}>
           <TouchableOpacity
-            style={styles.iconButton}
-            onPress={onOpenNotifications}
-          >
-            <Text style={styles.iconText}>🔔</Text>
-            {unreadNotificationCount > 0 && (
-              <View style={styles.notificationBadge}>
-                <Text style={styles.notificationBadgeText}>{unreadNotificationCount}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.logoutButton} onPress={onLogout}>
-            <Text style={styles.logoutText}>Exit</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* Status Filters */}
-      <View style={styles.filterRow}>
-        {(['all', 'pending', 'submitted', 'approved', 'rejected'] as const).map((filterKey) => (
-          <TouchableOpacity
-            key={filterKey}
             style={[
-              styles.filterChip,
-              statusFilter === filterKey && styles.filterChipActive,
+              styles.filterToggleBtn,
+              (showFilters || searchQuery || categoryFilter !== 'all') &&
+                styles.filterToggleBtnActive,
             ]}
-            onPress={() => setStatusFilter(filterKey)}
+            onPress={() => setShowFilters((prev) => !prev)}
+            activeOpacity={0.75}
           >
-            <Text
-              style={[
-                styles.filterChipText,
-                statusFilter === filterKey && styles.filterChipTextActive,
-              ]}
+            <SlidersHorizontal
+              size={16}
+              color={
+                showFilters || searchQuery || categoryFilter !== 'all'
+                  ? lightColors.textOnPrimary
+                  : lightColors.textSecondary
+              }
+            />
+          </TouchableOpacity>
+        </XStack>
+
+        {/* Collapsible Minimal Search, Category & Month Filter */}
+        {showFilters ? (
+          <YStack gap={10} mb={16}>
+            <XStack
+              items="center"
+              bg={lightColors.inputBg}
+              rounded={10}
+              px={12}
+              minH={42}
+              gap={8}
             >
-              {filterKey.charAt(0).toUpperCase() + filterKey.slice(1)}
+              <Search size={15} color={lightColors.textMuted} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search KPI tasks or groups..."
+                placeholderTextColor={lightColors.placeholder}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+              />
+            </XStack>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterRow}
+            >
+              {CATEGORY_FILTERS.map((f) => {
+                const active = categoryFilter === f.key;
+                return (
+                  <TouchableOpacity
+                    key={f.key}
+                    style={[
+                      styles.filterChip,
+                      active && styles.filterChipActive,
+                    ]}
+                    onPress={() => setCategoryFilter(f.key)}
+                    activeOpacity={0.8}
+                  >
+                    <Text
+                      fontSize={11}
+                      fontWeight="700"
+                      color={
+                        active
+                          ? lightColors.textOnPrimary
+                          : lightColors.textSecondary
+                      }
+                    >
+                      {f.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {monthOptions.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterRow}
+              >
+                {monthOptions.map((opt) => {
+                  const active = selectedMonth === opt.value;
+                  return (
+                    <TouchableOpacity
+                      key={opt.value}
+                      style={[
+                        styles.filterChip,
+                        styles.monthFilterChip,
+                        active && styles.filterChipActive,
+                      ]}
+                      onPress={() => changeMonth(opt.value)}
+                      activeOpacity={0.8}
+                    >
+                      <Calendar
+                        size={11}
+                        color={
+                          active
+                            ? lightColors.textOnPrimary
+                            : lightColors.textMuted
+                        }
+                      />
+                      <Text
+                        fontSize={11}
+                        fontWeight="700"
+                        color={
+                          active
+                            ? lightColors.textOnPrimary
+                            : lightColors.textSecondary
+                        }
+                      >
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+          </YStack>
+        ) : null}
+
+        {/* Things-style Soft Summary Box */}
+        <YStack
+          bg={lightColors.inputBg}
+          rounded={12}
+          px={14}
+          py={12}
+          mb={20}
+          gap={8}
+        >
+          <XStack items="center" justify="space-between" flexWrap="wrap" gap={6}>
+            <XStack items="center" gap={12} flexWrap="wrap">
+              <Text
+                color={lightColors.textPrimary}
+                fontSize={12}
+                fontWeight="700"
+              >
+                {openCount} open
+              </Text>
+              <Text color="#059669" fontSize={12} fontWeight="700">
+                {submittedTodayCount} submitted today
+              </Text>
+              {mustDoSummary.overdue > 0 ? (
+                <Text color="#E11D48" fontSize={12} fontWeight="700">
+                  {mustDoSummary.overdue} overdue
+                </Text>
+              ) : null}
+              {mustDoSummary.rejected > 0 ? (
+                <Text color="#C2410C" fontSize={12} fontWeight="700">
+                  {mustDoSummary.rejected} rejected
+                </Text>
+              ) : null}
+            </XStack>
+            <Text color="#8C857B" fontSize={11} fontWeight="600">
+              {mustDoSummary.total > 0 ? 'Action needed' : 'All clear'}
+            </Text>
+          </XStack>
+
+          <View style={styles.progressTrack}>
+            <View
+              style={[
+                styles.progressFill,
+                { width: `${Math.min(100, progressPct)}%` },
+              ]}
+            />
+          </View>
+        </YStack>
+
+        {/* Empty State */}
+        {!hasAnyVisible ? (
+          <YStack py={36} items="center" gap={4}>
+            <Text
+              color={lightColors.textPrimary}
+              fontSize={15}
+              fontWeight="600"
+            >
+              All clear
+            </Text>
+            <Text color="#8C857B" fontSize={13}>
+              {categoryFilter !== 'all' || searchQuery
+                ? 'No KPI tasks match your current filter.'
+                : 'No open KPI tasks for this month.'}
+            </Text>
+          </YStack>
+        ) : null}
+
+        {/* 0. Awaiting My Approval (shown whenever the user is an approver with pending reviews) */}
+        {filteredApprovals.length > 0 ? (
+          <YStack mb={18}>
+            {renderSectionHeader(
+              'approvals',
+              'Awaiting My Approval',
+              filteredApprovals.length,
+              {
+                color: '#BE123C',
+                icon: <UserCheck size={13} color="#BE123C" />,
+              }
+            )}
+            {!collapsedSections.approvals ? (
+              <YStack>
+                {filteredApprovals.map((item) => (
+                  <TouchableOpacity
+                    key={`approval-${item.step_id}`}
+                    style={styles.taskRow}
+                    onPress={() => onSelectApproval?.(item)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.approvalIconBox}>
+                      <UserCheck size={12} color="#C67C16" />
+                    </View>
+                    <YStack flex={1} gap={2}>
+                      <Text
+                        color={lightColors.textPrimary}
+                        fontSize={15}
+                        fontWeight="600"
+                      >
+                        {item.title}
+                      </Text>
+                      <Text color="#8C857B" fontSize={12} numberOfLines={1}>
+                        {item.submitter_name} · {item.group_name} ·{' '}
+                        {item.images.length} photo
+                        {item.images.length === 1 ? '' : 's'}
+                      </Text>
+                    </YStack>
+                    <XStack items="center" gap={3} pl={8}>
+                      <Text color="#C67C16" fontSize={12} fontWeight="700">
+                        Review
+                      </Text>
+                      <ChevronRight size={14} color="#C67C16" />
+                    </XStack>
+                  </TouchableOpacity>
+                ))}
+              </YStack>
+            ) : null}
+          </YStack>
+        ) : null}
+
+        {/* 1. Needs Attention (Overdue & Rejected) */}
+        {sections.attention.length > 0 ? (
+          <YStack mb={18}>
+            {renderSectionHeader(
+              'attention',
+              'Needs Attention',
+              sections.attention.length,
+              {
+                color: '#BE123C',
+                icon: <Flag size={13} color="#BE123C" />,
+              }
+            )}
+            {!collapsedSections.attention ? (
+              <YStack>{sections.attention.map(renderMinimalKpiRow)}</YStack>
+            ) : null}
+          </YStack>
+        ) : null}
+
+        {/* 2. Due Today */}
+        {sections.due_today.length > 0 ? (
+          <YStack mb={18}>
+            {renderSectionHeader(
+              'due_today',
+              'Due Today',
+              sections.due_today.length
+            )}
+            {!collapsedSections.due_today ? (
+              <YStack>{sections.due_today.map(renderMinimalKpiRow)}</YStack>
+            ) : null}
+          </YStack>
+        ) : null}
+
+        {/* 3. Daily */}
+        {sections.daily.length > 0 ? (
+          <YStack mb={18}>
+            {renderSectionHeader('daily', 'Daily', sections.daily.length, {
+              icon: <Calendar size={13} color={lightColors.accent} />,
+            })}
+            {!collapsedSections.daily ? (
+              <YStack>{sections.daily.map(renderMinimalKpiRow)}</YStack>
+            ) : null}
+          </YStack>
+        ) : null}
+
+        {/* 4. Weekly */}
+        {sections.weekly.length > 0 ? (
+          <YStack mb={18}>
+            {renderSectionHeader('weekly', 'Weekly', sections.weekly.length, {
+              icon: <Calendar size={13} color="#8C857B" />,
+            })}
+            {!collapsedSections.weekly ? (
+              <YStack>{sections.weekly.map(renderMinimalKpiRow)}</YStack>
+            ) : null}
+          </YStack>
+        ) : null}
+
+        {/* 5. Monthly */}
+        {sections.monthly.length > 0 ? (
+          <YStack mb={18}>
+            {renderSectionHeader(
+              'monthly',
+              'Monthly',
+              sections.monthly.length,
+              {
+                icon: <Calendar size={13} color="#8C857B" />,
+              }
+            )}
+            {!collapsedSections.monthly ? (
+              <YStack>{sections.monthly.map(renderMinimalKpiRow)}</YStack>
+            ) : null}
+          </YStack>
+        ) : null}
+
+        {/* 6. On-Demand */}
+        {sections.on_demand.length > 0 ? (
+          <YStack mb={18}>
+            {renderSectionHeader(
+              'on_demand',
+              'On-Demand',
+              sections.on_demand.length,
+              {
+                icon: <Calendar size={13} color="#8C857B" />,
+              }
+            )}
+            {!collapsedSections.on_demand ? (
+              <YStack>{sections.on_demand.map(renderMinimalKpiRow)}</YStack>
+            ) : null}
+          </YStack>
+        ) : null}
+
+        {/* 7. Submitted Today (hidden automatically on next day) */}
+        {sections.waiting.length > 0 ? (
+          <YStack mb={18}>
+            {renderSectionHeader(
+              'waiting',
+              'Submitted Today',
+              sections.waiting.length,
+              { color: '#8C857B' }
+            )}
+            {!collapsedSections.waiting ? (
+              <YStack>{sections.waiting.map(renderMinimalKpiRow)}</YStack>
+            ) : null}
+          </YStack>
+        ) : null}
+
+        {/* Pagination Loading Skeleton (appends in place without scrolling up) */}
+        {loadingMore ? (
+          <YStack pt={6} pb={12}>
+            <KpiSkeletonRows count={3} />
+          </YStack>
+        ) : hasMore ? (
+          <TouchableOpacity
+            style={styles.loadMoreBtn}
+            onPress={loadMore}
+            activeOpacity={0.75}
+          >
+            <Text color={lightColors.textSecondary} fontSize={12} fontWeight="700">
+              Load more KPI tasks ({tasks.length} of {totalCount})
             </Text>
           </TouchableOpacity>
-        ))}
-      </View>
-
-      {/* Task List */}
-      {loading ? (
-        <View style={styles.loaderContainer}>
-          <ActivityIndicator size="large" color="#38BDF8" />
-        </View>
-      ) : (
-        <FlatList
-          data={tasks}
-          renderItem={renderTaskItem}
-          keyExtractor={(item) => item.id.toString()}
-          contentContainerStyle={styles.listContent}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor="#38BDF8"
-            />
-          }
-          ListEmptyComponent={
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyIcon}>📋</Text>
-              <Text style={styles.emptyTitle}>No tasks found</Text>
-              <Text style={styles.emptySubtitle}>There are currently no tasks matching your selected filter.</Text>
-            </View>
-          }
-        />
-      )}
+        ) : null}
+      </ScrollView>
     </View>
   );
 };
@@ -183,167 +1044,220 @@ export const TaskListScreen: React.FC<TaskListScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#0F172A',
-    paddingTop: 50,
+    backgroundColor: lightColors.background,
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  centered: {
+    flex: 1,
+    backgroundColor: lightColors.background,
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingBottom: 16,
-  },
-  headerSubtitle: {
-    color: '#38BDF8',
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-  },
-  headerTitle: {
-    color: '#F8FAFC',
-    fontSize: 22,
-    fontWeight: '800',
-  },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  iconButton: {
-    backgroundColor: '#1E293B',
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#334155',
-    position: 'relative',
-  },
-  iconText: {
-    fontSize: 18,
-  },
-  notificationBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    backgroundColor: '#EF4444',
-    borderRadius: 10,
-    width: 18,
-    height: 18,
     justifyContent: 'center',
+  },
+  scrollContent: {
+    paddingHorizontal: 22,
+    paddingTop: 14,
+    paddingBottom: 32,
+  },
+  filterToggleBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: lightColors.inputBg,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  notificationBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '800',
+  filterToggleBtnActive: {
+    backgroundColor: lightColors.primary,
   },
-  logoutButton: {
-    backgroundColor: '#334155',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  logoutText: {
-    color: '#CBD5E1',
-    fontSize: 13,
-    fontWeight: '600',
+  searchInput: {
+    flex: 1,
+    color: lightColors.textPrimary,
+    fontSize: 14,
+    paddingVertical: 6,
   },
   filterRow: {
-    flexDirection: 'row',
-    paddingHorizontal: 20,
-    marginBottom: 14,
     gap: 6,
   },
   filterChip: {
-    backgroundColor: '#1E293B',
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     paddingVertical: 6,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#334155',
+    borderRadius: 8,
+    backgroundColor: lightColors.inputBg,
+  },
+  monthFilterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   filterChipActive: {
-    backgroundColor: '#0EA5E9',
-    borderColor: '#38BDF8',
+    backgroundColor: lightColors.primary,
   },
-  filterChipText: {
-    color: '#94A3B8',
-    fontSize: 12,
-    fontWeight: '600',
+  progressTrack: {
+    height: 4,
+    backgroundColor: '#E5E0D5',
+    borderRadius: 999,
+    overflow: 'hidden',
   },
-  filterChipTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '700',
+  progressFill: {
+    height: '100%',
+    backgroundColor: '#10B981',
+    borderRadius: 999,
   },
-  listContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 40,
-  },
-  taskCard: {
-    backgroundColor: '#1E293B',
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  cardHeader: {
+  sectionHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 8,
+    marginBottom: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E8E3D8',
+  },
+  taskRowWrap: {
+    borderRadius: 10,
+  },
+  taskRowExpanded: {
+    backgroundColor: '#F6F3EC',
+    paddingHorizontal: 8,
+    marginHorizontal: -8,
+    marginVertical: 2,
+  },
+  taskRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingVertical: 10,
+    gap: 12,
+  },
+  taskBody: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  checkbox: {
+    width: 21,
+    height: 21,
+    borderRadius: 6,
+    borderWidth: 1.6,
+    borderColor: '#C7C1B5',
+    backgroundColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  checkboxWaiting: {
+    backgroundColor: '#10B981',
+    borderColor: '#10B981',
+  },
+  approvalIconBox: {
+    width: 21,
+    height: 21,
+    borderRadius: 6,
+    borderWidth: 1.4,
+    borderColor: '#F5D08A',
+    backgroundColor: '#FEF3C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  rejectionBox: {
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  blockerBox: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  expandedActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5DFD3',
+    borderRadius: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+  },
+  quickSubmitBtn: {
+    borderColor: '#BBF7D0',
+    backgroundColor: '#F0FDF4',
+  },
+  primaryActionBtn: {
+    backgroundColor: lightColors.primary,
+    borderColor: lightColors.primary,
+  },
+  loadMoreBtn: {
+    alignSelf: 'center',
+    backgroundColor: lightColors.inputBg,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    marginTop: 4,
     marginBottom: 8,
   },
-  taskTitle: {
-    color: '#F8FAFC',
-    fontSize: 16,
-    fontWeight: '700',
-    flex: 1,
-    marginRight: 8,
+  skeletonHeaderTitle: {
+    width: 110,
+    height: 26,
+    borderRadius: 8,
+    backgroundColor: '#EAE5D9',
   },
-  badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+  skeletonHeaderSub: {
+    width: 190,
+    height: 13,
     borderRadius: 6,
+    backgroundColor: '#EFECE3',
   },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: '700',
+  skeletonHeaderCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#EAE5D9',
   },
-  taskMeta: {
-    color: '#94A3B8',
-    fontSize: 13,
-    marginBottom: 4,
+  skeletonSummaryBox: {
+    height: 62,
+    borderRadius: 12,
+    backgroundColor: '#EFECE3',
+    marginBottom: 20,
   },
-  taskMetaBold: {
-    color: '#E2E8F0',
-    fontWeight: '600',
-  },
-  taskTemplate: {
-    color: '#64748B',
-    fontSize: 12,
-  },
-  loaderContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  emptyState: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 60,
-  },
-  emptyIcon: {
-    fontSize: 40,
+  skeletonSectionBar: {
+    width: 120,
+    height: 14,
+    borderRadius: 6,
+    backgroundColor: '#EAE5D9',
     marginBottom: 12,
   },
-  emptyTitle: {
-    color: '#F8FAFC',
-    fontSize: 18,
-    fontWeight: '700',
-    marginBottom: 4,
+  skeletonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 11,
+    gap: 12,
   },
-  emptySubtitle: {
-    color: '#64748B',
-    fontSize: 14,
-    textAlign: 'center',
+  skeletonCheckbox: {
+    width: 21,
+    height: 21,
+    borderRadius: 6,
+    backgroundColor: '#E5E0D5',
+  },
+  skeletonTitleBar: {
+    height: 14,
+    borderRadius: 6,
+    backgroundColor: '#E5E0D5',
+  },
+  skeletonSubtitleBar: {
+    height: 11,
+    borderRadius: 5,
+    backgroundColor: '#EFECE3',
+  },
+  skeletonTagBar: {
+    width: 46,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#EAE5D9',
   },
 });

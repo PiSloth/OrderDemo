@@ -7,8 +7,8 @@ use App\Models\Kpi\KpiTaskInstance;
 use App\Models\Kpi\KpiTaskSubmission;
 use App\Models\TodoList;
 use App\Models\User;
+use App\Services\Kpi\KpiMyTasksQueryService;
 use App\Services\Kpi\KpiSubmissionImageResizer;
-use App\Services\Kpi\KpiTaskInstanceGenerator;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,15 +25,10 @@ use Inertia\Response;
 
 class KpiMyTasksController extends Controller
 {
-    public function index(Request $request, KpiTaskInstanceGenerator $generator): Response
+    public function index(Request $request, KpiMyTasksQueryService $queryService): Response
     {
         $authUser = Auth::user();
         $isSuperAdmin = Gate::allows('isSuperAdmin');
-
-        $selectedMonth = (string) $request->query('month', now()->format('Y-m'));
-        if (!in_array($selectedMonth, $this->allowedMonthValues(), true)) {
-            $selectedMonth = now()->format('Y-m');
-        }
 
         $targetUserId = (int) $authUser->id;
         if ($isSuperAdmin && $request->filled('user_id')) {
@@ -45,11 +40,6 @@ class KpiMyTasksController extends Controller
             if ($exists) {
                 $targetUserId = $requestedUserId;
             }
-        }
-
-        // Only generate instances for the current month when viewing own tasks (avoids extra work on history/readonly)
-        if ($targetUserId === (int) $authUser->id && $selectedMonth === now()->format('Y-m')) {
-            $generator->generateForUser($authUser);
         }
 
         $employeeOptions = [];
@@ -67,203 +57,23 @@ class KpiMyTasksController extends Controller
                 ->all();
         }
 
-        $monthStart = Carbon::createFromFormat('Y-m', $selectedMonth)->startOfMonth();
-        $monthEnd = $monthStart->copy()->endOfMonth();
-
-        $instances = KpiTaskInstance::query()
-            ->with([
-                'template.group',
-                'assignment.firstApprover',
-                'assignment.finalApprover',
-                'submissions' => fn ($query) => $query->latest('sequence')->latest('id'),
-                'todoList.status',
-            ])
-            ->withCount('submissions')
-            ->where('user_id', $targetUserId)
-            ->where(function ($query) use ($monthStart, $monthEnd) {
-                $query
-                    ->where(function ($daily) use ($monthStart, $monthEnd) {
-                        $daily
-                            ->where('period_type', 'daily')
-                            ->whereBetween('task_date', [$monthStart->toDateString(), $monthEnd->toDateString()]);
-                    })
-                    ->orWhere(function ($weekly) use ($monthStart, $monthEnd) {
-                        $weekly
-                            ->where('period_type', 'weekly')
-                            ->whereDate('period_start', '<=', $monthEnd->toDateString())
-                            ->whereDate('period_end', '>=', $monthStart->toDateString());
-                    })
-                    ->orWhere(function ($monthly) use ($monthStart, $monthEnd) {
-                        $monthly
-                            ->where('period_type', 'monthly')
-                            ->whereDate('period_start', $monthStart->toDateString())
-                            ->whereDate('period_end', $monthEnd->toDateString());
-                    })
-                    ->orWhere(function ($onDemand) use ($monthStart, $monthEnd) {
-                        $onDemand
-                            ->whereIn('period_type', ['on_demand', 'todo_on_demand'])
-                            ->where(function ($onDemandDate) use ($monthStart, $monthEnd) {
-                                $onDemandDate
-                                    ->whereBetween('task_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
-                                    ->orWhereBetween('period_start', [$monthStart->toDateString(), $monthEnd->toDateString()])
-                                    ->orWhereBetween('period_end', [$monthStart->toDateString(), $monthEnd->toDateString()]);
-                            });
-                    });
-            })
-            ->orderBy('due_at')
-            ->orderBy('period_index')
-            ->get();
-
-        // Batch-load linked TodoList records for on-demand instances without todo_list_id (eliminates N+1)
-        $orphanOnDemandIds = $instances
-            ->filter(fn (KpiTaskInstance $inst) => !$inst->todo_list_id && $this->isOnDemandInstance($inst))
-            ->pluck('id')
-            ->all();
-
-        $linkedTodosByInstanceId = !empty($orphanOnDemandIds)
-            ? TodoList::with('status')->whereIn('kpi_task_instance_id', $orphanOnDemandIds)->get()->keyBy('kpi_task_instance_id')
-            : collect();
-
-        // Batch-check if any sibling instance for the same todo_list_id is already submitted/finalized
-        $todoListIds = $instances->pluck('todo_list_id')->filter()->unique()->values()->all();
-        $lockedTodoListIds = !empty($todoListIds)
-            ? KpiTaskInstance::query()
-                ->whereIn('todo_list_id', $todoListIds)
-                ->whereIn('status', ['waiting_first_approval', 'waiting_final_approval', 'passed', 'failed_late', 'failed_missed'])
-                ->pluck('todo_list_id')
-                ->unique()
-                ->flip()
-            : collect();
-
-        $canModify = (int) $authUser->id === $targetUserId;
-        $now = now();
-        $todayStart = $now->copy()->startOfDay();
-        $todayEnd = $now->copy()->endOfDay();
-        $todayStr = $todayStart->toDateString();
-
-        $openTasks = $instances
-            ->filter(fn (KpiTaskInstance $inst) => !$this->isFinalized($inst))
-            ->map(function (KpiTaskInstance $instance) use ($linkedTodosByInstanceId, $lockedTodoListIds, $canModify, $isSuperAdmin, $now, $todayStart, $todayEnd, $todayStr) {
-                $todoClosed = $this->isTodoTaskClosed($instance, $linkedTodosByInstanceId);
-                $todoAlreadySubmitted = $instance->todo_list_id !== null && $lockedTodoListIds->has($instance->todo_list_id);
-                $isOverdue = $instance->due_at ? Carbon::parse($instance->due_at)->lt($now) : false;
-                $isWaitingApproval = Str::startsWith((string) $instance->status, 'waiting_');
-                $isRejected = $instance->status === 'rejected';
-                $isOnDemand = $this->isOnDemandInstance($instance);
-                $windowClosed = $this->submissionWindowClosed($instance);
-
-                $isDueToday = false;
-                if ($instance->due_at) {
-                    $isDueToday = Carbon::parse($instance->due_at)->betweenIncluded($todayStart, $todayEnd);
-                } elseif (($instance->task_date?->toDateString() ?? $instance->period_start?->toDateString()) === $todayStr) {
-                    $isDueToday = true;
-                }
-
-                $template = $instance->template;
-                $requiredImageCount = $instance->required_image_count !== null
-                    ? (int) $instance->required_image_count
-                    : null;
-                $minImages = $requiredImageCount ?? (int) ($template?->min_images ?? 0);
-                $maxImages = $requiredImageCount ?? ($template?->max_images !== null ? (int) $template->max_images : null);
-
-                $canSubmit = $canModify
-                    && $todoClosed
-                    && !$todoAlreadySubmitted
-                    && !($template?->requires_table)
-                    && (!$windowClosed || $isOnDemand)
-                    && in_array($instance->status, ['pending', 'rejected'], true);
-
-                $canDirectSubmitNoEvidence = $canSubmit
-                    && $template
-                    && !$template->requires_images
-                    && !$template->requires_table;
-
-                $canResubmitOverdue = $isSuperAdmin
-                    && $todoClosed
-                    && $isOverdue
-                    && in_array($instance->status, ['pending', 'rejected'], true)
-                    && $template
-                    && !$template->requires_table;
-
-                $latestSubmission = $instance->submissions->first();
-
-                // Classify primary bucket for clean UI tabs
-                $category = match (true) {
-                    $isWaitingApproval => 'waiting',
-                    $instance->period_type === 'daily' => 'daily',
-                    $instance->period_type === 'weekly' => 'weekly',
-                    $instance->period_type === 'monthly' => 'monthly',
-                    default => 'on_demand',
-                };
-
-                // Must-do alert priority: overdue, rejected, or due today (and not waiting approval)
-                $isMustDo = !$isWaitingApproval && ($isOverdue || $isRejected || $isDueToday);
-
-                return [
-                    'id' => $instance->id,
-                    'period_type' => $instance->period_type,
-                    'category' => $category,
-                    'status' => (string) $instance->status,
-                    'task_date' => $instance->task_date?->toDateString(),
-                    'period_start' => $instance->period_start?->toDateString(),
-                    'period_end' => $instance->period_end?->toDateString(),
-                    'due_at' => $instance->due_at?->toIso8601String(),
-                    'due_label' => $instance->due_at ? $instance->due_at->format('M j, H:i') : 'No cutoff',
-                    'submission_window_label' => $this->submissionWindowEndsAt($instance)?->format('Y-m-d H:i') ?? 'N/A',
-                    'window_closed' => $windowClosed,
-                    'is_overdue' => $isOverdue && !$isWaitingApproval,
-                    'is_rejected' => $isRejected,
-                    'is_due_today' => $isDueToday && !$isWaitingApproval,
-                    'is_waiting_approval' => $isWaitingApproval,
-                    'is_must_do' => $isMustDo,
-                    'is_on_demand' => $isOnDemand,
-                    'todo_closed' => $todoClosed,
-                    'todo_task_text' => $instance->todoList?->task ?? $linkedTodosByInstanceId->get($instance->id)?->task,
-                    'submissions_count' => (int) ($instance->submissions_count ?? 0),
-                    'failure_reason' => $instance->failure_reason,
-                    'latest_rejection_reason' => $latestSubmission?->rejection_reason,
-                    'can_submit' => $canSubmit,
-                    'can_direct_submit_no_evidence' => $canDirectSubmitNoEvidence,
-                    'can_resubmit_overdue' => $canResubmitOverdue,
-                    'template' => $template ? [
-                        'id' => $template->id,
-                        'title' => $template->title,
-                        'description' => $template->description,
-                        'guideline' => $template->guideline,
-                        'frequency' => $template->frequency,
-                        'requires_images' => (bool) $template->requires_images,
-                        'requires_table' => (bool) $template->requires_table,
-                        'min_images' => $minImages,
-                        'max_images' => $maxImages,
-                        'image_remark_required' => (bool) $template->image_remark_required,
-                        'group_name' => $template->group?->name ?? 'No KPI Group',
-                    ] : null,
-                    'approvers' => [
-                        'first' => $instance->assignment?->firstApprover?->name,
-                        'final' => $instance->assignment?->finalApprover?->name,
-                    ],
-                ];
-            })
-            ->values();
-
-        $mustDoSummary = [
-            'total' => $openTasks->where('is_must_do', true)->count(),
-            'overdue' => $openTasks->where('is_overdue', true)->count(),
-            'rejected' => $openTasks->where('is_rejected', true)->count(),
-            'due_today' => $openTasks->where('is_due_today', true)->count(),
-            'waiting' => $openTasks->where('is_waiting_approval', true)->count(),
-        ];
+        $payload = $queryService->getTasksPayload(
+            authUser: $authUser,
+            requestedMonth: $request->query('month'),
+            targetUserId: $targetUserId,
+            isSuperAdmin: $isSuperAdmin,
+        );
 
         return Inertia::render('Kpi/MyTasks', [
-            'selectedMonth' => $selectedMonth,
-            'monthOptions' => $this->monthOptions(),
+            'selectedMonth' => $payload['selected_month'],
+            'monthOptions' => $payload['month_options'],
             'selectedUserId' => $targetUserId,
             'authUserId' => (int) $authUser->id,
             'isSuperAdmin' => $isSuperAdmin,
-            'canModify' => $canModify,
+            'canModify' => $payload['can_modify'],
             'employeeOptions' => $employeeOptions,
-            'tasks' => $openTasks->all(),
-            'mustDoSummary' => $mustDoSummary,
+            'tasks' => $payload['data'],
+            'mustDoSummary' => $payload['must_do_summary'],
         ]);
     }
 

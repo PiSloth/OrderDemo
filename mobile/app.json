@@ -1,28 +1,41 @@
 {
   "expo": {
-    "name": "OrderDemo Submitter",
-    "slug": "orderdemo-submitter-app",
+    "name": "Excellent Workspace",
+    "slug": "stt-excellent-workspace",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "dark",
-    "newArchEnabled": false,
-    "sdkVersion": "54.0.0",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
     "assetBundlePatterns": [
       "**/*"
     ],
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "runtimeVersion": {
+        "policy": "appVersion"
+      }
     },
     "android": {
+      "allowBackup": false,
       "adaptiveIcon": {
-        "backgroundColor": "#0F172A"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FAF8F2"
       },
-      "package": "com.pisloth.orderdemosubmitterapp"
+      "package": "com.stt.excellentworkspace",
+      "googleServicesFile": "./google-services.json",
+      "runtimeVersion": "1.0.0"
     },
     "extra": {
       "eas": {
-        "projectId": "5b2fa777-abbd-4e3d-af8c-5708a6f5aac7"
+        "projectId": "a38e33f0-8a0f-4f3b-a009-39fba69459e8"
       }
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-status-bar"
+    ],
+    "updates": {
+      "url": "https://u.expo.dev/a38e33f0-8a0f-4f3b-a009-39fba69459e8"
     }
   }
 }

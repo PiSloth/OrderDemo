@@ -25,6 +25,7 @@ class AuthServiceProvider extends ServiceProvider
         \App\Models\DigitalAsset\SoftwarePropertyDefinition::class => \App\Policies\DigitalAsset\SoftwarePropertyDefinitionPolicy::class,
         \App\Models\DigitalAsset\SoftwareDevice::class => \App\Policies\DigitalAsset\SoftwareDevicePolicy::class,
         \App\Models\DigitalAsset\SoftwareAccountReview::class => \App\Policies\DigitalAsset\SoftwareAccountReviewPolicy::class,
+        \App\Models\TodoList::class => \App\Policies\TodoListPolicy::class,
     ];
 
     /**

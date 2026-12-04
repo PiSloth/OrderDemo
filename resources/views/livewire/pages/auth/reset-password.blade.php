@@ -41,6 +41,9 @@ $resetPassword = function () {
                 'remember_token' => Str::random(60),
             ])->save();
 
+            // Revoke all Sanctum API tokens after password reset
+            $user->tokens()->delete();
+
             event(new PasswordReset($user));
         }
     );

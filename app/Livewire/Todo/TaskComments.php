@@ -148,75 +148,37 @@ class TaskComments extends Component
     private function createNotificationsForComment(TaskComment $comment)
     {
         $task = $comment->todoList;
-        $currentUserId = Auth::id();
-        $relevantUserIds = [];
-
-        // Add task assignee (if exists and not current user)
-        if ($task->assigned_user_id && $task->assigned_user_id !== $currentUserId) {
-            $relevantUserIds[] = $task->assigned_user_id;
+        if (!$task) {
+            return;
         }
 
-        // Add task creator (if exists and not current user)
-        if ($task->created_by_user_id && $task->created_by_user_id !== $currentUserId) {
-            $relevantUserIds[] = $task->created_by_user_id;
+        $notificationType = $comment->parent_id ? 'reply' : 'comment';
+        if ($comment->isActionStep()) {
+            $notificationType = 'action_step';
         }
 
-        // Add users from the requesting department (excluding current user and already added users)
-        if ($task->requested_by_department_id) {
-            $departmentUsers = \App\Models\User::where('department_id', $task->requested_by_department_id)
-                ->where('id', '!=', $currentUserId)
-                ->whereNotIn('id', $relevantUserIds)
-                ->pluck('id')
-                ->toArray();
-            $relevantUserIds = array_merge($relevantUserIds, $departmentUsers);
-        }
+        $title = $this->getNotificationTitle($notificationType, $comment);
+        $message = $this->getNotificationMessage($notificationType, $comment);
 
-        // Add users who have commented on this task before (excluding current user and already added users)
-        $previousCommenters = TaskComment::where('todo_list_id', $task->id)
-            ->where('user_id', '!=', $currentUserId)
-            ->whereNotIn('user_id', $relevantUserIds)
-            ->distinct('user_id')
-            ->pluck('user_id')
-            ->toArray();
-
-        $relevantUserIds = array_unique(array_merge($relevantUserIds, $previousCommenters));
-
-        // If this is a reply, also notify the parent comment author (if not already included)
-        if ($comment->parent_id) {
-            $parentComment = TaskComment::find($comment->parent_id);
-            if ($parentComment && $parentComment->user_id !== $currentUserId && !in_array($parentComment->user_id, $relevantUserIds)) {
-                $relevantUserIds[] = $parentComment->user_id;
-            }
-        }
-
-        // Remove current user from notification list (double check)
-        $relevantUserIds = array_diff($relevantUserIds, [$currentUserId]);
-
-        // Create notifications with optimized data loading
-        foreach ($relevantUserIds as $userId) {
-            $notificationType = $comment->parent_id ? 'reply' : 'comment';
-            if ($comment->isActionStep()) {
-                $notificationType = 'action_step';
-            }
-
-            $title = $this->getNotificationTitle($notificationType, $comment);
-            $message = $this->getNotificationMessage($notificationType, $comment);
-
-            TaskNotification::create([
-                'type' => $notificationType,
-                'title' => $title,
-                'message' => $message,
-                'user_id' => $userId,
-                'task_comment_id' => $comment->id,
-                'todo_list_id' => $task->id,
-                'data' => [
-                    'task_title' => $this->sanitizeUtf8($task->task),
-                    'comment_preview' => strlen($comment->comment) > 100 ? $this->sanitizeUtf8(substr($comment->comment, 0, 100)) . '...' : $this->sanitizeUtf8($comment->comment),
-                    'requester_department' => $task->department ? $task->department->name : null,
-                    'assignee_department' => $task->assignedUser && $task->assignedUser->department ? $task->assignedUser->department->name : null,
-                ],
-            ]);
-        }
+        app(\App\Services\Todo\TodoTaskService::class)->notifyOnTaskInteraction(
+            $task,
+            Auth::user(),
+            $notificationType,
+            $title,
+            $message,
+            $comment->id,
+            [
+                'task_title' => $this->sanitizeUtf8($task->task),
+                'comment_preview' => strlen($comment->comment) > 100
+                    ? $this->sanitizeUtf8(substr($comment->comment, 0, 100)) . '...'
+                    : $this->sanitizeUtf8($comment->comment),
+                'requester_department' => $task->department ? $task->department->name : null,
+                'assignee_department' => $task->assignedUser && $task->assignedUser->department
+                    ? $task->assignedUser->department->name
+                    : null,
+            ],
+            $comment->isActionStep()
+        );
     }
 
     private function getNotificationTitle(string $type, TaskComment $comment): string
@@ -313,6 +275,7 @@ class TaskComments extends Component
                 }
 
                 $task->update($updatePayload);
+                $taskClosedByAction = $isClosing;
                 $this->loadTask(); // Refresh the task data in the component
             }
 
@@ -323,18 +286,27 @@ class TaskComments extends Component
                 $this->loadTask(); // Refresh the task data in the component
             }
 
-            // Create notification for the action step creator
-            TaskNotification::create([
-                'type' => 'action_accepted',
-                'title' => 'Action Step Accepted',
-                'message' => $this->sanitizeUtf8(Auth::user()->name) . ' accepted your action step on "' . $this->sanitizeUtf8($comment->todoList->task) . '"',
-                'user_id' => $comment->user_id,
-                'task_comment_id' => $comment->id,
-                'todo_list_id' => $comment->todo_list_id,
-                'data' => [
+            $todoTaskService = app(\App\Services\Todo\TodoTaskService::class);
+            $notifiedIds = $todoTaskService->notifyOnTaskInteraction(
+                $comment->todoList,
+                Auth::user(),
+                'action_accepted',
+                'Action Step Accepted',
+                $this->sanitizeUtf8(Auth::user()->name) . ' accepted the action step on "' . $this->sanitizeUtf8($comment->todoList->task) . '"',
+                $comment->id,
+                [
                     'action_type' => isset($comment->action_data['type']) ? $comment->action_data['type'] : null,
-                ],
-            ]);
+                ]
+            );
+
+            if (!empty($taskClosedByAction)) {
+                $todoTaskService->notifyDepartmentOnTaskClosed(
+                    $comment->todoList,
+                    Auth::user(),
+                    $notifiedIds,
+                    $comment->id
+                );
+            }
 
             $this->loadComments();
             session()->flash('message', 'Action step accepted');
@@ -365,18 +337,17 @@ class TaskComments extends Component
 
             $comment->update(['action_status' => 'rejected']);
 
-            // Create notification for the action step creator
-            TaskNotification::create([
-                'type' => 'action_rejected',
-                'title' => 'Action Step Rejected',
-                'message' => $this->sanitizeUtf8(Auth::user()->name) . ' rejected your action step on "' . $this->sanitizeUtf8($comment->todoList->task) . '"',
-                'user_id' => $comment->user_id,
-                'task_comment_id' => $comment->id,
-                'todo_list_id' => $comment->todo_list_id,
-                'data' => [
+            app(\App\Services\Todo\TodoTaskService::class)->notifyOnTaskInteraction(
+                $comment->todoList,
+                Auth::user(),
+                'action_rejected',
+                'Action Step Rejected',
+                $this->sanitizeUtf8(Auth::user()->name) . ' rejected the action step on "' . $this->sanitizeUtf8($comment->todoList->task) . '"',
+                $comment->id,
+                [
                     'action_type' => isset($comment->action_data['type']) ? $comment->action_data['type'] : null,
-                ],
-            ]);
+                ]
+            );
 
             $this->loadComments();
             session()->flash('message', 'Action step rejected');

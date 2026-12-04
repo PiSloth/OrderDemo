@@ -13,6 +13,9 @@ class Kernel extends ConsoleKernel
     protected function schedule(Schedule $schedule): void
     {
         $schedule->command('kpi:generate-instances')->hourly();
+        $schedule->command('kpi:send-reminders')
+            ->dailyAt('08:30')
+            ->timezone(config('app.timezone', 'Asia/Yangon'));
         $schedule->command('training:check-due')->daily();
     }
 

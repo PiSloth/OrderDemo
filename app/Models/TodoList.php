@@ -36,8 +36,14 @@ class TodoList extends Model
     protected $fillable = [
         'todo_due_time_id',
         'todo_status_id',
+        'todo_priority_id',
         'task',
+        'description',
         'due_date',
+        'estimated_minutes',
+        'actual_minutes',
+        'is_blocked',
+        'blocked_reason',
         'assigned_user_id',
         'created_by_user_id',
         'requested_by_department_id',
@@ -50,6 +56,9 @@ class TodoList extends Model
     protected $casts = [
         'due_date' => 'datetime',
         'closed_at' => 'datetime',
+        'estimated_minutes' => 'integer',
+        'actual_minutes' => 'integer',
+        'is_blocked' => 'boolean',
     ];
 
     protected $appends = [
@@ -89,6 +98,11 @@ class TodoList extends Model
     public function status()
     {
         return $this->belongsTo(TodoStatus::class, 'todo_status_id');
+    }
+
+    public function priority()
+    {
+        return $this->belongsTo(TodoPriority::class, 'todo_priority_id');
     }
 
     public function assignedUser()
@@ -188,6 +202,12 @@ class TodoList extends Model
 
         $assignedDeptId = $this->assignedUser?->department_id;
         if ($assignedDeptId && $user->department_id && (int) $user->department_id === (int) $assignedDeptId) {
+            return true;
+        }
+
+        $relatedResolverIds = app(\App\Services\Todo\TodoTaskService::class)
+            ->resolveRelatedResolverIds($this);
+        if (in_array((int) $user->id, $relatedResolverIds, true)) {
             return true;
         }
 

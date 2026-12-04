@@ -1,3 +1,27 @@
+export type TaskStatus =
+  | 'pending'
+  | 'pending_approval'
+  | 'waiting_first_approval'
+  | 'waiting_final_approval'
+  | 'submitted'
+  | 'approved'
+  | 'passed'
+  | 'rejected'
+  | 'failed_late'
+  | 'failed_missed'
+  | 'cancelled';
+
+export type TaskTabKey =
+  | 'must_do'
+  | 'all'
+  | 'daily'
+  | 'weekly'
+  | 'monthly'
+  | 'on_demand'
+  | 'waiting';
+
+export type MustDoSubFilter = 'all' | 'overdue' | 'rejected' | 'due_today';
+
 export interface UserProfile {
   id: number;
   name: string;
@@ -5,6 +29,19 @@ export interface UserProfile {
   role: string;
   department?: string;
   position?: string;
+}
+
+export interface MonthOption {
+  value: string;
+  label: string;
+}
+
+export interface MustDoSummary {
+  total: number;
+  overdue: number;
+  rejected: number;
+  due_today: number;
+  waiting: number;
 }
 
 export interface TaskTemplateEvidenceField {
@@ -19,25 +56,34 @@ export interface TaskTemplateEvidenceField {
 export interface TaskTemplate {
   id: number;
   title: string;
-  description?: string;
+  description?: string | null;
+  guideline?: string | null;
+  frequency?: string | null;
   requires_images: boolean;
+  requires_table?: boolean;
+  min_images?: number;
+  max_images?: number | null;
   image_remark_required: boolean;
+  group_name?: string;
   evidence_fields?: TaskTemplateEvidenceField[];
 }
 
 export interface TaskSubmissionImage {
   id: number;
-  image_url: string;
+  image_url?: string;
+  image_path?: string;
   file_size_bytes?: number;
   original_name?: string;
+  title?: string;
   created_at: string;
 }
 
 export interface TaskSubmission {
   id: number;
   submitted_at: string;
-  status: 'pending_approval' | 'approved' | 'rejected';
+  status: 'submitted' | 'pending_approval' | 'approved' | 'rejected';
   remark?: string;
+  employee_remark?: string;
   evidence_data?: string;
   is_late: boolean;
   images?: TaskSubmissionImage[];
@@ -45,21 +91,302 @@ export interface TaskSubmission {
 
 export interface TaskInstance {
   id: number;
-  title: string;
-  status: 'pending' | 'pending_approval' | 'approved' | 'rejected' | 'cancelled';
-  due_at?: string;
+  title?: string;
+  period_type?: string;
+  category?: 'daily' | 'weekly' | 'monthly' | 'on_demand' | 'waiting';
+  status: TaskStatus;
+  task_date?: string | null;
+  period_start?: string | null;
+  period_end?: string | null;
+  due_at?: string | null;
+  due_label?: string;
+  submission_window_label?: string;
+  window_closed?: boolean;
+  is_overdue?: boolean;
+  is_rejected?: boolean;
+  is_due_today?: boolean;
+  is_waiting_approval?: boolean;
+  is_submitted_today?: boolean;
+  is_must_do?: boolean;
+  is_on_demand?: boolean;
+  todo_closed?: boolean;
+  todo_task_text?: string | null;
+  submissions_count?: number;
   submitted_at?: string;
-  required_image_count?: number;
-  template?: TaskTemplate;
+  required_image_count?: number | null;
+  failure_reason?: string | null;
+  latest_rejection_reason?: string | null;
+  can_submit?: boolean;
+  can_direct_submit_no_evidence?: boolean;
+  can_resubmit_overdue?: boolean;
+  template?: TaskTemplate | null;
+  approvers?: {
+    first?: string | null;
+    final?: string | null;
+  };
   latest_submission?: TaskSubmission;
 }
 
+export interface KpiPaginationMeta {
+  current_page: number;
+  per_page: number;
+  total: number;
+  last_page: number;
+  has_more: boolean;
+}
+
+export interface KpiTasksResponse {
+  selected_month: string;
+  month_options: MonthOption[];
+  can_modify: boolean;
+  data: TaskInstance[];
+  must_do_summary: MustDoSummary;
+  pagination?: KpiPaginationMeta | null;
+}
+
+export interface KpiApprovalImage {
+  id: number;
+  image_url?: string | null;
+  image_path?: string | null;
+  title?: string | null;
+  remark?: string | null;
+  created_at?: string | null;
+}
+
+export interface KpiApprovalItem {
+  step_id: number;
+  step_order: number;
+  role_label: string;
+  submission_id: number;
+  task_instance_id: number;
+  title: string;
+  description?: string | null;
+  group_name: string;
+  period_type: string;
+  submitter_name: string;
+  employee_remark?: string | null;
+  is_late: boolean;
+  submitted_at?: string | null;
+  submitted_label: string;
+  due_label: string;
+  images: KpiApprovalImage[];
+}
+
+export interface KpiApprovalsResponse {
+  data: KpiApprovalItem[];
+  count: number;
+}
+
+export type AlertCategory =
+  | 'pending_request'
+  | 'approved_back'
+  | 'comment'
+  | 'closed_by_other'
+  | 'other';
+
 export interface TaskNotificationItem {
   id: number;
+  alert_key?: string;
+  is_virtual?: boolean;
   type: string;
+  alert_category?: AlertCategory;
   title: string;
   message: string;
+  request_message?: string | null;
   read: boolean;
   created_at: string;
-  data?: Record<string, any>;
+  todo_list_id?: number | null;
+  task_title?: string | null;
+  task_comment_id?: number | null;
+  actor_name?: string | null;
+  action_status?: string | null;
+  can_respond?: boolean;
+  data?: Record<string, unknown>;
+}
+
+export interface NotificationListResponse {
+  notifications: TaskNotificationItem[];
+  unread_count: number;
+  current_page: number;
+  last_page: number;
+  retention_days?: number;
+}
+
+export interface LoginResponse {
+  message: string;
+  token: string;
+  user: UserProfile;
+}
+
+export type TodoPriorityLevel = 'critical' | 'high' | 'medium' | 'low';
+
+export interface TodoPriorityOption {
+  id: number;
+  level: string;
+  rank: number;
+  color_code?: string | null;
+}
+
+export interface TodoBranchOption {
+  id: number;
+  name: string;
+}
+
+export interface TodoDepartmentOption {
+  id: number;
+  name: string;
+}
+
+export interface TodoCategoryOption {
+  id: number;
+  name: string;
+  department_id?: number | null;
+}
+
+export interface TodoDueTimeOption {
+  id: number;
+  todo_category_id: number;
+  todo_priority_id: number;
+  department_id?: number | null;
+  category_name: string;
+  priority_level: string;
+  duration: number;
+  description?: string | null;
+  generate_kpi_instance: boolean;
+  label: string;
+}
+
+export interface TodoUserOption {
+  id: number;
+  name: string;
+  department_id?: number | null;
+  branch_id?: number | null;
+}
+
+export interface TodoStatusOption {
+  id: number;
+  status: string;
+  color_code?: string | null;
+}
+
+export interface TodoOverview {
+  greeting: string;
+  user_name: string;
+  date_label: string;
+  timezone: string;
+  remaining: number;
+  completed_today: number;
+  overdue: number;
+  due_today: number;
+  total_today: number;
+  completion_percentage: number;
+  status_label: string;
+}
+
+export interface TodoTaskItem {
+  id: number;
+  title: string;
+  description?: string | null;
+  status: string;
+  is_completed: boolean;
+  closed_at?: string | null;
+  priority: string;
+  priority_level: TodoPriorityLevel;
+  priority_rank: number;
+  priority_id?: number | null;
+  category_name: string;
+  department_name?: string | null;
+  branch_name?: string | null;
+  due_time_id?: number | null;
+  due_time_hours?: number | null;
+  comments_count?: number;
+  has_kpi_link?: boolean;
+  kpi_task_instance_id?: number | null;
+  kpi_template_title?: string | null;
+  requires_images?: boolean;
+  required_image_count?: number;
+  image_remark_required?: boolean;
+  has_pending_close_request?: boolean;
+  has_pending_due_date_request?: boolean;
+  can_direct_close?: boolean;
+  due_date?: string | null;
+  due_label: string;
+  is_overdue: boolean;
+  is_due_today: boolean;
+  days_overdue: number;
+  days_remaining: number;
+  estimated_minutes?: number | null;
+  actual_minutes?: number | null;
+  is_blocked: boolean;
+  blocked_reason?: string | null;
+  assignee_name?: string | null;
+  requester_name?: string | null;
+}
+
+export interface TodoCommentItem {
+  id: number;
+  comment: string;
+  comment_type: 'normal' | 'action_step' | string;
+  action_status?: 'pending' | 'accepted' | 'rejected' | null;
+  action_data?: {
+    type?: string;
+    new_due_date?: string;
+    original_due_date?: string;
+    new_status_name?: string;
+    reason?: string;
+    [key: string]: unknown;
+  } | null;
+  user_id?: number | null;
+  user_name: string;
+  is_mine: boolean;
+  created_at?: string | null;
+  created_at_label: string;
+}
+
+export interface TodoUpcomingBuckets {
+  tomorrow: TodoTaskItem[];
+  next_3_days: TodoTaskItem[];
+  next_7_days: TodoTaskItem[];
+  later: TodoTaskItem[];
+  counts: {
+    tomorrow: number;
+    next_3_days: number;
+    next_7_days: number;
+    later: number;
+    total: number;
+  };
+}
+
+export interface TodoDashboardOptions {
+  branches: TodoBranchOption[];
+  departments: TodoDepartmentOption[];
+  categories: TodoCategoryOption[];
+  priorities: TodoPriorityOption[];
+  statuses: TodoStatusOption[];
+  due_times: TodoDueTimeOption[];
+  users: TodoUserOption[];
+  user_branch_id?: number | null;
+  user_department_id?: number | null;
+}
+
+export interface TodoApprovalNeededItem {
+  comment_id: number;
+  todo_list_id: number;
+  task_title: string;
+  request_type: string;
+  request_label: string;
+  request_message: string;
+  requested_by_name: string;
+  department_name?: string | null;
+  new_due_date?: string | null;
+  created_at_label: string;
+}
+
+export interface TodoDashboardPayload {
+  overview: TodoOverview;
+  approval_needed?: TodoApprovalNeededItem[];
+  attention_required: TodoTaskItem[];
+  today_tasks: TodoTaskItem[];
+  upcoming: TodoUpcomingBuckets;
+  options: TodoDashboardOptions;
 }

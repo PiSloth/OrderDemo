@@ -9,6 +9,7 @@ use App\Models\Kpi\KpiTaskAssignment;
 use App\Models\Kpi\KpiTaskInstance;
 use App\Models\Kpi\KpiTaskTemplate;
 use App\Models\TaskComment;
+use App\Models\TaskNotification;
 use App\Models\TodoList;
 use App\Models\TodoStatus;
 use App\Models\User;
@@ -517,5 +518,270 @@ class TodoKpiClosureFlowTest extends TestCase
         $this->assertEquals('accepted', $pendingComment->fresh()->action_status);
         $this->assertNotNull($todoTask->fresh()->closed_at);
         $this->assertEquals($requesterColleague->id, $todoTask->fresh()->closed_by_user_id);
+
+        // Same-department user (Finance: $requesterUser) receives a task_closed notification
+        $this->assertTrue(
+            TaskNotification::where('todo_list_id', $todoTask->id)
+                ->where('user_id', $requesterUser->id)
+                ->where('type', 'task_closed')
+                ->exists()
+        );
+
+        // The user who closed the task does not receive a self-notification
+        $this->assertFalse(
+            TaskNotification::where('todo_list_id', $todoTask->id)
+                ->where('user_id', $requesterColleague->id)
+                ->where('type', 'task_closed')
+                ->exists()
+        );
+
+        // Different-department user (IT: $resolverUser) does not receive the task_closed notification
+        $this->assertFalse(
+            TaskNotification::where('todo_list_id', $todoTask->id)
+                ->where('user_id', $resolverUser->id)
+                ->where('type', 'task_closed')
+                ->exists()
+        );
+    }
+
+    public function test_comment_accept_reject_notifications_for_kpi_joined_and_non_kpi_tasks(): void
+    {
+        $financeDept = Department::create(['name' => 'Finance']);
+        $itDept = Department::create(['name' => 'IT']);
+
+        $staffPositionId = DB::table('positions')->insertGetId(['name' => 'Staff']);
+
+        [$requester, $financeColleague, $resolverOne, $resolverTwo, $unrelatedItUser] = User::withoutEvents(function () use ($financeDept, $itDept, $staffPositionId) {
+            return [
+                User::create([
+                    'name' => 'Requester Account',
+                    'email' => 'requester-notif@example.com',
+                    'password' => bcrypt('password'),
+                    'position_id' => $staffPositionId,
+                    'department_id' => $financeDept->id,
+                ]),
+                User::create([
+                    'name' => 'Finance Colleague',
+                    'email' => 'finance-colleague-notif@example.com',
+                    'password' => bcrypt('password'),
+                    'position_id' => $staffPositionId,
+                    'department_id' => $financeDept->id,
+                ]),
+                User::create([
+                    'name' => 'IT Resolver 1',
+                    'email' => 'resolver1-notif@example.com',
+                    'password' => bcrypt('password'),
+                    'position_id' => $staffPositionId,
+                    'department_id' => $itDept->id,
+                ]),
+                User::create([
+                    'name' => 'IT Resolver 2',
+                    'email' => 'resolver2-notif@example.com',
+                    'password' => bcrypt('password'),
+                    'position_id' => $staffPositionId,
+                    'department_id' => $itDept->id,
+                ]),
+                User::create([
+                    'name' => 'Unrelated IT User',
+                    'email' => 'unrelated-it-notif@example.com',
+                    'password' => bcrypt('password'),
+                    'position_id' => $staffPositionId,
+                    'department_id' => $itDept->id,
+                ]),
+            ];
+        });
+
+        $openStatus = TodoStatus::create(['status' => 'In Progress', 'color_code' => 'blue']);
+        $completedStatus = TodoStatus::create(['status' => 'Completed', 'color_code' => 'green']);
+
+        // --- Scenario A: Todo task joined with a KPI template (assigned to resolverOne & resolverTwo) ---
+        $group = KpiGroup::create(['name' => 'IT Ops Group', 'is_active' => true]);
+        $template = KpiTaskTemplate::create([
+            'kpi_group_id' => $group->id,
+            'title' => 'Server Maintenance KPI',
+            'frequency' => 'daily',
+            'is_active' => true,
+        ]);
+
+        $assignmentOne = KpiTaskAssignment::create([
+            'task_template_id' => $template->id,
+            'user_id' => $resolverOne->id,
+            'first_approver_user_id' => $requester->id,
+            'is_active' => true,
+        ]);
+
+        KpiTaskAssignment::create([
+            'task_template_id' => $template->id,
+            'user_id' => $resolverTwo->id,
+            'first_approver_user_id' => $requester->id,
+            'is_active' => true,
+        ]);
+
+        $kpiTask = TodoList::create([
+            'task' => 'Patch production server',
+            'todo_status_id' => $openStatus->id,
+            'created_by_user_id' => $requester->id,
+            'assigned_user_id' => $resolverOne->id,
+            'requested_by_department_id' => $financeDept->id,
+            'due_date' => now()->addHours(4),
+        ]);
+
+        $instance = KpiTaskInstance::create([
+            'task_assignment_id' => $assignmentOne->id,
+            'task_template_id' => $template->id,
+            'kpi_group_id' => $group->id,
+            'user_id' => $resolverOne->id,
+            'task_date' => now()->toDateString(),
+            'due_at' => now()->addHours(4),
+            'status' => 'pending',
+            'period_type' => 'todo_on_demand',
+            'period_start' => now()->toDateString(),
+            'period_end' => now()->toDateString(),
+            'period_index' => 1,
+            'todo_list_id' => $kpiTask->id,
+        ]);
+        $kpiTask->update(['kpi_task_instance_id' => $instance->id]);
+
+        // 1. Non-resolver (financeColleague) comments -> notifies BOTH KPI template resolvers (resolverOne & resolverTwo), NOT unrelatedItUser
+        $this->actingAs($financeColleague)
+            ->post(route('todo.tasks.comments', $kpiTask->id), [
+                'comment' => 'Please prioritize this server patch.',
+            ])
+            ->assertSessionHas('message');
+
+        $commentNotifiedUsers = TaskNotification::where('todo_list_id', $kpiTask->id)
+            ->where('type', 'comment')
+            ->pluck('user_id')
+            ->sort()
+            ->values()
+            ->all();
+        $this->assertEquals([$resolverOne->id, $resolverTwo->id], $commentNotifiedUsers);
+
+        // 2. Resolver (resolverOne) submits action step request -> notifies requester AND requester's same department (financeColleague)
+        TaskNotification::query()->delete();
+        $this->actingAs($resolverOne)
+            ->post(route('todo.tasks.comments', $kpiTask->id), [
+                'comment' => 'Requesting due date extension',
+                'comment_type' => 'action_step',
+                'action_data' => [
+                    'type' => 'due_date_change',
+                    'new_due_date' => now()->addDays(1)->toDateTimeString(),
+                ],
+            ])
+            ->assertSessionHas('message');
+
+        $resolverActionNotifiedUsers = TaskNotification::where('todo_list_id', $kpiTask->id)
+            ->where('type', 'action_step')
+            ->pluck('user_id')
+            ->sort()
+            ->values()
+            ->all();
+        $this->assertEquals([$requester->id, $financeColleague->id], $resolverActionNotifiedUsers);
+
+        // 3. Requester rejects the action step -> notifies BOTH KPI template resolvers (resolverOne & resolverTwo)
+        $actionComment = TaskComment::where('todo_list_id', $kpiTask->id)
+            ->where('comment_type', 'action_step')
+            ->latest('id')
+            ->first();
+        TaskNotification::query()->delete();
+
+        $this->actingAs($requester)
+            ->post(route('todo.comments.respond', $actionComment->id), [
+                'action' => 'reject',
+            ])
+            ->assertSessionHas('message');
+
+        $rejectedNotifiedUsers = TaskNotification::where('todo_list_id', $kpiTask->id)
+            ->where('type', 'action_rejected')
+            ->pluck('user_id')
+            ->sort()
+            ->values()
+            ->all();
+        $this->assertEquals([$resolverOne->id, $resolverTwo->id], $rejectedNotifiedUsers);
+
+        // 4. Resolver submits close request & requester accepts -> notifies BOTH KPI template resolvers
+        $this->actingAs($resolverOne)
+            ->patch(route('todo.tasks.close', $kpiTask->id))
+            ->assertSessionHas('message');
+
+        $closeComment = TaskComment::where('todo_list_id', $kpiTask->id)
+            ->where('action_status', 'pending')
+            ->latest('id')
+            ->first();
+        TaskNotification::query()->delete();
+
+        $this->actingAs($requester)
+            ->post(route('todo.comments.respond', $closeComment->id), [
+                'action' => 'accept',
+            ])
+            ->assertSessionHas('message');
+
+        $acceptedNotifiedUsers = TaskNotification::where('todo_list_id', $kpiTask->id)
+            ->where('type', 'action_accepted')
+            ->pluck('user_id')
+            ->sort()
+            ->values()
+            ->all();
+        $this->assertEquals([$resolverOne->id, $resolverTwo->id], $acceptedNotifiedUsers);
+
+        // --- Scenario B: Non-KPI Todo task (not joined with any KPI template) ---
+        $plainTask = TodoList::create([
+            'task' => 'Order office stationery',
+            'todo_status_id' => $openStatus->id,
+            'created_by_user_id' => $requester->id,
+            'assigned_user_id' => $resolverOne->id,
+            'requested_by_department_id' => $financeDept->id,
+            'due_date' => now()->addHours(4),
+        ]);
+
+        // 1. Anyone (financeColleague) comments -> notifies ONLY assigned resolver (resolverOne)
+        $this->actingAs($financeColleague)
+            ->post(route('todo.tasks.comments', $plainTask->id), [
+                'comment' => 'Need pens and folders.',
+            ])
+            ->assertSessionHas('message');
+
+        $plainCommentNotified = TaskNotification::where('todo_list_id', $plainTask->id)
+            ->where('type', 'comment')
+            ->pluck('user_id')
+            ->all();
+        $this->assertEquals([$resolverOne->id], $plainCommentNotified);
+
+        // 2. Assigned resolver comments back -> notifies back to requester account ONLY
+        TaskNotification::query()->delete();
+        $this->actingAs($resolverOne)
+            ->post(route('todo.tasks.comments', $plainTask->id), [
+                'comment' => 'Ordered and arriving tomorrow.',
+            ])
+            ->assertSessionHas('message');
+
+        $plainResolverReplyNotified = TaskNotification::where('todo_list_id', $plainTask->id)
+            ->where('type', 'comment')
+            ->pluck('user_id')
+            ->all();
+        $this->assertEquals([$requester->id], $plainResolverReplyNotified);
+
+        // 3. Assigned resolver requests closure & requester rejects -> notifies ONLY assigned resolver (resolverOne)
+        $this->actingAs($resolverOne)
+            ->patch(route('todo.tasks.close', $plainTask->id))
+            ->assertSessionHas('message');
+
+        $plainCloseComment = TaskComment::where('todo_list_id', $plainTask->id)
+            ->where('action_status', 'pending')
+            ->latest('id')
+            ->first();
+        TaskNotification::query()->delete();
+
+        $this->actingAs($requester)
+            ->post(route('todo.comments.respond', $plainCloseComment->id), [
+                'action' => 'reject',
+            ])
+            ->assertSessionHas('message');
+
+        $plainRejectNotified = TaskNotification::where('todo_list_id', $plainTask->id)
+            ->where('type', 'action_rejected')
+            ->pluck('user_id')
+            ->all();
+        $this->assertEquals([$resolverOne->id], $plainRejectNotified);
     }
 }
