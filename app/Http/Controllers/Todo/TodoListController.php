@@ -449,8 +449,10 @@ class TodoListController extends Controller
 
     public function mobileDashboard(Request $request, TodoDashboardService $dashboardService): JsonResponse
     {
+        $scope = $request->query('scope') === 'department' ? 'department' : 'personal';
+
         return response()->json(
-            $dashboardService->getDashboardPayload($request->user())
+            $dashboardService->getDashboardPayload($request->user(), null, $scope)
         );
     }
 

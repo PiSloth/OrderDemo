@@ -3,6 +3,7 @@ import { CompressedImageResult } from './imageCompressor';
 import {
   TodoCommentItem,
   TodoDashboardPayload,
+  TodoScope,
   TodoTaskItem,
 } from '../types';
 
@@ -32,8 +33,10 @@ export interface CloseTodoResponse {
 }
 
 export const todoDashboardService = {
-  async fetchDashboard(): Promise<TodoDashboardPayload> {
-    const response = await api.get<TodoDashboardPayload>('/todo/dashboard');
+  async fetchDashboard(scope: TodoScope = 'personal'): Promise<TodoDashboardPayload> {
+    const response = await api.get<TodoDashboardPayload>('/todo/dashboard', {
+      params: { scope },
+    });
     return response.data;
   },
 

@@ -163,6 +163,7 @@ export interface KpiApprovalItem {
   description?: string | null;
   group_name: string;
   period_type: string;
+  submitter_user_id?: number | null;
   submitter_name: string;
   employee_remark?: string | null;
   is_late: boolean;
@@ -172,9 +173,19 @@ export interface KpiApprovalItem {
   images: KpiApprovalImage[];
 }
 
+export interface KpiApprovalEmployee {
+  id: number;
+  name: string;
+  count: number;
+}
+
 export interface KpiApprovalsResponse {
   data: KpiApprovalItem[];
   count: number;
+  total_all?: number;
+  employees?: KpiApprovalEmployee[];
+  month?: string;
+  pagination?: KpiPaginationMeta | null;
 }
 
 export type AlertCategory =
@@ -382,7 +393,10 @@ export interface TodoApprovalNeededItem {
   created_at_label: string;
 }
 
+export type TodoScope = 'personal' | 'department';
+
 export interface TodoDashboardPayload {
+  scope?: TodoScope;
   overview: TodoOverview;
   approval_needed?: TodoApprovalNeededItem[];
   attention_required: TodoTaskItem[];

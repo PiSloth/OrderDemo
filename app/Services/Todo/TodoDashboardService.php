@@ -23,8 +23,12 @@ class TodoDashboardService
      * Build the Stage 1 Smart Todo Dashboard payload for the authenticated user.
      * All deadline calculations use the application's configured timezone.
      */
-    public function getDashboardPayload(User $user, ?Carbon $referenceNow = null): array
-    {
+    public function getDashboardPayload(
+        User $user,
+        ?Carbon $referenceNow = null,
+        string $scope = 'personal'
+    ): array {
+        $resolvedScope = $scope === 'department' && $user->department_id ? 'department' : 'personal';
         $tz = config('app.timezone', 'Asia/Yangon');
         $now = ($referenceNow ? $referenceNow->copy() : now())->timezone($tz);
         $todayStart = $now->copy()->startOfDay();
@@ -53,9 +57,26 @@ class TodoDashboardService
                 ->all()
             : [];
 
-        // Base user scope: tasks assigned to the user, created by the user when unassigned,
-        // or indirectly related via a KPI template that the user is also assigned to.
-        $userScope = function (Builder $query) use ($user, $userKpiTemplateIds, $hasKpiInstances) {
+        // Base user scope:
+        // - 'department': all tasks requested by, assigned to, or created by the user's department.
+        // - 'personal': tasks assigned to the user, created by the user when unassigned,
+        //   or indirectly related via a KPI template that the user is also assigned to.
+        $userScope = function (Builder $query) use ($user, $userKpiTemplateIds, $hasKpiInstances, $resolvedScope) {
+            if ($resolvedScope === 'department' && $user->department_id) {
+                $deptId = (int) $user->department_id;
+                $query->where(function (Builder $q) use ($deptId) {
+                    $q->where('requested_by_department_id', $deptId)
+                        ->orWhereHas('assignedUser', function (Builder $au) use ($deptId) {
+                            $au->where('department_id', $deptId);
+                        })
+                        ->orWhereHas('createdByUser', function (Builder $cu) use ($deptId) {
+                            $cu->where('department_id', $deptId);
+                        });
+                });
+
+                return;
+            }
+
             $query->where(function (Builder $q) use ($user, $userKpiTemplateIds, $hasKpiInstances) {
                 $q->where('assigned_user_id', $user->id)
                     ->orWhere(function (Builder $unassigned) use ($user) {
@@ -216,6 +237,7 @@ class TodoDashboardService
         $overviewStatus = $overdueCount > 0 ? 'Attention needed' : 'On track';
 
         return [
+            'scope' => $resolvedScope,
             'overview' => [
                 'greeting' => $greeting,
                 'user_name' => $user->name,

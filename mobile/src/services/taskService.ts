@@ -73,8 +73,25 @@ export const taskService = {
     return response.data.task;
   },
 
-  async listApprovals(): Promise<KpiApprovalsResponse> {
-    const response = await api.get<KpiApprovalsResponse>('/kpi-approvals');
+  async listApprovals(
+    page = 1,
+    perPage = 20,
+    month?: string,
+    userId?: number | null
+  ): Promise<KpiApprovalsResponse> {
+    const params: Record<string, string | number> = {
+      page,
+      per_page: perPage,
+    };
+    if (month) {
+      params.month = month;
+    }
+    if (userId) {
+      params.user_id = userId;
+    }
+    const response = await api.get<KpiApprovalsResponse>('/kpi-approvals', {
+      params,
+    });
     return response.data;
   },
 

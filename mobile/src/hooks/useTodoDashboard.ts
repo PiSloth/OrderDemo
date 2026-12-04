@@ -9,10 +9,12 @@ import { getApiErrorMessage } from '../services/api';
 import {
   TodoDashboardPayload,
   TodoPriorityLevel,
+  TodoScope,
   TodoTaskItem,
 } from '../types';
 
 export function useTodoDashboard() {
+  const [scope, setScopeState] = useState<TodoScope>('personal');
   const [data, setData] = useState<TodoDashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -25,35 +27,48 @@ export function useTodoDashboard() {
     'all' | TodoPriorityLevel
   >('all');
 
-  const loadDashboard = useCallback(async (isRefresh = false) => {
-    if (isRefresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-    setError(null);
+  const loadDashboard = useCallback(
+    async (isRefresh = false, targetScope: TodoScope = scope) => {
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setError(null);
 
-    try {
-      const payload = await todoDashboardService.fetchDashboard();
-      setData(payload);
-      // Non-blocking sync for 30-min reminders, 8:30 AM briefing, and new-task alerts
-      localNotificationService.syncTaskReminders(payload);
-      localNotificationService.notifyNewTasks(payload);
-    } catch (err) {
-      setError(getApiErrorMessage(err, 'Unable to load your dashboard.'));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+      try {
+        const payload = await todoDashboardService.fetchDashboard(targetScope);
+        setData(payload);
+        // Non-blocking sync for 30-min reminders, 8:30 AM briefing, and new-task alerts (personal only)
+        if (targetScope === 'personal') {
+          localNotificationService.syncTaskReminders(payload);
+          localNotificationService.notifyNewTasks(payload);
+        }
+      } catch (err) {
+        setError(getApiErrorMessage(err, 'Unable to load your dashboard.'));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [scope]
+  );
 
   useEffect(() => {
-    loadDashboard(false);
-  }, [loadDashboard]);
+    loadDashboard(false, scope);
+  }, [loadDashboard, scope]);
+
+  const setScope = useCallback(
+    (nextScope: TodoScope) => {
+      if (nextScope === scope) return;
+      setScopeState(nextScope);
+    },
+    [scope]
+  );
 
   const refresh = useCallback(() => {
-    loadDashboard(true);
-  }, [loadDashboard]);
+    loadDashboard(true, scope);
+  }, [loadDashboard, scope]);
 
   const toggleComplete = useCallback(
     async (task: TodoTaskItem) => {
@@ -121,6 +136,8 @@ export function useTodoDashboard() {
   }, [data, priorityFilter, searchQuery]);
 
   return {
+    scope,
+    setScope,
     data,
     loading,
     refreshing,

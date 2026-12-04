@@ -27,6 +27,7 @@ import { KpiApprovalItem } from '../types';
 
 interface KpiApprovalReviewScreenProps {
   item: KpiApprovalItem;
+  queue?: KpiApprovalItem[];
   onBack: () => void;
   onDecisionSuccess: () => void;
   onQueueUpdated?: () => void;
@@ -34,18 +35,37 @@ interface KpiApprovalReviewScreenProps {
 
 export const KpiApprovalReviewScreen: React.FC<KpiApprovalReviewScreenProps> = ({
   item: initialItem,
+  queue: initialQueue,
   onBack,
   onDecisionSuccess,
   onQueueUpdated,
 }) => {
-  const [item, setItem] = useState<KpiApprovalItem>(initialItem);
-  const [remainingCount, setRemainingCount] = useState<number | null>(null);
+  const [queueItems, setQueueItems] = useState<KpiApprovalItem[]>(() => {
+    if (initialQueue && initialQueue.length > 0) {
+      const hasInitial = initialQueue.some(
+        (q) => q.step_id === initialItem.step_id
+      );
+      return hasInitial ? initialQueue : [initialItem, ...initialQueue];
+    }
+    return [initialItem];
+  });
+  const [currentIndex, setCurrentIndex] = useState<number>(() => {
+    if (initialQueue && initialQueue.length > 0) {
+      const idx = initialQueue.findIndex(
+        (q) => q.step_id === initialItem.step_id
+      );
+      return idx >= 0 ? idx : 0;
+    }
+    return 0;
+  });
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [remark, setRemark] = useState('');
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [deciding, setDeciding] = useState<'approved' | 'rejected' | null>(null);
   const [remarkFocused, setRemarkFocused] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
+
+  const item = queueItems[currentIndex] ?? initialItem;
 
   useEffect(() => {
     const sub = Keyboard.addListener('keyboardDidShow', () => {
@@ -59,16 +79,38 @@ export const KpiApprovalReviewScreen: React.FC<KpiApprovalReviewScreenProps> = (
   }, [remarkFocused]);
 
   useEffect(() => {
-    setItem(initialItem);
+    const nextQueue =
+      initialQueue && initialQueue.length > 0
+        ? initialQueue.some((q) => q.step_id === initialItem.step_id)
+          ? initialQueue
+          : [initialItem, ...initialQueue]
+        : [initialItem];
+    const nextIdx = Math.max(
+      0,
+      nextQueue.findIndex((q) => q.step_id === initialItem.step_id)
+    );
+    setQueueItems(nextQueue);
+    setCurrentIndex(nextIdx);
     setRemark('');
     setPreviewIndex(null);
-  }, [initialItem]);
+  }, [initialItem, initialQueue]);
 
   useEffect(() => {
     if (!statusBanner) return;
     const timer = setTimeout(() => setStatusBanner(null), 3200);
     return () => clearTimeout(timer);
   }, [statusBanner]);
+
+  const handleNavigateQueue = (direction: -1 | 1) => {
+    const nextIdx = currentIndex + direction;
+    if (nextIdx < 0 || nextIdx >= queueItems.length || deciding !== null) {
+      return;
+    }
+    setCurrentIndex(nextIdx);
+    setRemark('');
+    setPreviewIndex(null);
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  };
 
   const images = item.images || [];
 
@@ -105,16 +147,35 @@ export const KpiApprovalReviewScreen: React.FC<KpiApprovalReviewScreenProps> = (
 
             onQueueUpdated?.();
 
-            // Check if there are more pending approvals to review immediately
+            // Advance within the active queue first, or fetch fresh remaining approvals
+            const remainingLocal = queueItems.filter(
+              (q) => q.step_id !== item.step_id
+            );
+
+            if (remainingLocal.length > 0) {
+              const nextIdx = Math.min(currentIndex, remainingLocal.length - 1);
+              setQueueItems(remainingLocal);
+              setCurrentIndex(nextIdx);
+              setRemark('');
+              setPreviewIndex(null);
+              setStatusBanner(
+                `${decision === 'approved' ? 'Approved' : 'Rejected'} · ${
+                  remainingLocal.length
+                } remaining`
+              );
+              scrollRef.current?.scrollTo({ y: 0, animated: true });
+              return;
+            }
+
             try {
-              const queueRes = await taskService.listApprovals();
+              const queueRes = await taskService.listApprovals(1, 20);
               const nextItems = (queueRes.data || []).filter(
                 (q) => q.step_id !== item.step_id
               );
 
               if (nextItems.length > 0) {
-                setItem(nextItems[0]);
-                setRemainingCount(nextItems.length);
+                setQueueItems(nextItems);
+                setCurrentIndex(0);
                 setRemark('');
                 setPreviewIndex(null);
                 setStatusBanner(
@@ -195,12 +256,83 @@ export const KpiApprovalReviewScreen: React.FC<KpiApprovalReviewScreenProps> = (
 
           <View style={styles.stepPill}>
             <Text color="#92400E" fontSize={11} fontWeight="700">
-              {remainingCount !== null
-                ? `${item.role_label} · ${remainingCount} left`
-                : item.role_label}
+              {item.role_label}
             </Text>
           </View>
         </XStack>
+
+        {/* Audit-inspired Queue Navigator (Prev / i of N / Next) */}
+        {queueItems.length > 1 ? (
+          <XStack
+            items="center"
+            justify="space-between"
+            style={styles.queueNavBar}
+            mb={14}
+          >
+            <TouchableOpacity
+              style={[
+                styles.queueNavBtn,
+                currentIndex <= 0 && styles.queueNavBtnDisabled,
+              ]}
+              onPress={() => handleNavigateQueue(-1)}
+              disabled={currentIndex <= 0 || deciding !== null}
+              activeOpacity={0.75}
+            >
+              <ChevronLeft
+                size={15}
+                color={
+                  currentIndex <= 0 ? '#C7C1B5' : lightColors.textPrimary
+                }
+              />
+              <Text
+                color={
+                  currentIndex <= 0 ? '#C7C1B5' : lightColors.textPrimary
+                }
+                fontSize={12}
+                fontWeight="700"
+              >
+                Prev
+              </Text>
+            </TouchableOpacity>
+
+            <Text color="#92400E" fontSize={12} fontWeight="800">
+              {currentIndex + 1} of {queueItems.length} awaiting
+            </Text>
+
+            <TouchableOpacity
+              style={[
+                styles.queueNavBtn,
+                currentIndex >= queueItems.length - 1 &&
+                  styles.queueNavBtnDisabled,
+              ]}
+              onPress={() => handleNavigateQueue(1)}
+              disabled={
+                currentIndex >= queueItems.length - 1 || deciding !== null
+              }
+              activeOpacity={0.75}
+            >
+              <Text
+                color={
+                  currentIndex >= queueItems.length - 1
+                    ? '#C7C1B5'
+                    : lightColors.textPrimary
+                }
+                fontSize={12}
+                fontWeight="700"
+              >
+                Next
+              </Text>
+              <ChevronRight
+                size={15}
+                color={
+                  currentIndex >= queueItems.length - 1
+                    ? '#C7C1B5'
+                    : lightColors.textPrimary
+                }
+              />
+            </TouchableOpacity>
+          </XStack>
+        ) : null}
 
         {/* Soft Submission Summary Box */}
         <YStack
@@ -544,6 +676,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
+  },
+  queueNavBar: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  queueNavBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E8E3D8',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  queueNavBtnDisabled: {
+    backgroundColor: '#FAF8F2',
+    borderColor: '#EFECE3',
   },
   lateBadge: {
     backgroundColor: '#FFE4E6',

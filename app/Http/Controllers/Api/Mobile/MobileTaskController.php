@@ -245,7 +245,8 @@ class MobileTaskController extends Controller
     }
 
     /**
-     * List actionable KPI submissions awaiting approval by the authenticated approver.
+     * List actionable KPI submissions awaiting approval by the authenticated approver,
+     * scoped to the current month (or requested YYYY-MM month) with pagination.
      */
     public function approvals(Request $request): JsonResponse
     {
@@ -255,16 +256,35 @@ class MobileTaskController extends Controller
             return response()->json([
                 'data' => [],
                 'count' => 0,
+                'total_all' => 0,
+                'employees' => [],
+                'pagination' => [
+                    'current_page' => 1,
+                    'per_page' => 20,
+                    'total' => 0,
+                    'last_page' => 1,
+                    'has_more' => false,
+                ],
             ]);
         }
 
         $tz = config('app.timezone', 'Asia/Yangon');
+        $now = now()->timezone($tz);
+        $requestedMonth = (string) ($request->query('month') ?: $now->format('Y-m'));
+        if (!preg_match('/^\d{4}-\d{2}$/', $requestedMonth)) {
+            $requestedMonth = $now->format('Y-m');
+        }
+        $monthStart = \Carbon\Carbon::createFromFormat('Y-m', $requestedMonth, $tz)->startOfMonth();
+        $monthEnd = $monthStart->copy()->endOfMonth();
 
-        $pendingSteps = KpiTaskApprovalStep::query()
+        $finalizedStatuses = ['passed', 'rejected', 'failed_late', 'failed_missed', 'excluded'];
+
+        $allMonthSteps = KpiTaskApprovalStep::query()
             ->with([
                 'submission.images',
                 'submission.submittedBy:id,name',
                 'submission.approvalSteps',
+                'submission.instance.latestSubmission',
                 'submission.instance.template.group',
                 'submission.instance.user:id,name',
             ])
@@ -272,10 +292,38 @@ class MobileTaskController extends Controller
             ->where('status', 'pending')
             ->latest('id')
             ->get()
-            ->filter(function (KpiTaskApprovalStep $step): bool {
+            ->filter(function (KpiTaskApprovalStep $step) use ($monthStart, $monthEnd, $tz, $finalizedStatuses): bool {
                 $submission = $step->submission;
                 if (!$submission || $submission->status === 'rejected' || !$submission->instance) {
                     return false;
+                }
+
+                $instance = $submission->instance;
+
+                // Match web Audit page: ignore already finalized/excluded/rejected instances
+                if (in_array((string) $instance->status, $finalizedStatuses, true)) {
+                    return false;
+                }
+
+                // Match web Audit page: only evaluate steps belonging to the instance's latest submission
+                if (
+                    $instance->latestSubmission &&
+                    (int) $instance->latestSubmission->id !== (int) $submission->id
+                ) {
+                    return false;
+                }
+
+                // Match KpiMonthlyAuditService::instanceBelongedDate() for current-month scoping
+                $belongedDate = $instance->task_date
+                    ?? $instance->due_at
+                    ?? $instance->period_end
+                    ?? $instance->period_start
+                    ?? $instance->submitted_at;
+                if ($belongedDate) {
+                    $belongedCarbon = \Carbon\Carbon::parse($belongedDate)->timezone($tz)->startOfDay();
+                    if (!$belongedCarbon->betweenIncluded($monthStart->copy()->startOfDay(), $monthEnd->copy()->endOfDay())) {
+                        return false;
+                    }
                 }
 
                 return $submission->approvalSteps
@@ -284,7 +332,53 @@ class MobileTaskController extends Controller
             })
             ->values();
 
-        $items = $pendingSteps->map(function (KpiTaskApprovalStep $step) use ($request, $tz) {
+        // Build Audit-style employees summary across ALL actionable items in the month
+        $employeeBuckets = [];
+        foreach ($allMonthSteps as $step) {
+            $submission = $step->submission;
+            $instance = $submission->instance;
+            $submitter = $submission->submittedBy ?? $instance->user;
+            $empId = (int) ($instance->user_id ?? $submission->submitted_by_user_id ?? 0);
+            $empName = $submitter?->name ?? 'Employee';
+            $key = $empId > 0 ? (string) $empId : 'name:' . $empName;
+
+            if (!isset($employeeBuckets[$key])) {
+                $employeeBuckets[$key] = [
+                    'id' => $empId,
+                    'name' => $empName,
+                    'count' => 0,
+                ];
+            }
+            $employeeBuckets[$key]['count']++;
+        }
+
+        $employees = collect($employeeBuckets)
+            ->sort(function (array $a, array $b) {
+                return ($b['count'] <=> $a['count']) ?: strcasecmp($a['name'], $b['name']);
+            })
+            ->values()
+            ->all();
+
+        $totalAll = $allMonthSteps->count();
+
+        // Optional filter by specific employee (matching Audit page employee selector chips)
+        $filterUserId = $request->query('user_id');
+        $pendingSteps = ($filterUserId !== null && $filterUserId !== '' && is_numeric($filterUserId))
+            ? $allMonthSteps->filter(function (KpiTaskApprovalStep $step) use ($filterUserId): bool {
+                $submission = $step->submission;
+                $instance = $submission->instance;
+                $empId = (int) ($instance->user_id ?? $submission->submitted_by_user_id ?? 0);
+                return $empId === (int) $filterUserId;
+            })->values()
+            : $allMonthSteps;
+
+        $total = $pendingSteps->count();
+        $perPage = max(1, min(100, (int) ($request->query('per_page') ?? 20)));
+        $page = max(1, (int) ($request->query('page') ?? 1));
+        $lastPage = max(1, (int) ceil($total / $perPage));
+        $pagedSteps = $pendingSteps->forPage($page, $perPage)->values();
+
+        $items = $pagedSteps->map(function (KpiTaskApprovalStep $step) use ($request, $tz) {
             $submission = $step->submission;
             $instance = $submission->instance;
             $template = $instance->template;
@@ -324,6 +418,7 @@ class MobileTaskController extends Controller
                 'description' => $template?->description,
                 'group_name' => $template?->group?->name ?? 'KPI',
                 'period_type' => $instance->period_type ?? 'task',
+                'submitter_user_id' => (int) ($instance->user_id ?? $submission->submitted_by_user_id ?? 0) ?: null,
                 'submitter_name' => $submitter?->name ?? 'Employee',
                 'employee_remark' => $submission->employee_remark,
                 'is_late' => (bool) $submission->is_late,
@@ -340,7 +435,17 @@ class MobileTaskController extends Controller
 
         return response()->json([
             'data' => $items,
-            'count' => count($items),
+            'count' => $total,
+            'total_all' => $totalAll,
+            'employees' => $employees,
+            'month' => $requestedMonth,
+            'pagination' => [
+                'current_page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'last_page' => $lastPage,
+                'has_more' => $page < $lastPage,
+            ],
         ]);
     }
 

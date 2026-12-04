@@ -31,7 +31,12 @@ import { taskService } from '../services/taskService';
 import { getApiErrorMessage } from '../services/api';
 import { EmptyState } from '../components/EmptyState';
 import { lightColors } from '../theme';
-import { KpiApprovalItem, TaskInstance, TaskTabKey } from '../types';
+import {
+  KpiApprovalEmployee,
+  KpiApprovalItem,
+  TaskInstance,
+  TaskTabKey,
+} from '../types';
 
 const CATEGORY_FILTERS: readonly { key: TaskTabKey; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -55,8 +60,34 @@ type KpiSectionKey =
 
 interface TaskListScreenProps {
   onSelectTask: (task: TaskInstance) => void;
-  onSelectApproval?: (item: KpiApprovalItem) => void;
+  onSelectApproval?: (item: KpiApprovalItem, queue?: KpiApprovalItem[]) => void;
   onTaskSubmitted?: () => void;
+}
+
+const AUDIT_GROUP_COLORS = [
+  { accent: '#2563EB', bg: '#EFF6FF', text: '#1D4ED8', border: '#BFDBFE' },
+  { accent: '#059669', bg: '#ECFDF5', text: '#047857', border: '#A7F3D0' },
+  { accent: '#D97706', bg: '#FFFBEB', text: '#B45309', border: '#FDE68A' },
+  { accent: '#7C3AED', bg: '#F5F3FF', text: '#6D28D9', border: '#DDD6FE' },
+  { accent: '#E11D48', bg: '#FFF1F2', text: '#BE123C', border: '#FECDD3' },
+  { accent: '#0891B2', bg: '#ECFEFF', text: '#0E7490', border: '#A5F3FC' },
+  { accent: '#EA580C', bg: '#FFF7ED', text: '#C2410C', border: '#FED7AA' },
+  { accent: '#4F46E5', bg: '#EEF2FF', text: '#4338CA', border: '#C7D2FE' },
+] as const;
+
+function getGroupColor(groupName: string) {
+  let hash = 0;
+  for (let i = 0; i < groupName.length; i += 1) {
+    hash = (hash * 31 + groupName.charCodeAt(i)) | 0;
+  }
+  return AUDIT_GROUP_COLORS[Math.abs(hash) % AUDIT_GROUP_COLORS.length];
+}
+
+function getInitials(name: string): string {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
 function formatShortDate(iso?: string | null): string | null {
@@ -172,12 +203,46 @@ export const TaskListScreen: React.FC<TaskListScreenProps> = ({
   } = useTasks();
 
   const [approvals, setApprovals] = useState<KpiApprovalItem[]>([]);
+  const [approvalsPage, setApprovalsPage] = useState(1);
+  const [approvalsHasMore, setApprovalsHasMore] = useState(false);
+  const [approvalsTotal, setApprovalsTotal] = useState(0);
+  const [approvalsTotalAll, setApprovalsTotalAll] = useState(0);
+  const [serverApprovalEmployees, setServerApprovalEmployees] = useState<
+    KpiApprovalEmployee[]
+  >([]);
+  const [loadingMoreApprovals, setLoadingMoreApprovals] = useState(false);
+  const [selectedApproverEmployee, setSelectedApproverEmployee] = useState<
+    string | null
+  >(null);
+  const [selectedApproverUserId, setSelectedApproverUserId] = useState<
+    number | null
+  >(null);
   const [categoryFilter, setCategoryFilter] = useState<TaskTabKey>('all');
   const [showFilters, setShowFilters] = useState(false);
   const [expandedTaskId, setExpandedTaskId] = useState<number | null>(null);
   const [quickSubmittingId, setQuickSubmittingId] = useState<number | null>(
     null
   );
+  const approvalDotPulse = useRef(new Animated.Value(0.45)).current;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(approvalDotPulse, {
+          toValue: 1,
+          duration: 750,
+          useNativeDriver: true,
+        }),
+        Animated.timing(approvalDotPulse, {
+          toValue: 0.35,
+          duration: 750,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [approvalDotPulse]);
   const [collapsedSections, setCollapsedSections] = useState<
     Record<KpiSectionKey, boolean>
   >({
@@ -191,23 +256,71 @@ export const TaskListScreen: React.FC<TaskListScreenProps> = ({
     waiting: false,
   });
 
-  const loadApprovals = useCallback(async () => {
-    try {
-      const res = await taskService.listApprovals();
-      setApprovals(res.data || []);
-    } catch {
-      // Non-blocking if user has no approver queue
-    }
-  }, []);
+  const loadApprovals = useCallback(
+    async (page = 1, append = false, userId?: number | null) => {
+      if (append) {
+        setLoadingMoreApprovals(true);
+      }
+      try {
+        const res = await taskService.listApprovals(
+          page,
+          20,
+          undefined,
+          userId ?? null
+        );
+        const items = res.data || [];
+        if (append) {
+          setApprovals((prev) => {
+            const seen = new Set(prev.map((a) => a.step_id));
+            const next = items.filter((a) => !seen.has(a.step_id));
+            return next.length > 0 ? [...prev, ...next] : prev;
+          });
+        } else {
+          setApprovals(items);
+        }
+        setApprovalsPage(res.pagination?.current_page ?? page);
+        setApprovalsHasMore(Boolean(res.pagination?.has_more));
+        setApprovalsTotal(res.pagination?.total ?? res.count ?? items.length);
+        if (typeof res.total_all === 'number') {
+          setApprovalsTotalAll(res.total_all);
+        } else if (!userId) {
+          setApprovalsTotalAll(
+            res.pagination?.total ?? res.count ?? items.length
+          );
+        }
+        if (Array.isArray(res.employees)) {
+          setServerApprovalEmployees(res.employees);
+        }
+      } catch {
+        // Non-blocking if user has no approver queue
+      } finally {
+        if (append) {
+          setLoadingMoreApprovals(false);
+        }
+      }
+    },
+    []
+  );
 
   useEffect(() => {
-    loadApprovals();
-  }, [loadApprovals]);
+    loadApprovals(1, false, selectedApproverUserId);
+  }, [loadApprovals, selectedApproverUserId]);
+
+  const handleLoadMoreApprovals = useCallback(() => {
+    if (!approvalsHasMore || loadingMoreApprovals) return;
+    loadApprovals(approvalsPage + 1, true, selectedApproverUserId);
+  }, [
+    approvalsHasMore,
+    loadingMoreApprovals,
+    approvalsPage,
+    loadApprovals,
+    selectedApproverUserId,
+  ]);
 
   const handleRefreshAll = useCallback(() => {
     refresh();
-    loadApprovals();
-  }, [refresh, loadApprovals]);
+    loadApprovals(1, false, selectedApproverUserId);
+  }, [refresh, loadApprovals, selectedApproverUserId]);
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -313,16 +426,52 @@ export const TaskListScreen: React.FC<TaskListScreenProps> = ({
     return buckets;
   }, [filteredTasks]);
 
+  const employeesNeedingApproval = useMemo<KpiApprovalEmployee[]>(() => {
+    if (serverApprovalEmployees.length > 0) {
+      return serverApprovalEmployees;
+    }
+    const counts = new Map<string, { id: number; count: number }>();
+    for (const item of approvals) {
+      const name = item.submitter_name || 'Unknown';
+      const existing = counts.get(name);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(name, { id: item.submitter_user_id ?? 0, count: 1 });
+      }
+    }
+    return Array.from(counts.entries())
+      .map(([name, info]) => ({ id: info.id, name, count: info.count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [serverApprovalEmployees, approvals]);
+
+  useEffect(() => {
+    if (
+      selectedApproverEmployee &&
+      !employeesNeedingApproval.some((e) => e.name === selectedApproverEmployee)
+    ) {
+      setSelectedApproverEmployee(null);
+      setSelectedApproverUserId(null);
+    }
+  }, [employeesNeedingApproval, selectedApproverEmployee]);
+
   const filteredApprovals = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return approvals;
-    return approvals.filter(
-      (a) =>
+    return approvals.filter((a) => {
+      if (
+        selectedApproverEmployee &&
+        a.submitter_name !== selectedApproverEmployee
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         a.title.toLowerCase().includes(q) ||
         a.submitter_name.toLowerCase().includes(q) ||
         a.group_name.toLowerCase().includes(q)
-    );
-  }, [approvals, searchQuery]);
+      );
+    });
+  }, [approvals, searchQuery, selectedApproverEmployee]);
 
   const activeMonthLabel =
     monthOptions.find((m) => m.value === selectedMonth)?.label ||
@@ -679,24 +828,55 @@ export const TaskListScreen: React.FC<TaskListScreenProps> = ({
             </Text>
           </YStack>
 
-          <TouchableOpacity
-            style={[
-              styles.filterToggleBtn,
-              (showFilters || searchQuery || categoryFilter !== 'all') &&
-                styles.filterToggleBtnActive,
-            ]}
-            onPress={() => setShowFilters((prev) => !prev)}
-            activeOpacity={0.75}
-          >
-            <SlidersHorizontal
-              size={16}
-              color={
-                showFilters || searchQuery || categoryFilter !== 'all'
-                  ? lightColors.textOnPrimary
-                  : lightColors.textSecondary
-              }
-            />
-          </TouchableOpacity>
+          <XStack items="center" gap={8}>
+            {approvals.length > 0 ? (
+              <TouchableOpacity
+                style={styles.toApproveQuickBtn}
+                onPress={() => {
+                  const activeQueue =
+                    filteredApprovals.length > 0
+                      ? filteredApprovals
+                      : approvals;
+                  onSelectApproval?.(activeQueue[0], activeQueue);
+                }}
+                activeOpacity={0.85}
+              >
+                <Animated.View
+                  style={[
+                    styles.toApprovePulseDot,
+                    { opacity: approvalDotPulse },
+                  ]}
+                />
+                <Text color="#FFFFFF" fontSize={12} fontWeight="800">
+                  To Approve
+                </Text>
+                <View style={styles.toApproveCountBadge}>
+                  <Text color="#FFFFFF" fontSize={11} fontWeight="800">
+                    {approvalsTotalAll || approvalsTotal || approvals.length}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            ) : null}
+
+            <TouchableOpacity
+              style={[
+                styles.filterToggleBtn,
+                (showFilters || searchQuery || categoryFilter !== 'all') &&
+                  styles.filterToggleBtnActive,
+              ]}
+              onPress={() => setShowFilters((prev) => !prev)}
+              activeOpacity={0.75}
+            >
+              <SlidersHorizontal
+                size={16}
+                color={
+                  showFilters || searchQuery || categoryFilter !== 'all'
+                    ? lightColors.textOnPrimary
+                    : lightColors.textSecondary
+                }
+              />
+            </TouchableOpacity>
+          </XStack>
         </XStack>
 
         {/* Collapsible Minimal Search, Category & Month Filter */}
@@ -864,52 +1044,244 @@ export const TaskListScreen: React.FC<TaskListScreenProps> = ({
           </YStack>
         ) : null}
 
-        {/* 0. Awaiting My Approval (shown whenever the user is an approver with pending reviews) */}
-        {filteredApprovals.length > 0 ? (
-          <YStack mb={18}>
+        {/* 0. Awaiting My Approval (Audit-inspired, current month only, paginated 20 per page) */}
+        {approvals.length > 0 ? (
+          <YStack mb={20}>
             {renderSectionHeader(
               'approvals',
-              'Awaiting My Approval',
-              filteredApprovals.length,
+              'Awaiting My Approval (This Month)',
+              approvalsTotal || approvals.length,
               {
                 color: '#BE123C',
                 icon: <UserCheck size={13} color="#BE123C" />,
               }
             )}
             {!collapsedSections.approvals ? (
-              <YStack>
-                {filteredApprovals.map((item) => (
-                  <TouchableOpacity
-                    key={`approval-${item.step_id}`}
-                    style={styles.taskRow}
-                    onPress={() => onSelectApproval?.(item)}
-                    activeOpacity={0.7}
-                  >
-                    <View style={styles.approvalIconBox}>
-                      <UserCheck size={12} color="#C67C16" />
-                    </View>
-                    <YStack flex={1} gap={2}>
-                      <Text
-                        color={lightColors.textPrimary}
-                        fontSize={15}
-                        fontWeight="600"
-                      >
-                        {item.title}
+              <YStack gap={10} pt={4}>
+                {/* Audit-inspired Quick Employee Selector Bar */}
+                {employeesNeedingApproval.length > 1 ? (
+                  <YStack style={styles.approverFilterBox} gap={7}>
+                    <XStack items="center" gap={6}>
+                      <Animated.View
+                        style={[
+                          styles.approverFilterDot,
+                          { opacity: approvalDotPulse },
+                        ]}
+                      />
+                      <Text color="#92400E" fontSize={11} fontWeight="800">
+                        Employees Needing Your Approval
                       </Text>
-                      <Text color="#8C857B" fontSize={12} numberOfLines={1}>
-                        {item.submitter_name} · {item.group_name} ·{' '}
-                        {item.images.length} photo
-                        {item.images.length === 1 ? '' : 's'}
-                      </Text>
-                    </YStack>
-                    <XStack items="center" gap={3} pl={8}>
-                      <Text color="#C67C16" fontSize={12} fontWeight="700">
-                        Review
-                      </Text>
-                      <ChevronRight size={14} color="#C67C16" />
                     </XStack>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.approverChipRow}
+                    >
+                      <TouchableOpacity
+                        style={[
+                          styles.approverChip,
+                          selectedApproverEmployee === null &&
+                            styles.approverChipActive,
+                        ]}
+                        onPress={() => {
+                          setSelectedApproverEmployee(null);
+                          setSelectedApproverUserId(null);
+                        }}
+                        activeOpacity={0.8}
+                      >
+                        <Text
+                          color={
+                            selectedApproverEmployee === null
+                              ? '#FFFFFF'
+                              : '#92400E'
+                          }
+                          fontSize={12}
+                          fontWeight="700"
+                        >
+                          All
+                        </Text>
+                        <View
+                          style={[
+                            styles.approverChipBadge,
+                            selectedApproverEmployee === null &&
+                              styles.approverChipBadgeActive,
+                          ]}
+                        >
+                          <Text
+                            color={
+                              selectedApproverEmployee === null
+                                ? '#FFFFFF'
+                                : '#78350F'
+                            }
+                            fontSize={10}
+                            fontWeight="800"
+                          >
+                            {approvalsTotalAll || approvalsTotal || approvals.length}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      {employeesNeedingApproval.map((emp) => {
+                        const isSelected =
+                          selectedApproverEmployee === emp.name;
+                        return (
+                          <TouchableOpacity
+                            key={`${emp.id}-${emp.name}`}
+                            style={[
+                              styles.approverChip,
+                              isSelected && styles.approverChipActive,
+                            ]}
+                            onPress={() => {
+                              if (isSelected) {
+                                setSelectedApproverEmployee(null);
+                                setSelectedApproverUserId(null);
+                              } else {
+                                setSelectedApproverEmployee(emp.name);
+                                setSelectedApproverUserId(
+                                  emp.id > 0 ? emp.id : null
+                                );
+                              }
+                            }}
+                            activeOpacity={0.8}
+                          >
+                            <Text
+                              color={isSelected ? '#FFFFFF' : '#92400E'}
+                              fontSize={12}
+                              fontWeight="700"
+                              numberOfLines={1}
+                            >
+                              {emp.name}
+                            </Text>
+                            <View
+                              style={[
+                                styles.approverChipBadge,
+                                isSelected && styles.approverChipBadgeActive,
+                              ]}
+                            >
+                              <Text
+                                color={isSelected ? '#FFFFFF' : '#78350F'}
+                                fontSize={10}
+                                fontWeight="800"
+                              >
+                                {emp.count}
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  </YStack>
+                ) : null}
+
+                {/* Flat Minimalist Todo-Style Approval Rows */}
+                {filteredApprovals.length === 0 ? (
+                  <YStack py={14} items="center">
+                    <Text color="#8C857B" fontSize={12} fontWeight="600">
+                      No awaiting approvals match your filter.
+                    </Text>
+                  </YStack>
+                ) : (
+                  <YStack>
+                    {filteredApprovals.map((item) => {
+                      const groupColor = getGroupColor(
+                        item.group_name || 'KPI'
+                      );
+                      const photoCount = item.images?.length ?? 0;
+                      const metaParts = [
+                        item.submitter_name,
+                        item.group_name || 'KPI',
+                        item.role_label,
+                        photoCount > 0
+                          ? `${photoCount} photo${photoCount === 1 ? '' : 's'}`
+                          : null,
+                      ].filter(Boolean);
+
+                      return (
+                        <TouchableOpacity
+                          key={`approval-${item.step_id}`}
+                          style={styles.taskRow}
+                          onPress={() =>
+                            onSelectApproval?.(item, filteredApprovals)
+                          }
+                          activeOpacity={0.7}
+                        >
+                          <View
+                            style={[
+                              styles.approvalIconBox,
+                              {
+                                backgroundColor: groupColor.bg,
+                                borderColor: groupColor.border,
+                              },
+                            ]}
+                          >
+                            <UserCheck size={12} color={groupColor.accent} />
+                          </View>
+
+                          <YStack flex={1} gap={2}>
+                            <Text
+                              color={lightColors.textPrimary}
+                              fontSize={15}
+                              fontWeight="500"
+                            >
+                              {item.title}
+                            </Text>
+                            <Text
+                              color="#8C857B"
+                              fontSize={12}
+                              numberOfLines={1}
+                            >
+                              {metaParts.join(' · ')}
+                            </Text>
+                          </YStack>
+
+                          <XStack items="center" gap={4} pl={8}>
+                            {item.is_late ? (
+                              <Text
+                                color="#E11D48"
+                                fontSize={12}
+                                fontWeight="600"
+                              >
+                                late
+                              </Text>
+                            ) : (
+                              <Text
+                                color="#C67C16"
+                                fontSize={12}
+                                fontWeight="600"
+                              >
+                                Review
+                              </Text>
+                            )}
+                            <ChevronRight
+                              size={14}
+                              color={item.is_late ? '#E11D48' : '#C67C16'}
+                            />
+                          </XStack>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </YStack>
+                )}
+
+                {loadingMoreApprovals ? (
+                  <YStack pt={4}>
+                    <KpiSkeletonRows count={2} />
+                  </YStack>
+                ) : approvalsHasMore ? (
+                  <TouchableOpacity
+                    style={styles.loadMoreBtn}
+                    onPress={handleLoadMoreApprovals}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      color={lightColors.textSecondary}
+                      fontSize={12}
+                      fontWeight="700"
+                    >
+                      Load more approvals ({approvals.length} of {approvalsTotal})
+                    </Text>
                   </TouchableOpacity>
-                ))}
+                ) : null}
               </YStack>
             ) : null}
           </YStack>
@@ -1067,6 +1439,119 @@ const styles = StyleSheet.create({
   },
   filterToggleBtnActive: {
     backgroundColor: lightColors.primary,
+  },
+  toApproveQuickBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#E5941A',
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  toApprovePulseDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#FFFFFF',
+  },
+  toApproveCountBadge: {
+    backgroundColor: 'rgba(0, 0, 0, 0.2)',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 999,
+  },
+  approverFilterBox: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+  },
+  approverFilterDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#F59E0B',
+  },
+  approverChipRow: {
+    gap: 6,
+    paddingRight: 4,
+  },
+  approverChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    maxWidth: 170,
+  },
+  approverChipActive: {
+    backgroundColor: '#E5941A',
+    borderColor: '#D97706',
+  },
+  approverChipBadge: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 999,
+  },
+  approverChipBadgeActive: {
+    backgroundColor: 'rgba(0, 0, 0, 0.2)',
+  },
+  approvalCard: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E8E3D8',
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  approvalAccentBar: {
+    width: 4,
+  },
+  auditGroupPill: {
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    maxWidth: 130,
+  },
+  auditStepPill: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  auditLatePill: {
+    backgroundColor: '#FFE4E6',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  submitterAvatar: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoCountPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F6F3EC',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
   },
   searchInput: {
     flex: 1,

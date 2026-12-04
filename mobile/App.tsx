@@ -36,6 +36,7 @@ const AppNavigator: React.FC = () => {
   const [selectedTask, setSelectedTask] = useState<TaskInstance | null>(null);
   const [selectedApproval, setSelectedApproval] =
     useState<KpiApprovalItem | null>(null);
+  const [approvalQueue, setApprovalQueue] = useState<KpiApprovalItem[]>([]);
   const [homeDueCount, setHomeDueCount] = useState(0);
   const [kpiDueCount, setKpiDueCount] = useState(0);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -181,8 +182,9 @@ const AppNavigator: React.FC = () => {
               setSelectedTask(task);
               setCurrentScreen('taskSubmit');
             }}
-            onSelectApproval={(item) => {
+            onSelectApproval={(item, queue) => {
               setSelectedApproval(item);
+              setApprovalQueue(queue && queue.length > 0 ? queue : [item]);
               setCurrentScreen('kpiApprovalReview');
             }}
             onTaskSubmitted={syncBadgeCounts}
@@ -192,14 +194,17 @@ const AppNavigator: React.FC = () => {
         {currentScreen === 'kpiApprovalReview' && selectedApproval && (
           <KpiApprovalReviewScreen
             item={selectedApproval}
+            queue={approvalQueue}
             onBack={() => {
               setCurrentScreen('taskList');
               setSelectedApproval(null);
+              setApprovalQueue([]);
             }}
             onQueueUpdated={syncBadgeCounts}
             onDecisionSuccess={() => {
               setCurrentScreen('taskList');
               setSelectedApproval(null);
+              setApprovalQueue([]);
               syncBadgeCounts();
             }}
           />

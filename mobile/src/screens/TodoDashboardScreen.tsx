@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
+  PanResponder,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -91,6 +93,8 @@ export const TodoDashboardScreen: React.FC<TodoDashboardScreenProps> = ({
   onQuickAddHandled,
 }) => {
   const {
+    scope,
+    setScope,
     data,
     loading,
     refreshing,
@@ -109,6 +113,34 @@ export const TodoDashboardScreen: React.FC<TodoDashboardScreenProps> = ({
     createQuickTask,
     closeTaskWithEvidence,
   } = useTodoDashboard();
+
+  const [scopeTrackWidth, setScopeTrackWidth] = useState(0);
+  const scopeAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.spring(scopeAnim, {
+      toValue: scope === 'department' ? 1 : 0,
+      useNativeDriver: true,
+      friction: 9,
+      tension: 110,
+    }).start();
+  }, [scope, scopeAnim]);
+
+  const scopePanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) =>
+          Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.3,
+        onPanResponderRelease: (_, g) => {
+          if (g.dx > 20 && scope === 'personal') {
+            setScope('department');
+          } else if (g.dx < -20 && scope === 'department') {
+            setScope('personal');
+          }
+        },
+      }),
+    [scope, setScope]
+  );
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [closingTask, setClosingTask] = useState<TodoTaskItem | null>(null);
@@ -576,6 +608,68 @@ export const TodoDashboardScreen: React.FC<TodoDashboardScreenProps> = ({
           </TouchableOpacity>
         </XStack>
 
+        {/* Swipeable Personal / Departmental Todo Toggle */}
+        <View
+          style={styles.scopeTrack}
+          onLayout={(e) => setScopeTrackWidth(e.nativeEvent.layout.width)}
+          {...scopePanResponder.panHandlers}
+        >
+          {scopeTrackWidth > 8 ? (
+            <Animated.View
+              style={[
+                styles.scopeThumb,
+                {
+                  width: (scopeTrackWidth - 8) / 2,
+                  transform: [
+                    {
+                      translateX: scopeAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0, (scopeTrackWidth - 8) / 2],
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            />
+          ) : null}
+
+          <TouchableOpacity
+            style={styles.scopeSegment}
+            onPress={() => setScope('personal')}
+            activeOpacity={0.8}
+          >
+            <Text
+              fontSize={13}
+              fontWeight="700"
+              color={
+                scope === 'personal'
+                  ? lightColors.textOnPrimary
+                  : lightColors.textSecondary
+              }
+            >
+              Personal Todo
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.scopeSegment}
+            onPress={() => setScope('department')}
+            activeOpacity={0.8}
+          >
+            <Text
+              fontSize={13}
+              fontWeight="700"
+              color={
+                scope === 'department'
+                  ? lightColors.textOnPrimary
+                  : lightColors.textSecondary
+              }
+            >
+              Department Todo
+            </Text>
+          </TouchableOpacity>
+        </View>
+
         {/* Collapsible Minimal Search & Priority Filter */}
         {showFilters ? (
           <YStack gap={10} mb={16}>
@@ -1018,6 +1112,31 @@ const styles = StyleSheet.create({
   },
   filterToggleBtnActive: {
     backgroundColor: lightColors.primary,
+  },
+  scopeTrack: {
+    position: 'relative',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: lightColors.inputBg,
+    borderRadius: 10,
+    padding: 4,
+    marginBottom: 14,
+    height: 40,
+  },
+  scopeThumb: {
+    position: 'absolute',
+    left: 4,
+    top: 4,
+    bottom: 4,
+    borderRadius: 8,
+    backgroundColor: lightColors.primary,
+  },
+  scopeSegment: {
+    flex: 1,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
   },
   searchInput: {
     flex: 1,

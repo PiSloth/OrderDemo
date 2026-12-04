@@ -41,6 +41,17 @@ class TodoListPolicy
             return true;
         }
 
+        if ($user->department_id) {
+            $deptId = (int) $user->department_id;
+            if (
+                ($todo->requested_by_department_id && (int) $todo->requested_by_department_id === $deptId)
+                || ($todo->assignedUser?->department_id && (int) $todo->assignedUser->department_id === $deptId)
+                || ($todo->createdByUser?->department_id && (int) $todo->createdByUser->department_id === $deptId)
+            ) {
+                return true;
+            }
+        }
+
         $relatedResolverIds = app(\App\Services\Todo\TodoTaskService::class)
             ->resolveRelatedResolverIds($todo);
         if (in_array((int) $user->id, $relatedResolverIds, true)) {
