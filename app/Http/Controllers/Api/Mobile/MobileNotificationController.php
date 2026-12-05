@@ -256,12 +256,22 @@ class MobileNotificationController extends Controller
 
     protected function resolveAlertCategory(TaskNotification $notification, ?TaskComment $comment): string
     {
+        if ($comment && $comment->comment_type === 'action_step') {
+            if ($comment->action_status === 'pending') {
+                return 'pending_request';
+            }
+
+            if (in_array($comment->action_status, ['accepted', 'rejected'], true)) {
+                return 'approved_back';
+            }
+        }
+
+        // If a pending-type notification's task is already closed and no longer pending, move it out of Pending
         if (
-            $comment
-            && $comment->comment_type === 'action_step'
-            && $comment->action_status === 'pending'
+            in_array($notification->type, ['action_step', 'negotiation_proposal', 'close_request', 'due_date_change'], true)
+            && $notification->todoList?->closed_at !== null
         ) {
-            return 'pending_request';
+            return 'approved_back';
         }
 
         return match ($notification->type) {

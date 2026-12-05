@@ -23,6 +23,7 @@ import { AppButton, CalendarDatePicker } from '../ui';
 import { lightColors } from '../../theme';
 import { TodoDashboardOptions } from '../../types';
 import { CreateQuickTodoPayload } from '../../services/todoDashboardService';
+import { getApiErrorMessage } from '../../services/api';
 
 interface QuickAddTodoModalProps {
   visible: boolean;
@@ -249,14 +250,18 @@ export const QuickAddTodoModal: React.FC<QuickAddTodoModalProps> = ({
         todo_priority_id: selectedDueTime?.todo_priority_id ?? null,
         assigned_user_id: assignedUserId,
         due_date: useManualDueDate ? formatDateSql(manualDueDate) : undefined,
-        estimated_minutes: selectedDueTime?.duration
-          ? Math.round(selectedDueTime.duration * 60)
-          : null,
+        estimated_minutes:
+          !useManualDueDate && selectedDueTime?.duration
+            ? Math.round(selectedDueTime.duration * 60)
+            : null,
       });
       resetAll();
       onClose();
-    } catch {
-      Alert.alert('Error', 'Could not create task. Please try again.');
+    } catch (err) {
+      Alert.alert(
+        'Error',
+        getApiErrorMessage(err, 'Could not create task. Please try again.')
+      );
     } finally {
       setSaving(false);
     }
@@ -894,8 +899,8 @@ export const QuickAddTodoModal: React.FC<QuickAddTodoModalProps> = ({
                       </XStack>
                     </XStack>
 
-                    {/* SLA Options (always selectable for priority/KPI link) */}
-                    {filteredDueTimes.length > 0 ? (
+                    {/* Auto SLA Options (hidden when Manual Date is active) */}
+                    {!useManualDueDate && filteredDueTimes.length > 0 ? (
                       <YStack gap={8}>
                         {filteredDueTimes.map((dt) => {
                           const active = dueTimeId === dt.id;
@@ -949,13 +954,18 @@ export const QuickAddTodoModal: React.FC<QuickAddTodoModalProps> = ({
                       </YStack>
                     ) : null}
 
-                    {/* Manual Date & Time Picker (Pop-out Dialog) */}
+                    {/* Manual Date & Time Picker (Pop-out Dialog, skips office-hour SLA calculation) */}
                     {useManualDueDate ? (
-                      <CalendarDatePicker
-                        value={manualDueDate}
-                        onChange={setManualDueDate}
-                        openSignal={datePickerOpenSignal}
-                      />
+                      <YStack gap={6}>
+                        <CalendarDatePicker
+                          value={manualDueDate}
+                          onChange={setManualDueDate}
+                          openSignal={datePickerOpenSignal}
+                        />
+                        <Text color="#8C857B" fontSize={11}>
+                          Fixed due date &amp; time (no office-hours SLA calculation).
+                        </Text>
+                      </YStack>
                     ) : null}
                   </YStack>
                 ) : null}

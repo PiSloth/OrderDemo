@@ -1,11 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Animated,
+  Dimensions,
   Image,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   ScrollView,
   StyleSheet,
@@ -24,6 +27,219 @@ import { taskService } from '../services/taskService';
 import { getApiErrorMessage } from '../services/api';
 import { lightColors } from '../theme';
 import { KpiApprovalItem } from '../types';
+
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 4;
+const DOUBLE_TAP_ZOOM = 2.5;
+
+interface ZoomablePreviewImageProps {
+  uri: string;
+  zoomScale: number;
+  onZoomScaleChange: (scale: number) => void;
+}
+
+const ZoomablePreviewImage: React.FC<ZoomablePreviewImageProps> = ({
+  uri,
+  zoomScale,
+  onZoomScaleChange,
+}) => {
+  const scaleAnim = useRef(new Animated.Value(1)).current;
+  const translateXAnim = useRef(new Animated.Value(0)).current;
+  const translateYAnim = useRef(new Animated.Value(0)).current;
+
+  const currentScaleRef = useRef(1);
+  const offsetRef = useRef({ x: 0, y: 0 });
+  const pinchStartDistRef = useRef<number | null>(null);
+  const pinchStartScaleRef = useRef(1);
+  const panStartOffsetRef = useRef({ x: 0, y: 0 });
+  const lastTapRef = useRef(0);
+  const isPinchingRef = useRef(false);
+
+  const clampPan = useCallback((x: number, y: number, scale: number) => {
+    const { width, height } = Dimensions.get('window');
+    const maxX = ((scale - 1) * width) / 2;
+    const maxY = ((scale - 1) * height * 0.65) / 2;
+    return {
+      x: Math.max(-maxX, Math.min(maxX, x)),
+      y: Math.max(-maxY, Math.min(maxY, y)),
+    };
+  }, []);
+
+  const applyTransform = useCallback(
+    (nextScale: number, nextX: number, nextY: number, animated = false) => {
+      const clampedScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextScale));
+      const clamped =
+        clampedScale <= 1.01
+          ? { x: 0, y: 0 }
+          : clampPan(nextX, nextY, clampedScale);
+
+      currentScaleRef.current = clampedScale;
+      offsetRef.current = clamped;
+
+      if (animated) {
+        Animated.parallel([
+          Animated.timing(scaleAnim, {
+            toValue: clampedScale,
+            duration: 180,
+            useNativeDriver: true,
+          }),
+          Animated.timing(translateXAnim, {
+            toValue: clamped.x,
+            duration: 180,
+            useNativeDriver: true,
+          }),
+          Animated.timing(translateYAnim, {
+            toValue: clamped.y,
+            duration: 180,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      } else {
+        scaleAnim.setValue(clampedScale);
+        translateXAnim.setValue(clamped.x);
+        translateYAnim.setValue(clamped.y);
+      }
+    },
+    [clampPan, scaleAnim, translateXAnim, translateYAnim]
+  );
+
+  // Reset zoom whenever image changes
+  useEffect(() => {
+    applyTransform(1, 0, 0, false);
+    onZoomScaleChange(1);
+  }, [uri, applyTransform, onZoomScaleChange]);
+
+  // Sync external +/-/reset button changes
+  useEffect(() => {
+    if (Math.abs(zoomScale - currentScaleRef.current) > 0.04) {
+      applyTransform(
+        zoomScale,
+        zoomScale <= 1.01 ? 0 : offsetRef.current.x,
+        zoomScale <= 1.01 ? 0 : offsetRef.current.y,
+        true
+      );
+    }
+  }, [zoomScale, applyTransform]);
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (evt, gestureState) => {
+          if (evt.nativeEvent.touches.length >= 2) return true;
+          return (
+            currentScaleRef.current > 1.02 &&
+            (Math.abs(gestureState.dx) > 3 || Math.abs(gestureState.dy) > 3)
+          );
+        },
+        onPanResponderGrant: (evt) => {
+          const touches = evt.nativeEvent.touches;
+          if (touches.length >= 2) {
+            isPinchingRef.current = true;
+            const dx = touches[0].pageX - touches[1].pageX;
+            const dy = touches[0].pageY - touches[1].pageY;
+            pinchStartDistRef.current = Math.hypot(dx, dy) || 1;
+            pinchStartScaleRef.current = currentScaleRef.current;
+          } else {
+            isPinchingRef.current = false;
+            panStartOffsetRef.current = { ...offsetRef.current };
+          }
+        },
+        onPanResponderMove: (evt, gestureState) => {
+          const touches = evt.nativeEvent.touches;
+          if (touches.length >= 2) {
+            const dx = touches[0].pageX - touches[1].pageX;
+            const dy = touches[0].pageY - touches[1].pageY;
+            const dist = Math.hypot(dx, dy) || 1;
+
+            if (!isPinchingRef.current || !pinchStartDistRef.current) {
+              isPinchingRef.current = true;
+              pinchStartDistRef.current = dist;
+              pinchStartScaleRef.current = currentScaleRef.current;
+              return;
+            }
+
+            const ratio = dist / pinchStartDistRef.current;
+            const nextScale = Math.max(
+              MIN_ZOOM,
+              Math.min(MAX_ZOOM, pinchStartScaleRef.current * ratio)
+            );
+            applyTransform(
+              nextScale,
+              offsetRef.current.x,
+              offsetRef.current.y,
+              false
+            );
+          } else if (!isPinchingRef.current && currentScaleRef.current > 1.02) {
+            const nextX = panStartOffsetRef.current.x + gestureState.dx;
+            const nextY = panStartOffsetRef.current.y + gestureState.dy;
+            applyTransform(currentScaleRef.current, nextX, nextY, false);
+          }
+        },
+        onPanResponderRelease: (_evt, gestureState) => {
+          const wasPinching = isPinchingRef.current;
+          isPinchingRef.current = false;
+          pinchStartDistRef.current = null;
+
+          // Detect double-tap (minimal finger movement, single finger)
+          if (
+            !wasPinching &&
+            Math.abs(gestureState.dx) < 8 &&
+            Math.abs(gestureState.dy) < 8
+          ) {
+            const now = Date.now();
+            if (now - lastTapRef.current < 280) {
+              lastTapRef.current = 0;
+              const target =
+                currentScaleRef.current > 1.2 ? MIN_ZOOM : DOUBLE_TAP_ZOOM;
+              applyTransform(target, 0, 0, true);
+              onZoomScaleChange(target);
+              return;
+            }
+            lastTapRef.current = now;
+          }
+
+          const snapped =
+            currentScaleRef.current < 1.08
+              ? MIN_ZOOM
+              : Number(currentScaleRef.current.toFixed(2));
+          if (snapped === MIN_ZOOM && currentScaleRef.current !== MIN_ZOOM) {
+            applyTransform(MIN_ZOOM, 0, 0, true);
+          }
+          onZoomScaleChange(snapped);
+        },
+        onPanResponderTerminate: () => {
+          isPinchingRef.current = false;
+          pinchStartDistRef.current = null;
+          onZoomScaleChange(
+            currentScaleRef.current < 1.08
+              ? MIN_ZOOM
+              : Number(currentScaleRef.current.toFixed(2))
+          );
+        },
+      }),
+    [applyTransform, onZoomScaleChange]
+  );
+
+  return (
+    <View style={styles.zoomContainer} {...panResponder.panHandlers}>
+      <Animated.Image
+        source={{ uri }}
+        style={[
+          styles.previewFullImage,
+          {
+            transform: [
+              { translateX: translateXAnim },
+              { translateY: translateYAnim },
+              { scale: scaleAnim },
+            ],
+          },
+        ]}
+        resizeMode="contain"
+      />
+    </View>
+  );
+};
 
 interface KpiApprovalReviewScreenProps {
   item: KpiApprovalItem;
@@ -61,6 +277,7 @@ export const KpiApprovalReviewScreen: React.FC<KpiApprovalReviewScreenProps> = (
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [remark, setRemark] = useState('');
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [previewZoom, setPreviewZoom] = useState(1);
   const [deciding, setDeciding] = useState<'approved' | 'rejected' | null>(null);
   const [remarkFocused, setRemarkFocused] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
@@ -562,30 +779,87 @@ export const KpiApprovalReviewScreen: React.FC<KpiApprovalReviewScreenProps> = (
                 px={20}
                 pt={48}
                 pb={12}
+                gap={10}
               >
-                <YStack>
+                <YStack flex={1}>
                   <Text color="#FFFFFF" fontSize={15} fontWeight="700">
                     Photo {previewIndex + 1} of {images.length}
                   </Text>
-                  <Text color="#CBD5E1" fontSize={12}>
-                    {item.submitter_name}
+                  <Text color="#CBD5E1" fontSize={12} numberOfLines={1}>
+                    {item.submitter_name} · Pinch or double-tap to zoom
                   </Text>
                 </YStack>
-                <TouchableOpacity
-                  style={styles.previewCloseBtn}
-                  onPress={() => setPreviewIndex(null)}
-                  activeOpacity={0.8}
-                >
-                  <X size={20} color="#FFFFFF" />
-                </TouchableOpacity>
+
+                <XStack items="center" gap={6}>
+                  <View style={styles.zoomControlPill}>
+                    <TouchableOpacity
+                      style={styles.zoomControlBtn}
+                      onPress={() =>
+                        setPreviewZoom((z) =>
+                          Math.max(MIN_ZOOM, Number((z - 0.5).toFixed(2)))
+                        )
+                      }
+                      disabled={previewZoom <= MIN_ZOOM}
+                      activeOpacity={0.75}
+                    >
+                      <Text
+                        color={previewZoom <= MIN_ZOOM ? '#64748B' : '#FFFFFF'}
+                        fontSize={16}
+                        fontWeight="800"
+                      >
+                        −
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.zoomResetBtn}
+                      onPress={() => setPreviewZoom(1)}
+                      activeOpacity={0.75}
+                    >
+                      <Text color="#FFFFFF" fontSize={11} fontWeight="800">
+                        {previewZoom.toFixed(1)}x
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.zoomControlBtn}
+                      onPress={() =>
+                        setPreviewZoom((z) =>
+                          Math.min(MAX_ZOOM, Number((z + 0.5).toFixed(2)))
+                        )
+                      }
+                      disabled={previewZoom >= MAX_ZOOM}
+                      activeOpacity={0.75}
+                    >
+                      <Text
+                        color={previewZoom >= MAX_ZOOM ? '#64748B' : '#FFFFFF'}
+                        fontSize={16}
+                        fontWeight="800"
+                      >
+                        +
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <TouchableOpacity
+                    style={styles.previewCloseBtn}
+                    onPress={() => {
+                      setPreviewZoom(1);
+                      setPreviewIndex(null);
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <X size={20} color="#FFFFFF" />
+                  </TouchableOpacity>
+                </XStack>
               </XStack>
 
               <View style={styles.previewImageWrap}>
                 {images[previewIndex].image_url ? (
-                  <Image
-                    source={{ uri: images[previewIndex].image_url as string }}
-                    style={styles.previewFullImage}
-                    resizeMode="contain"
+                  <ZoomablePreviewImage
+                    uri={images[previewIndex].image_url as string}
+                    zoomScale={previewZoom}
+                    onZoomScaleChange={setPreviewZoom}
                   />
                 ) : null}
 
@@ -804,9 +1078,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  zoomControlPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderRadius: 999,
+    paddingHorizontal: 4,
+    height: 36,
+  },
+  zoomControlBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  zoomResetBtn: {
+    paddingHorizontal: 6,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   previewImageWrap: {
     flex: 1,
     position: 'relative',
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  zoomContainer: {
+    width: '100%',
+    height: '100%',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 12,

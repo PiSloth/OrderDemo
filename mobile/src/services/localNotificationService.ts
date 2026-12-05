@@ -152,9 +152,9 @@ export const localNotificationService = {
       const nowMs = Date.now();
       const openTasks = collectAllOpenTasks(dashboard);
 
-      // 1. Schedule "30 minutes before due" reminders (up to 40 upcoming tasks)
+      // 1. Schedule "30 minutes before due" reminders (skip tasks already submitted / pending close approval)
       const tasksWithFutureReminder = openTasks
-        .filter((t) => Boolean(t.due_date))
+        .filter((t) => Boolean(t.due_date) && !t.has_pending_close_request)
         .map((t) => ({
           task: t,
           triggerMs: new Date(t.due_date as string).getTime() - DUE_REMINDER_LEAD_MS,
@@ -299,14 +299,31 @@ export const localNotificationService = {
         999
       );
 
-      const openKpiTasks = tasks.filter(
-        (t) =>
-          !t.is_waiting_approval &&
-          t.category !== 'waiting' &&
-          !['approved', 'passed', 'cancelled', 'failed_missed', 'failed_late'].includes(
-            t.status
-          )
-      );
+      // Skip KPI tasks that are already submitted / pending approval (unless rejected for resubmission)
+      const openKpiTasks = tasks.filter((t) => {
+        if (t.is_waiting_approval || t.category === 'waiting') {
+          return false;
+        }
+        if (
+          [
+            'pending_approval',
+            'submitted',
+            'waiting_approval',
+            'first_approved',
+            'approved',
+            'passed',
+            'cancelled',
+            'failed_missed',
+            'failed_late',
+          ].includes(t.status)
+        ) {
+          return false;
+        }
+        if (t.submitted_at && !t.is_rejected) {
+          return false;
+        }
+        return true;
+      });
 
       const dailyKpiTasks = openKpiTasks.filter((t) => {
         if (t.category === 'daily' || t.period_type === 'daily' || t.is_due_today) {

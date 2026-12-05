@@ -469,7 +469,7 @@ class TodoListController extends Controller
             'task' => ['required', 'string', 'max:1000'],
             'description' => ['nullable', 'string', 'max:2000'],
             'todo_priority_id' => ['nullable', 'integer', 'exists:todo_priorities,id'],
-            'estimated_minutes' => ['nullable', 'integer', 'min:0', 'max:1440'],
+            'estimated_minutes' => ['nullable', 'integer', 'min:0', 'max:525600'],
             'assignedUserId' => ['nullable', 'exists:users,id'],
             'assigned_user_id' => ['nullable', 'exists:users,id'],
             'requestedByBranchId' => ['nullable', 'exists:branches,id'],
@@ -505,7 +505,8 @@ class TodoListController extends Controller
 
             $hasExplicitDueDateKey = array_key_exists('due_date', $validated) || array_key_exists('dueDate', $validated);
             $rawDueDate = $validated['dueDate'] ?? $validated['due_date'] ?? null;
-            $dueDate = !empty($rawDueDate)
+            $hasManualDueDate = !empty($rawDueDate);
+            $dueDate = $hasManualDueDate
                 ? Carbon::parse($rawDueDate, $tz)->format('Y-m-d H:i:s')
                 : null;
 
@@ -631,10 +632,12 @@ class TodoListController extends Controller
 
                 $uniqueTargetUserIds = array_unique($targetUserIds);
 
-                // Re-calculate / adjust due date considering target users' holidays
-                $dueDateObj = $task->due_date
-                    ? Carbon::parse($task->due_date)
-                    : WorkingHoursHelper::calculateDueDate($dueTime->duration ?? 24, null, $uniqueTargetUserIds);
+                // Manual due date skips office-hours SLA calculation; Auto SLA calculates via WorkingHoursHelper
+                $dueDateObj = $hasManualDueDate
+                    ? Carbon::parse($dueDate, $tz)
+                    : ($task->due_date
+                        ? Carbon::parse($task->due_date, $tz)
+                        : WorkingHoursHelper::calculateDueDate($dueTime->duration ?? 24, null, $uniqueTargetUserIds));
 
                 $firstInstanceId = null;
 

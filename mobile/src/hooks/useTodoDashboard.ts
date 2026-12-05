@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CloseTodoPayload,
   CreateQuickTodoPayload,
@@ -15,6 +15,7 @@ import {
 
 export function useTodoDashboard() {
   const [scope, setScopeState] = useState<TodoScope>('personal');
+  const hasResolvedDefaultScopeRef = useRef(false);
   const [data, setData] = useState<TodoDashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -39,10 +40,26 @@ export function useTodoDashboard() {
       try {
         const payload = await todoDashboardService.fetchDashboard(targetScope);
         setData(payload);
+
         // Non-blocking sync for 30-min reminders, 8:30 AM briefing, and new-task alerts (personal only)
         if (targetScope === 'personal') {
           localNotificationService.syncTaskReminders(payload);
           localNotificationService.notifyNewTasks(payload);
+
+          // On initial load, default to Personal; if Personal has 0 tasks, auto-switch to Department
+          if (!hasResolvedDefaultScopeRef.current) {
+            hasResolvedDefaultScopeRef.current = true;
+            const personalTaskCount =
+              (payload.overview?.remaining ?? 0) +
+              (payload.today_tasks?.length ?? 0) +
+              (payload.upcoming?.counts?.total ?? 0) +
+              (payload.approval_needed?.length ?? 0);
+
+            if (personalTaskCount === 0) {
+              setScopeState('department');
+              return;
+            }
+          }
         }
       } catch (err) {
         setError(getApiErrorMessage(err, 'Unable to load your dashboard.'));
@@ -60,6 +77,7 @@ export function useTodoDashboard() {
 
   const setScope = useCallback(
     (nextScope: TodoScope) => {
+      hasResolvedDefaultScopeRef.current = true;
       if (nextScope === scope) return;
       setScopeState(nextScope);
     },

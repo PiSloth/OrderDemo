@@ -22,7 +22,9 @@ import { RotateCcw } from '@tamagui/lucide-icons-2/icons/RotateCcw';
 import { Search } from '@tamagui/lucide-icons-2/icons/Search';
 import { SlidersHorizontal } from '@tamagui/lucide-icons-2/icons/SlidersHorizontal';
 import { Star } from '@tamagui/lucide-icons-2/icons/Star';
+import { User } from '@tamagui/lucide-icons-2/icons/User';
 import { UserCheck } from '@tamagui/lucide-icons-2/icons/UserCheck';
+import { Users } from '@tamagui/lucide-icons-2/icons/Users';
 import { X } from '@tamagui/lucide-icons-2/icons/X';
 import { useTodoDashboard } from '../hooks/useTodoDashboard';
 import { notificationService } from '../services/notificationService';
@@ -570,7 +572,7 @@ export const TodoDashboardScreen: React.FC<TodoDashboardScreenProps> = ({
       >
         {/* Minimalist Things-style Header */}
         <XStack items="center" justify="space-between" mb={16}>
-          <YStack gap={2}>
+          <YStack gap={2} flex={1} pr={10}>
             <XStack items="center" gap={8}>
               <Star size={24} color="#E5941A" fill="#E5941A" />
               <Text
@@ -588,87 +590,85 @@ export const TodoDashboardScreen: React.FC<TodoDashboardScreenProps> = ({
             </Text>
           </YStack>
 
-          <TouchableOpacity
-            style={[
-              styles.filterToggleBtn,
-              (showFilters || searchQuery || priorityFilter !== 'all') &&
-                styles.filterToggleBtnActive,
-            ]}
-            onPress={() => setShowFilters((prev) => !prev)}
-            activeOpacity={0.75}
-          >
-            <SlidersHorizontal
-              size={16}
-              color={
-                showFilters || searchQuery || priorityFilter !== 'all'
-                  ? lightColors.textOnPrimary
-                  : lightColors.textSecondary
-              }
-            />
-          </TouchableOpacity>
-        </XStack>
-
-        {/* Swipeable Personal / Departmental Todo Toggle */}
-        <View
-          style={styles.scopeTrack}
-          onLayout={(e) => setScopeTrackWidth(e.nativeEvent.layout.width)}
-          {...scopePanResponder.panHandlers}
-        >
-          {scopeTrackWidth > 8 ? (
-            <Animated.View
-              style={[
-                styles.scopeThumb,
-                {
-                  width: (scopeTrackWidth - 8) / 2,
-                  transform: [
+          <XStack items="center" gap={8}>
+            {/* Compact Icon-Only Swipeable Personal / Department Toggle */}
+            <View
+              style={styles.scopeTrack}
+              onLayout={(e) => setScopeTrackWidth(e.nativeEvent.layout.width)}
+              {...scopePanResponder.panHandlers}
+            >
+              {scopeTrackWidth > 6 ? (
+                <Animated.View
+                  style={[
+                    styles.scopeThumb,
                     {
-                      translateX: scopeAnim.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [0, (scopeTrackWidth - 8) / 2],
-                      }),
+                      width: (scopeTrackWidth - 6) / 2,
+                      transform: [
+                        {
+                          translateX: scopeAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0, (scopeTrackWidth - 6) / 2],
+                          }),
+                        },
+                      ],
                     },
-                  ],
-                },
+                  ]}
+                />
+              ) : null}
+
+              <TouchableOpacity
+                style={styles.scopeSegment}
+                onPress={() => setScope('personal')}
+                activeOpacity={0.8}
+                accessibilityLabel="Personal Todo"
+              >
+                <User
+                  size={16}
+                  color={
+                    scope === 'personal'
+                      ? lightColors.textOnPrimary
+                      : lightColors.textSecondary
+                  }
+                />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.scopeSegment}
+                onPress={() => setScope('department')}
+                activeOpacity={0.8}
+                accessibilityLabel="Department Todo"
+              >
+                <Users
+                  size={16}
+                  color={
+                    scope === 'department'
+                      ? lightColors.textOnPrimary
+                      : lightColors.textSecondary
+                  }
+                />
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={[
+                styles.filterToggleBtn,
+                (showFilters || searchQuery || priorityFilter !== 'all') &&
+                  styles.filterToggleBtnActive,
               ]}
-            />
-          ) : null}
-
-          <TouchableOpacity
-            style={styles.scopeSegment}
-            onPress={() => setScope('personal')}
-            activeOpacity={0.8}
-          >
-            <Text
-              fontSize={13}
-              fontWeight="700"
-              color={
-                scope === 'personal'
-                  ? lightColors.textOnPrimary
-                  : lightColors.textSecondary
-              }
+              onPress={() => setShowFilters((prev) => !prev)}
+              activeOpacity={0.75}
             >
-              Personal Todo
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.scopeSegment}
-            onPress={() => setScope('department')}
-            activeOpacity={0.8}
-          >
-            <Text
-              fontSize={13}
-              fontWeight="700"
-              color={
-                scope === 'department'
-                  ? lightColors.textOnPrimary
-                  : lightColors.textSecondary
-              }
-            >
-              Department Todo
-            </Text>
-          </TouchableOpacity>
-        </View>
+              <SlidersHorizontal
+                size={16}
+                color={
+                  showFilters || searchQuery || priorityFilter !== 'all'
+                    ? lightColors.textOnPrimary
+                    : lightColors.textSecondary
+                }
+              />
+            </TouchableOpacity>
+          </XStack>
+        </XStack>
 
         {/* Collapsible Minimal Search & Priority Filter */}
         {showFilters ? (
@@ -1118,17 +1118,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: lightColors.inputBg,
-    borderRadius: 10,
-    padding: 4,
-    marginBottom: 14,
-    height: 40,
+    borderRadius: 18,
+    padding: 3,
+    width: 82,
+    height: 36,
   },
   scopeThumb: {
     position: 'absolute',
-    left: 4,
-    top: 4,
-    bottom: 4,
-    borderRadius: 8,
+    left: 3,
+    top: 3,
+    bottom: 3,
+    borderRadius: 15,
     backgroundColor: lightColors.primary,
   },
   scopeSegment: {

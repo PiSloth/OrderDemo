@@ -828,55 +828,24 @@ export const TaskListScreen: React.FC<TaskListScreenProps> = ({
             </Text>
           </YStack>
 
-          <XStack items="center" gap={8}>
-            {approvals.length > 0 ? (
-              <TouchableOpacity
-                style={styles.toApproveQuickBtn}
-                onPress={() => {
-                  const activeQueue =
-                    filteredApprovals.length > 0
-                      ? filteredApprovals
-                      : approvals;
-                  onSelectApproval?.(activeQueue[0], activeQueue);
-                }}
-                activeOpacity={0.85}
-              >
-                <Animated.View
-                  style={[
-                    styles.toApprovePulseDot,
-                    { opacity: approvalDotPulse },
-                  ]}
-                />
-                <Text color="#FFFFFF" fontSize={12} fontWeight="800">
-                  To Approve
-                </Text>
-                <View style={styles.toApproveCountBadge}>
-                  <Text color="#FFFFFF" fontSize={11} fontWeight="800">
-                    {approvalsTotalAll || approvalsTotal || approvals.length}
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            ) : null}
-
-            <TouchableOpacity
-              style={[
-                styles.filterToggleBtn,
-                (showFilters || searchQuery || categoryFilter !== 'all') &&
-                  styles.filterToggleBtnActive,
-              ]}
-              onPress={() => setShowFilters((prev) => !prev)}
-              activeOpacity={0.75}
-            >
-              <SlidersHorizontal
-                size={16}
-                color={
-                  showFilters || searchQuery || categoryFilter !== 'all'
-                    ? lightColors.textOnPrimary
-                    : lightColors.textSecondary
-                }
-              />
-            </TouchableOpacity>
-          </XStack>
+          <TouchableOpacity
+            style={[
+              styles.filterToggleBtn,
+              (showFilters || searchQuery || categoryFilter !== 'all') &&
+                styles.filterToggleBtnActive,
+            ]}
+            onPress={() => setShowFilters((prev) => !prev)}
+            activeOpacity={0.75}
+          >
+            <SlidersHorizontal
+              size={16}
+              color={
+                showFilters || searchQuery || categoryFilter !== 'all'
+                  ? lightColors.textOnPrimary
+                  : lightColors.textSecondary
+              }
+            />
+          </TouchableOpacity>
         </XStack>
 
         {/* Collapsible Minimal Search, Category & Month Filter */}

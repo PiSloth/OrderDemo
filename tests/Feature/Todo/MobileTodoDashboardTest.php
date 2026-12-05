@@ -273,7 +273,8 @@ class MobileTodoDashboardTest extends TestCase
     {
         Sanctum::actingAs($this->user);
 
-        $manualDueDate = '2026-12-08 16:30:00';
+        // Sunday night (off-hours & weekend) — must be saved verbatim without office-hours adjustment
+        $manualDueDate = '2026-12-06 22:15:00';
 
         $res = $this->postJson('/api/v1/mobile/todo/tasks', [
             'task' => 'Manual Deadline Audit',
@@ -286,7 +287,7 @@ class MobileTodoDashboardTest extends TestCase
 
         $saved = TodoList::findOrFail($res->json('task.id'));
         $this->assertEquals(
-            '2026-12-08 16:30',
+            '2026-12-06 22:15',
             $saved->due_date->timezone(config('app.timezone', 'Asia/Yangon'))->format('Y-m-d H:i')
         );
     }

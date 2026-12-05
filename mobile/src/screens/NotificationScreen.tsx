@@ -52,6 +52,12 @@ const SWIPE_THRESHOLD = 72;
 const SWIPE_MAX = 128;
 
 function resolveCategory(item: TaskNotificationItem): AlertCategory {
+  if (
+    item.action_status === 'accepted' ||
+    item.action_status === 'rejected'
+  ) {
+    return 'approved_back';
+  }
   if (item.alert_category) {
     return item.alert_category;
   }
@@ -417,6 +423,7 @@ export const NotificationScreen: React.FC<NotificationScreenProps> = ({
               item.task_comment_id as number,
               action
             );
+            setExpandedKey((prev) => (prev === alertKey ? null : prev));
             await markAsRead(item);
             refresh();
             Alert.alert(
