@@ -970,9 +970,33 @@ class TodoListController extends Controller
                     ]);
                 }
 
+                $kpiInstance->loadMissing('assignment');
+                $firstApproverId = $kpiInstance->assignment?->first_approver_user_id
+                    ?: $todo->dueTime?->kpi_approver_user_id
+                    ?: $todo->created_by_user_id;
+                $finalApproverId = $kpiInstance->assignment?->final_approver_user_id;
+
+                if (\Illuminate\Support\Facades\Schema::hasTable('kpi_task_approval_steps') && $firstApproverId) {
+                    $submission->approvalSteps()->create([
+                        'step_order' => 1,
+                        'approver_user_id' => $firstApproverId,
+                        'role_label' => 'First Approver',
+                        'status' => 'pending',
+                    ]);
+
+                    if ($finalApproverId && (int) $finalApproverId !== (int) $firstApproverId) {
+                        $submission->approvalSteps()->create([
+                            'step_order' => 2,
+                            'approver_user_id' => $finalApproverId,
+                            'role_label' => 'Final Approver',
+                            'status' => 'pending',
+                        ]);
+                    }
+                }
+
                 $kpiInstance->update([
                     'submitted_at' => $now,
-                    'status' => 'pending_approval',
+                    'status' => $firstApproverId ? 'waiting_first_approval' : 'pending_approval',
                     'is_on_time' => !$isLate,
                 ]);
 

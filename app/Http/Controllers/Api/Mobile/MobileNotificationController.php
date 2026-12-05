@@ -256,6 +256,17 @@ class MobileNotificationController extends Controller
 
     protected function resolveAlertCategory(TaskNotification $notification, ?TaskComment $comment): string
     {
+        if ($notification->type === 'kpi_approval_request') {
+            $stepId = $notification->data['approval_step_id'] ?? null;
+            if ($stepId && Schema::hasTable('kpi_task_approval_steps')) {
+                $stepStatus = KpiTaskApprovalStep::where('id', (int) $stepId)->value('status');
+                if ($stepStatus && $stepStatus !== 'pending') {
+                    return 'approved_back';
+                }
+            }
+            return 'pending_request';
+        }
+
         if ($comment && $comment->comment_type === 'action_step') {
             if ($comment->action_status === 'pending') {
                 return 'pending_request';
