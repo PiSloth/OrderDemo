@@ -4,9 +4,9 @@ namespace App\Filament\Resources\OfficePositionResource\Pages;
 
 use App\Filament\Resources\OfficePositionResource;
 use Filament\Actions;
-use Filament\Resources\Pages\ManageRecords;
+use Filament\Resources\Pages\ListRecords;
 
-class ManageOfficePositions extends ManageRecords
+class ListOfficePositions extends ListRecords
 {
     protected static string $resource = OfficePositionResource::class;
 

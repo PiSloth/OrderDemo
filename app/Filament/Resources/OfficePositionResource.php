@@ -9,6 +9,7 @@ use BackedEnum;
 use Filament\Actions;
 use Filament\Forms;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -28,14 +29,17 @@ class OfficePositionResource extends Resource
     {
         return $schema
             ->components([
-                Forms\Components\TextInput::make('name')
-                    ->required()
-                    ->unique(ignoreRecord: true)
-                    ->maxLength(255),
-                Forms\Components\Textarea::make('description')
-                    ->nullable()
-                    ->maxLength(1000)
-                    ->rows(3),
+                Section::make('Office Position Details')
+                    ->schema([
+                        Forms\Components\TextInput::make('name')
+                            ->required()
+                            ->unique(ignoreRecord: true)
+                            ->maxLength(255),
+                        Forms\Components\Textarea::make('description')
+                            ->nullable()
+                            ->maxLength(1000)
+                            ->rows(3),
+                    ]),
             ]);
     }
 
@@ -73,10 +77,17 @@ class OfficePositionResource extends Resource
             ]);
     }
 
+    public static function getRelations(): array
+    {
+        return [];
+    }
+
     public static function getPages(): array
     {
         return [
-            'index' => Pages\ManageOfficePositions::route('/'),
+            'index' => Pages\ListOfficePositions::route('/'),
+            'create' => Pages\CreateOfficePosition::route('/create'),
+            'edit' => Pages\EditOfficePosition::route('/{record}/edit'),
         ];
     }
 }
