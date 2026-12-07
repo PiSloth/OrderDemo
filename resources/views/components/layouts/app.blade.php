@@ -30,7 +30,6 @@
     @stack('styles')
 
     @wireUiScripts
-    @livewireChartsScripts
     {{-- @livewireScriptConfig --}}
     @livewireScripts
     {{-- <script src="https://cdn.tailwindcss.com"></script> --}}

@@ -15,11 +15,11 @@ use Livewire\Component;
 use Livewire\WithFileUploads;
 use Spatie\SimpleExcel\SimpleExcelReader;
 use Spatie\SimpleExcel\SimpleExcelWriter;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class Dashboard extends Component
 {
-    use Actions;
+    use WireUiActions;
     use WithFileUploads;
     public $duration_filter;
     public $self_date_filter;

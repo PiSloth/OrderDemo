@@ -15,11 +15,11 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Url;
 use Livewire\Component;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class Focus extends Component
 {
-    use Actions;
+    use WireUiActions;
 
     #[Url(as: 'brch')]
     public $branch_id;

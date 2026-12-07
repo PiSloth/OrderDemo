@@ -13,11 +13,11 @@ use App\Services\Psi\ReorderPointCalculator;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Url;
 use Livewire\Component;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class OrderDetail extends Component
 {
-    use Actions;
+    use WireUiActions;
 
     #[Url(as: 'ord')]
     public $order_id;

@@ -20,11 +20,11 @@ use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\WithPagination;
 use Spatie\SimpleExcel\SimpleExcelWriter;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class BranchReport extends Component
 {
-    use Actions;
+    use WireUiActions;
     use WithPagination;
 
     #[Url(as: 'grade')]

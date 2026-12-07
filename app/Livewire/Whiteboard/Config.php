@@ -11,13 +11,13 @@ use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 #[Layout('components.layouts.whiteboard')]
 #[Title('Whiteboard Configuration')]
 class Config extends Component
 {
-    use Actions;
+    use WireUiActions;
     public array $newContentType = [
         'name' => '',
         'color' => '#2563EB',

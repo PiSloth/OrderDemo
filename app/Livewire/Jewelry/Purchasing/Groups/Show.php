@@ -12,14 +12,14 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use App\Services\Jewelry\JewelryExcelImportService;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 #[Layout('components.layouts.app')]
 #[Title('Group Detail')]
 class Show extends Component
 {
     use WithFileUploads;
-    use Actions;
+    use WireUiActions;
 
     public GroupNumber $group;
 

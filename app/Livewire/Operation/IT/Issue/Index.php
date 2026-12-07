@@ -16,14 +16,14 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithPagination;
 use Spatie\SimpleExcel\SimpleExcelWriter;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 #[Layout('components.layouts.operation')]
 #[Title('Issues')]
 class Index extends Component
 {
     use WithPagination;
-    use Actions;
+    use WireUiActions;
 
     public ?int $selectedIssueId = null;
     public bool $showManageModal = false;

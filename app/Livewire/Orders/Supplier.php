@@ -11,11 +11,11 @@ use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
 use Livewire\WithPagination;
 use PhpParser\Node\Expr\FuncCall;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class Supplier extends Component
 {
-    use Actions;
+    use WireUiActions;
     use WithPagination;
     //supplier model
     public $name = '';

@@ -9,11 +9,11 @@ use App\Models\PsiOrder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class PhotoShooting extends Component
 {
-    use Actions;
+    use WireUiActions;
 
 
     public function statusAction($id, $ordId, $status)

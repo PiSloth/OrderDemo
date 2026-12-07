@@ -11,11 +11,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Response;
 use Livewire\Component;
 use Spatie\SimpleExcel\SimpleExcelWriter;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class SaleAndRepurchase extends Component
 {
-    use Actions;
+    use WireUiActions;
 
     public $name;
 

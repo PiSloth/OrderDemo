@@ -4,7 +4,7 @@ namespace App\Livewire\Orders;
 
 use Livewire\Attribute\Rule;
 use Livewire\WithPagination;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 use App\Models\Branch;
 use App\Models\Category;
 use App\Models\CommentPool;
@@ -24,7 +24,7 @@ use Livewire\WithFileUploads;
 
 class AddOrder extends Component
 {
-    use Actions;
+    use WireUiActions;
     use WithFileUploads;
 
     #[Title('Add an Order')]

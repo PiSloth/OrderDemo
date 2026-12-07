@@ -9,14 +9,14 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithPagination;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 #[Layout('components.layouts.operation')]
 #[Title('Operation Titles')]
 class TitleManager extends Component
 {
     use WithPagination;
-    use Actions;
+    use WireUiActions;
 
     public bool $showModal = false;
     public ?int $editingId = null;

@@ -12,7 +12,7 @@ use App\Models\OfficeAssetTransaction;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Livewire\WithPagination;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 use Illuminate\Validation\Rule;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Response;
@@ -20,7 +20,7 @@ use Spatie\SimpleExcel\SimpleExcelWriter;
 
 class OfficeAssetManager extends Component
 {
-    use WithFileUploads, WithPagination, Actions;
+    use WithFileUploads, WithPagination, WireUiActions;
 
     public $search = '';
     public $filterBranch = '';

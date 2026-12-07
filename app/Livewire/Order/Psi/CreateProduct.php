@@ -14,12 +14,12 @@ use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithFileUploads;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class CreateProduct extends Component
 {
     use WithFileUploads;
-    use Actions;
+    use WireUiActions;
 
     #[Title('Create Signature Product')]
     public $xSelectInput; //wireui input

@@ -7,11 +7,11 @@ use App\Models\Department;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class UserScopeConfig extends Component
 {
-    use Actions;
+    use WireUiActions;
 
     public array $userScopes = [];
     public string $searchUser = '';

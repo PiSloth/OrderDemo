@@ -17,14 +17,14 @@ use Exception;
 use Livewire\Attributes\Rule;
 use Livewire\Attributes\Url;
 use Livewire\Component;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Rule as AttributesRule;
 use Livewire\WithFileUploads;
 
 class PerOrder extends Component
 {
-    use Actions;
+    use WireUiActions;
     use WithFileUploads;
 
 

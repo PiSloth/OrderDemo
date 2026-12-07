@@ -6,11 +6,11 @@ use App\Models\PsiOrder;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Url;
 use Livewire\Component;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class PsiOrderHsitory extends Component
 {
-    use Actions;
+    use WireUiActions;
     #[Url(as: 'stus')]
     public $status_id;
 

@@ -8,13 +8,13 @@ use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 #[Layout('components.layouts.operation')]
 #[Title('Branch Checklist Operation')]
 class Operation extends Component
 {
-    use Actions;
+    use WireUiActions;
 
     public bool $showModal = false;
     public ?int $activeHistoryId = null;

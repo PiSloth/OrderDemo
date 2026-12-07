@@ -14,12 +14,12 @@ use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithFileUploads;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class ProductEdit extends Component
 {
     use WithFileUploads;
-    use Actions;
+    use WireUiActions;
 
     #[Url(as: 'selected')]
     public $id;

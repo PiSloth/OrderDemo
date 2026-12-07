@@ -11,13 +11,13 @@ use Livewire\Attributes\Rule;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 
 class PoolChat extends Component
 {
-    use Actions;
+    use WireUiActions;
     #[Title('i Meeting')]
     public $toggle_id;
     public $order_id;

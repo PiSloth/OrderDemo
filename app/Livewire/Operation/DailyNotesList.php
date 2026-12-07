@@ -17,13 +17,13 @@ use Livewire\Attributes\On;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Spatie\SimpleExcel\SimpleExcelWriter;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 #[Layout('components.layouts.operation')]
 #[Title('Daily Operation Notes')]
 class DailyNotesList extends Component
 {
-    use Actions;
+    use WireUiActions;
     protected const NOTE_MAX_WORDS = 50;
     protected const NOTE_MAX_CHARS = 255;
     public string $activeTab = 'opened';

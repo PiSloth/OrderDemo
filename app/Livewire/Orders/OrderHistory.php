@@ -9,13 +9,13 @@ use Illuminate\Support\Facades\Response;
 use Livewire\Component;
 use Livewire\WithPagination;
 use Spatie\SimpleExcel\SimpleExcelWriter;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class OrderHistory extends Component
 {
 
     use WithPagination;
-    use Actions;
+    use WireUiActions;
     public $start_date;
     public $end_date;
     public $branch_id;

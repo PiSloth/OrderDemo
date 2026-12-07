@@ -20,11 +20,11 @@ use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class PsiProductSupplier extends Component
 {
-    use Actions;
+    use WireUiActions;
     #[Title('Stock Balance & Order')]
 
     #[Url(as: 'prod')]

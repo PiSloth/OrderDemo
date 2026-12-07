@@ -17,11 +17,11 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 use Livewire\WithPagination;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class DailySale extends Component
 {
-    use Actions;
+    use WireUiActions;
     use WithPagination;
     public $sale_qty;
     public $stock_id;

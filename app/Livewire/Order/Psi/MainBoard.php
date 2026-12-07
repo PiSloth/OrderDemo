@@ -17,11 +17,11 @@ use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 use Livewire\WithPagination;
 use Spatie\SimpleExcel\SimpleExcelWriter;
-use WireUi\Traits\Actions;
+use WireUi\Traits\WireUiActions;
 
 class MainBoard extends Component
 {
-    use Actions;
+    use WireUiActions;
     use WithPagination;
 
     public $branchId;
