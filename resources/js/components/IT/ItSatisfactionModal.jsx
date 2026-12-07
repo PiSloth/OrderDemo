@@ -115,9 +115,9 @@ export default function ItSatisfactionModal() {
                 setSubmitted(true);
                 setSurvey(null);
 
-                // Redirect user to /performance/sale-dashboard
+                // Redirect user to /sale-kpi
                 setTimeout(() => {
-                    window.location.href = '/performance/sale-dashboard';
+                    window.location.href = '/sale-kpi';
                 }, 400);
             } else {
                 toast.error(response.data?.message || 'Failed to submit rating.');

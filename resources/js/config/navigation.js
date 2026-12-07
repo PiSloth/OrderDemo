@@ -78,14 +78,6 @@ export const NAV_GROUPS = [
                 inertia: true,
             },
             {
-                id: 'perf-sale',
-                title: 'Sale',
-                href: '/performance/sale-dashboard',
-                icon: 'trending-up',
-                group: 'Performance',
-                inertia: true,
-            },
-            {
                 id: 'psi-mainboard',
                 title: 'Mainboard',
                 href: '/psi/mainboard',

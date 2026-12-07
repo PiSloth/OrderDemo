@@ -34,7 +34,7 @@
             <div class="flex h-16 justify-between">
                 <div class="flex">
                     <div class="flex shrink-0 items-center">
-                        <a href="{{ route('report-dashboard') }}" wire:navigate>
+                        <a href="{{ route('kpi.sale-kpi') }}" wire:navigate>
                             <x-icon black name="home"
                                 class="mr-2 h-6 w-6 hover:cursor-pointer hover:text-gray-700 dark:hover:text-gray-300" />
                         </a>

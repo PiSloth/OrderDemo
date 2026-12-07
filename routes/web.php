@@ -22,7 +22,6 @@ use App\Http\Controllers\Operation\IT\IssueRootCauseAnalysisController;
 use App\Http\Controllers\Kpi\ImportExportController as KpiImportExportController;
 use App\Http\Controllers\Kpi\KpiGroupController;
 use App\Http\Controllers\Todo\TodoListController;
-use App\Livewire\BranchReport\Dashboard as BranchReportDashboard;
 use App\Livewire\BranchReport\SaleAndRepurchase;
 use App\Livewire\CommentHistory;
 use App\Livewire\Calendar\Index as CalendarIndex;
@@ -106,7 +105,7 @@ use Illuminate\Http\Request;
 
 // Route::get('/', Report::class);
 
-Route::get('dashboard', fn() => redirect()->route('report-dashboard'))
+Route::get('dashboard', fn() => redirect()->route('kpi.sale-kpi'))
     ->middleware(['auth'])
     ->name('dashboard');
 
@@ -213,7 +212,6 @@ Route::middleware(['auth'])->prefix('psi')->group(function () {
 
 Route::middleware(['auth'])->prefix('performance')->group(function () {
     Route::get('/branch-score', SaleAndRepurchase::class)->name('sale_repurchase');
-    Route::get('/sale-dashboard', BranchReportDashboard::class)->name('report-dashboard');
 });
 
 
@@ -263,6 +261,11 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/sale-kpi/canonical-templates', [\App\Http\Controllers\Kpi\KpiSaleKpiController::class, 'saveCanonicalTemplate'])->name('kpi.sale-kpi.canonical-templates.store');
     Route::delete('/sale-kpi/canonical-templates/{id}', [\App\Http\Controllers\Kpi\KpiSaleKpiController::class, 'deleteCanonicalTemplate'])->name('kpi.sale-kpi.canonical-templates.destroy');
     Route::get('/sale-kpi/remaining-daily-target', [\App\Http\Controllers\Kpi\KpiSaleKpiController::class, 'getRemainingDailyTarget'])->name('kpi.sale-kpi.remaining-daily-target');
+    Route::get('/sale-kpi/daily-targets/calendar', [\App\Http\Controllers\Kpi\KpiSaleKpiController::class, 'getDailyTargetsCalendar'])->name('kpi.sale-kpi.daily-targets.calendar');
+    Route::get('/sale-kpi/daily-targets/day', [\App\Http\Controllers\Kpi\KpiSaleKpiController::class, 'getDailyTargetsForDate'])->name('kpi.sale-kpi.daily-targets.day');
+    Route::post('/sale-kpi/daily-targets/day', [\App\Http\Controllers\Kpi\KpiSaleKpiController::class, 'saveDailyTargetsForDate'])->name('kpi.sale-kpi.daily-targets.save');
+    Route::get('/sale-kpi/daily-targets/export', [\App\Http\Controllers\Kpi\KpiSaleKpiController::class, 'exportDailyTargetsExcel'])->name('kpi.sale-kpi.daily-targets.export');
+    Route::post('/sale-kpi/daily-targets/import', [\App\Http\Controllers\Kpi\KpiSaleKpiController::class, 'importDailyTargetsExcel'])->name('kpi.sale-kpi.daily-targets.import');
     Route::post('/sale-kpi/promote-actions', [\App\Http\Controllers\Kpi\KpiSaleKpiController::class, 'storePromoteAction'])->name('kpi.sale-kpi.promote-actions.store');
     Route::get('/sale-kpi/search-todos', [\App\Http\Controllers\Kpi\KpiSaleKpiController::class, 'searchTodos'])->name('kpi.sale-kpi.search-todos');
     Route::get('/sale-kpi/search-kpi-tasks', [\App\Http\Controllers\Kpi\KpiSaleKpiController::class, 'searchKpiTasks'])->name('kpi.sale-kpi.search-kpi-tasks');

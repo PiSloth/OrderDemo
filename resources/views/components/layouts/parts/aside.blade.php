@@ -34,7 +34,7 @@
         }
     </style>
     @php
-        $performanceGroupActive = request()->routeIs('sale_repurchase') || request()->routeIs('report-dashboard');
+        $performanceGroupActive = request()->routeIs('sale_repurchase');
 
         $orderGroupActive =
             request()->routeIs('add_order') ||
@@ -190,14 +190,6 @@
                             <a wire:navigate href="{{ route('sale_repurchase') }}"
                                 class="{{ $linkBase }} {{ $active ? $linkActive : $linkInactive }}">
                                 <span class="ml-1">Daily Scores</span>
-                            </a>
-                        </li>
-
-                        @php $active = request()->routeIs('report-dashboard'); @endphp
-                        <li>
-                            <a wire:navigate href="{{ route('report-dashboard') }}"
-                                class="{{ $linkBase }} {{ $active ? $linkActive : $linkInactive }}">
-                                <span class="ml-1">Sale</span>
                             </a>
                         </li>
                     </ul>

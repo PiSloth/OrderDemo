@@ -17,7 +17,8 @@ import DailyReportTypesSummaryTable from '../../Components/Kpi/DailyReportTypesS
 import TargetVsActualTrajectory from '../../Components/Kpi/TargetVsActualTrajectory';
 import PopularProductsTable from '../../Components/Kpi/PopularProductsTable';
 import TargetVsActualSummaryTable from '../../Components/Kpi/TargetVsActualSummaryTable';
-import { BarChart3, TrendingUp, Grid, Award, Menu as MenuIcon, PanelLeftClose, RefreshCw } from 'lucide-react';
+import DailyBranchTargetsCalendar from '../../Components/Kpi/DailyBranchTargetsCalendar';
+import { BarChart3, TrendingUp, Grid, Award, Menu as MenuIcon, PanelLeftClose, RefreshCw, Calendar as CalendarIcon } from 'lucide-react';
 
 // MUI Imports
 import {
@@ -963,6 +964,19 @@ export default function SaleKpi({ branches = [], departments = [], defaultFrom, 
                                 <Grid className="w-4 h-4 shrink-0" />
                                 <span>Branch Heatmap & Popular Products</span>
                             </button>
+
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('calendar')}
+                                className={`flex items-center gap-2 py-1.5 px-3 text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 ${
+                                    activeTab === 'calendar'
+                                        ? 'bg-slate-900 text-white shadow-xs dark:bg-white dark:text-slate-900'
+                                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/70'
+                                }`}
+                            >
+                                <CalendarIcon className="w-4 h-4 shrink-0" />
+                                <span>Daily Targets Calendar</span>
+                            </button>
                         </nav>
                     </div>
                 </div>
@@ -1242,6 +1256,16 @@ export default function SaleKpi({ branches = [], departments = [], defaultFrom, 
                         />
                         <PopularProductsTable
                             branches={branches}
+                        />
+                    </div>
+                )}
+
+                {/* Tab 4: Daily Branch Targets Calendar */}
+                {activeTab === 'calendar' && (
+                    <div className="space-y-6">
+                        <DailyBranchTargetsCalendar
+                            selectedBranches={selectedBranches}
+                            onTargetsUpdated={() => fetchDashboardData(false)}
                         />
                     </div>
                 )}

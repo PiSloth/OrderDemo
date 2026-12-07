@@ -39,7 +39,7 @@
             <div class="flex h-16 justify-between">
                 <div class="flex">
                     <div class="flex shrink-0 items-center">
-                        <a href="{{ route('report-dashboard') }}">
+                        <a href="{{ route('kpi.sale-kpi') }}">
                             <svg class="mr-2 h-8 w-8 hover:cursor-pointer" viewBox="0 0 100 100" aria-hidden="true">
                                 <path
                                     d="M10 48L44 12a9 9 0 0 1 12 0l34 36a4 4 0 0 1-3 7H74v26a8 8 0 0 1-8 8H56V67H44v22H34a8 8 0 0 1-8-8V55H13a4 4 0 0 1-3-7Z"

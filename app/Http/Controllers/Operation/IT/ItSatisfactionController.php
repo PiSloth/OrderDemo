@@ -124,12 +124,12 @@ class ItSatisfactionController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'Thank you! Your IT Department satisfaction rating has been recorded.',
-                'redirect_url' => '/performance/sale-dashboard',
+                'redirect_url' => '/sale-kpi',
                 'data' => $rating,
             ]);
         }
 
-        return redirect('/performance/sale-dashboard')->with('message', 'Thank you! Your IT Department satisfaction rating has been recorded.');
+        return redirect('/sale-kpi')->with('message', 'Thank you! Your IT Department satisfaction rating has been recorded.');
     }
 
     /**
