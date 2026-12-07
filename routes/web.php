@@ -39,7 +39,6 @@ use App\Http\Controllers\Kpi\KpiMyTasksController;
 use App\Livewire\Kpi\ImportExport as KpiImportExport;
 use App\Livewire\Kpi\Templates as KpiTemplates;
 use App\Livewire\Order\Psi\Branch\StockUpdate;
-use App\Livewire\Orders\Config;
 use App\Livewire\Orders\AddOrder;
 use App\Livewire\Orders\BranchReport;
 use Illuminate\Support\Facades\Route;
@@ -122,9 +121,6 @@ Route::get('/', fn() => inertia('Welcome', [
 ]))->name('welcome');
 
 Route::middleware(['auth'])->group(function () {
-    Route::get('/config', Config::class)
-        ->middleware('can:isSuperAdmin')
-        ->name('config');
     Route::get('/dologout', [CustomLogout::class, 'doLogout'])->name('doLogout');
     Route::get('/help', Help::class)->name('help');
 });

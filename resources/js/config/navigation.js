@@ -678,8 +678,8 @@ export const NAV_GROUPS = [
             },
             {
                 id: 'system-super-config',
-                title: 'Super Config',
-                href: '/config',
+                title: 'Admin Panel',
+                href: '/admin',
                 icon: 'settings',
                 can: 'isSuperAdmin',
                 inertia: false,

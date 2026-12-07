@@ -7,11 +7,13 @@ use App\Models\User;
 use BackedEnum;
 use Filament\Actions;
 use Filament\Forms;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use UnitEnum;
 
@@ -32,11 +34,20 @@ class UserResource extends Resource
                 Section::make('Account Credentials & Roles')
                     ->columns(2)
                     ->schema([
+                        Forms\Components\FileUpload::make('profile_photo_path')
+                            ->label('Profile Photo')
+                            ->image()
+                            ->avatar()
+                            ->disk('public')
+                            ->directory('profile-photos')
+                            ->maxSize(2048)
+                            ->columnSpanFull(),
                         Forms\Components\TextInput::make('name')
                             ->required()
                             ->maxLength(255),
                         Forms\Components\TextInput::make('email')
                             ->email()
+                            ->unique(ignoreRecord: true)
                             ->required()
                             ->maxLength(255),
                         Forms\Components\TextInput::make('password')
@@ -44,6 +55,7 @@ class UserResource extends Resource
                             ->dehydrateStateUsing(fn ($state) => Hash::make($state))
                             ->dehydrated(fn ($state) => filled($state))
                             ->required(fn (string $context): bool => $context === 'create')
+                            ->minLength(8)
                             ->maxLength(255),
                         Forms\Components\Select::make('roles')
                             ->relationship('roles', 'name')
@@ -67,12 +79,12 @@ class UserResource extends Resource
                             ->relationship('department', 'name')
                             ->searchable()
                             ->preload()
-                            ->nullable(),
-                        Forms\Components\Select::make('office_position_id')
-                            ->relationship('officePosition', 'name')
+                            ->required(),
+                        Forms\Components\Select::make('location_id')
+                            ->relationship('location', 'name')
                             ->searchable()
                             ->preload()
-                            ->nullable(),
+                            ->required(),
                         Forms\Components\Select::make('branch_id')
                             ->relationship('branch', 'name')
                             ->searchable()
@@ -83,6 +95,11 @@ class UserResource extends Resource
                             ->searchable()
                             ->preload()
                             ->required(),
+                        Forms\Components\Select::make('office_position_id')
+                            ->relationship('officePosition', 'name')
+                            ->searchable()
+                            ->preload()
+                            ->nullable(),
                         Forms\Components\DatePicker::make('employment_start_date')
                             ->nullable(),
                         Forms\Components\Toggle::make('suspended')
@@ -96,6 +113,11 @@ class UserResource extends Resource
     {
         return $table
             ->columns([
+                Tables\Columns\ImageColumn::make('profile_photo_path')
+                    ->label('')
+                    ->disk('public')
+                    ->circular()
+                    ->defaultImageUrl(fn (User $record): string => 'https://ui-avatars.com/api/?name=' . urlencode($record->name)),
                 Tables\Columns\TextColumn::make('name')
                     ->searchable()
                     ->sortable()
@@ -116,6 +138,14 @@ class UserResource extends Resource
                     ->sortable()
                     ->searchable()
                     ->placeholder('Unassigned'),
+                Tables\Columns\TextColumn::make('location.name')
+                    ->sortable()
+                    ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
+                Tables\Columns\TextColumn::make('position.name')
+                    ->sortable()
+                    ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('officePosition.name')
                     ->label('Office Position')
                     ->sortable()
@@ -136,14 +166,106 @@ class UserResource extends Resource
             ->filters([
                 Tables\Filters\SelectFilter::make('department')
                     ->relationship('department', 'name'),
+                Tables\Filters\SelectFilter::make('branch')
+                    ->relationship('branch', 'name'),
                 Tables\Filters\SelectFilter::make('roles')
                     ->relationship('roles', 'name'),
                 Tables\Filters\TernaryFilter::make('suspended')
                     ->label('Suspended status'),
             ])
             ->recordActions([
+                Actions\Action::make('changePassword')
+                    ->label('Password')
+                    ->icon('heroicon-o-key')
+                    ->color('gray')
+                    ->schema([
+                        Forms\Components\TextInput::make('new_password')
+                            ->label('New Password')
+                            ->password()
+                            ->required()
+                            ->minLength(8),
+                        Forms\Components\TextInput::make('new_password_confirmation')
+                            ->label('Confirm Password')
+                            ->password()
+                            ->required()
+                            ->same('new_password'),
+                    ])
+                    ->action(function (User $record, array $data): void {
+                        $record->update([
+                            'password' => Hash::make($data['new_password']),
+                        ]);
+
+                        Notification::make()
+                            ->title('Password changed successfully')
+                            ->success()
+                            ->send();
+                    }),
+                Actions\Action::make('toggleSuspend')
+                    ->label(fn (User $record): string => $record->suspended ? 'Unsuspend' : 'Suspend')
+                    ->icon(fn (User $record): string => $record->suspended ? 'heroicon-o-check-circle' : 'heroicon-o-no-symbol')
+                    ->color(fn (User $record): string => $record->suspended ? 'success' : 'warning')
+                    ->requiresConfirmation()
+                    ->action(function (User $record): void {
+                        if ($record->id === Auth::id()) {
+                            Notification::make()
+                                ->title('You cannot suspend your own account.')
+                                ->danger()
+                                ->send();
+
+                            return;
+                        }
+
+                        $record->update(['suspended' => ! $record->suspended]);
+
+                        Notification::make()
+                            ->title($record->suspended ? 'User suspended' : 'User unsuspended')
+                            ->success()
+                            ->send();
+                    }),
                 Actions\EditAction::make(),
-                Actions\DeleteAction::make(),
+                Actions\DeleteAction::make()
+                    ->before(function (Actions\DeleteAction $action, User $record): void {
+                        $relatedRecords = [];
+
+                        if ($record->psiProducts()->count() > 0) {
+                            $relatedRecords[] = 'PSI Products';
+                        }
+                        if ($record->psiPrices()->count() > 0) {
+                            $relatedRecords[] = 'PSI Prices';
+                        }
+                        if ($record->psiOrders()->count() > 0) {
+                            $relatedRecords[] = 'PSI Orders';
+                        }
+                        if ($record->orders()->count() > 0) {
+                            $relatedRecords[] = 'Orders';
+                        }
+                        if ($record->realSales()->count() > 0) {
+                            $relatedRecords[] = 'Real Sales';
+                        }
+                        if ($record->stockTransactions()->count() > 0) {
+                            $relatedRecords[] = 'Stock Transactions';
+                        }
+                        if ($record->dailyReportRecords()->count() > 0) {
+                            $relatedRecords[] = 'Daily Report Records';
+                        }
+                        if ($record->assignedTodos()->count() > 0 || $record->createdTodos()->count() > 0) {
+                            $relatedRecords[] = 'Todo Items';
+                        }
+                        if ($record->taskComments()->count() > 0) {
+                            $relatedRecords[] = 'Task Comments';
+                        }
+
+                        if (! empty($relatedRecords)) {
+                            Notification::make()
+                                ->title('Cannot delete user')
+                                ->body('Associated records exist in: ' . implode(', ', $relatedRecords) . '. Please reassign or delete them first.')
+                                ->danger()
+                                ->persistent()
+                                ->send();
+
+                            $action->halt();
+                        }
+                    }),
             ])
             ->toolbarActions([
                 Actions\BulkActionGroup::make([

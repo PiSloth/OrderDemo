@@ -867,11 +867,11 @@
 
                 @can('isSuperAdmin')
                     <li>
-                        @php $active = request()->routeIs('config'); @endphp
-                        <a wire:navigate href="{{ route('config') }}"
+                        @php $active = request()->is('admin*'); @endphp
+                        <a href="{{ url('/admin') }}"
                             class="flex items-center p-2 text-sm font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition group {{ $active ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100' }}">
                             <x-icon name="cog" class="w-5 h-5 text-slate-400" />
-                            <span class="ml-3">Super Config</span>
+                            <span class="ml-3">Admin Panel</span>
                         </a>
                     </li>
                 @endcan
