@@ -8,7 +8,7 @@ use Filament\Widgets\ChartWidget;
 
 class UsersByDepartmentChart extends ChartWidget
 {
-    protected static ?int $sort = 2;
+    protected static ?int $sort = 3;
 
     protected ?string $heading = 'Active Users by Department';
 

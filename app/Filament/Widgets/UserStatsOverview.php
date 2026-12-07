@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Models\User;
+use App\Support\OnlineUserTracker;
 use Carbon\Carbon;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
@@ -10,6 +11,8 @@ use Filament\Widgets\StatsOverviewWidget\Stat;
 class UserStatsOverview extends StatsOverviewWidget
 {
     protected static ?int $sort = 1;
+
+    protected ?string $pollingInterval = '30s';
 
     protected ?string $heading = 'User Statistics';
 
@@ -22,6 +25,10 @@ class UserStatsOverview extends StatsOverviewWidget
         $withRoles = User::has('roles')->count();
 
         $activeRate = $totalUsers > 0 ? round(($activeUsers / $totalUsers) * 100, 1) : 0;
+
+        $onlineNow = OnlineUserTracker::getOnlineCount();
+        $recentCount = count(OnlineUserTracker::getRecentlyOnline());
+        $topDept = OnlineUserTracker::getTopVisitorDepartment();
 
         return [
             Stat::make('Total Users', number_format($totalUsers))
@@ -43,6 +50,16 @@ class UserStatsOverview extends StatsOverviewWidget
                 ->description('Joined in ' . Carbon::now()->format('F Y'))
                 ->descriptionIcon('heroicon-m-user-plus')
                 ->color('info'),
+
+            Stat::make('Online Now', number_format($onlineNow))
+                ->description("{$recentCount} active in last 30 min (cache)")
+                ->descriptionIcon('heroicon-m-signal')
+                ->color($onlineNow > 0 ? 'success' : 'gray'),
+
+            Stat::make('Top Visitor Dept (Today)', $topDept ? $topDept['department'] : 'No visits yet')
+                ->description($topDept ? number_format($topDept['visits']) . ' active visits today' : 'Tracked via cache')
+                ->descriptionIcon('heroicon-m-building-office-2')
+                ->color('warning'),
         ];
     }
 }
