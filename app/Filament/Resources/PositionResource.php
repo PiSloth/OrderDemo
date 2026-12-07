@@ -18,7 +18,13 @@ class PositionResource extends Resource
 {
     protected static ?string $model = Position::class;
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-briefcase';
+    protected static ?string $modelLabel = 'Order Rule';
+
+    protected static ?string $pluralModelLabel = 'Order Rules';
+
+    protected static ?string $navigationLabel = 'Order Rules';
+
+    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-shield-check';
 
     protected static string | UnitEnum | null $navigationGroup = 'Organization';
 
@@ -28,7 +34,7 @@ class PositionResource extends Resource
     {
         return $schema
             ->components([
-                Section::make('Position Details')
+                Section::make('Order Rule Details')
                     ->schema([
                         Forms\Components\TextInput::make('name')
                             ->required()

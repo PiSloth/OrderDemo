@@ -91,6 +91,7 @@ class UserResource extends Resource
                             ->preload()
                             ->required(),
                         Forms\Components\Select::make('position_id')
+                            ->label('Order Rule')
                             ->relationship('position', 'name')
                             ->searchable()
                             ->preload()
@@ -143,6 +144,7 @@ class UserResource extends Resource
                     ->searchable()
                     ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('position.name')
+                    ->label('Order Rule')
                     ->sortable()
                     ->searchable()
                     ->toggleable(isToggledHiddenByDefault: true),
