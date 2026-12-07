@@ -37,19 +37,12 @@ const appName = import.meta.env.VITE_APP_NAME || 'ShweTatar';
 const pages = import.meta.glob('./Pages/**/*.jsx', { eager: true });
 
 const el = document.getElementById('app');
-let initialPage = null;
+const hasInertiaPage = Boolean(
+    el && (el.dataset?.page || document.querySelector('script[data-page="app"]'))
+);
 
-if (el && el.dataset && el.dataset.page) {
-    try {
-        initialPage = JSON.parse(el.dataset.page);
-    } catch (e) {
-        console.error('Failed to parse Inertia dataset page:', e);
-    }
-}
-
-if (initialPage && initialPage.component) {
+if (hasInertiaPage) {
     createInertiaApp({
-        page: initialPage,
         title: (title) => `${title} - ${appName}`,
         resolve: (name) => {
             const pageKey = `./Pages/${name}.jsx`;

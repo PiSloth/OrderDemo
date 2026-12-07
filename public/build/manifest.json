@@ -292,7 +292,7 @@
     "src": "node_modules/@fontsource/roboto/files/roboto-vietnamese-700-normal.woff2"
   },
   "node_modules/canvg/lib/index.es.js": {
-    "file": "assets/index.es-fe4cbff5.js",
+    "file": "assets/index.es-50c2977d.js",
     "imports": [
       "_apexcharts.common-af4a2e15.js",
       "resources/js/app.jsx"
@@ -409,7 +409,7 @@
       "_apexcharts.common-af4a2e15.js",
       "_apexcharts.common-af4a2e15.js"
     ],
-    "file": "assets/app-1f633fc5.js",
+    "file": "assets/app-9114937e.js",
     "imports": [
       "_apexcharts.common-af4a2e15.js"
     ],
