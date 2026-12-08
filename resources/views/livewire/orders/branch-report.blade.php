@@ -62,7 +62,7 @@
 
         {{-- disign filter  --}}
         <div class="w-1/2 my-2">
-            <x-input class="h-12 !text-xl !text-gray-500" icon='search' type="search" wire:model.live="detailFilter"
+            <x-input class="h-12 !text-xl !text-gray-500" icon='magnifying-glass' type="search" wire:model.live="detailFilter"
                 placeholder="Search with detail design" />
         </div>
         {{-- End Design filter --}}

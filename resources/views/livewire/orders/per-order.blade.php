@@ -51,7 +51,7 @@
                         @if ($productImg)
                             <x-button class="my-2" icon="arrow-down-on-square" green squared
                                 wire:click='savePhoto({{ $order->id }},{{ $order->user_id }})' label="Save Photo" />
-                            <x-button icon='x' red wire:click='clearPhoto' />
+                            <x-button icon='x-mark' red wire:click='clearPhoto' />
                         @endif
                         <div class="text-teal-500">{{ $order->detail }}</div>
 
