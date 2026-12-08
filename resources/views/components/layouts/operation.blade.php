@@ -131,7 +131,6 @@
     @yield('script')
     @stack('scripts')
     <wireui:scripts />
-    @wireUiScripts
     @livewireScripts
 </body>
 

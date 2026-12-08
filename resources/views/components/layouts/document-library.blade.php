@@ -78,7 +78,6 @@
 
     @yield('script')
     <wireui:scripts />
-    @wireUiScripts
     @livewireScripts
 </body>
 
