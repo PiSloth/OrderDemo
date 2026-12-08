@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Alert,
   StyleSheet,
   TouchableOpacity,
   useWindowDimensions,
@@ -9,11 +8,11 @@ import {
 import Svg, { Path } from 'react-native-svg';
 import { Text, XStack, YStack } from 'tamagui';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Home } from '@tamagui/lucide-icons-2/icons/Home';
+import { Menu } from '@tamagui/lucide-icons-2/icons/Menu';
+import { CheckSquare } from '@tamagui/lucide-icons-2/icons/CheckSquare';
 import { ClipboardList } from '@tamagui/lucide-icons-2/icons/ClipboardList';
 import { Plus } from '@tamagui/lucide-icons-2/icons/Plus';
 import { Bell } from '@tamagui/lucide-icons-2/icons/Bell';
-import { LogOut } from '@tamagui/lucide-icons-2/icons/LogOut';
 import { lightColors } from '../theme';
 
 export type FooterTab = 'home' | 'taskList' | 'notifications';
@@ -23,9 +22,9 @@ interface FooterAppBarProps {
   homeDueCount?: number;
   kpiDueCount?: number;
   unreadCount: number;
+  onOpenMenu: () => void;
   onSelectTab: (tab: FooterTab) => void;
   onQuickAdd: () => void;
-  onLogout: () => void;
 }
 
 const ACTIVE_COLOR = lightColors.accent;
@@ -38,9 +37,9 @@ export const FooterAppBar: React.FC<FooterAppBarProps> = ({
   homeDueCount = 0,
   kpiDueCount = 0,
   unreadCount,
+  onOpenMenu,
   onSelectTab,
   onQuickAdd,
-  onLogout,
 }) => {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -81,13 +80,6 @@ export const FooterAppBar: React.FC<FooterAppBarProps> = ({
 
   const fillPath = `${topStrokePath} L ${width} ${totalHeight} L 0 ${totalHeight} Z`;
 
-  const confirmLogout = () => {
-    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign Out', style: 'destructive', onPress: onLogout },
-    ]);
-  };
-
   return (
     <View style={[styles.outer, { height: totalHeight }]}>
       {/* Curved Notched White Bar Background */}
@@ -118,7 +110,7 @@ export const FooterAppBar: React.FC<FooterAppBarProps> = ({
         <Plus size={26} color={lightColors.textOnPrimary} />
       </TouchableOpacity>
 
-      {/* 4 Clean Flat Tabs flanking the center cradle */}
+      {/* 4 Clean Flat Tabs: Menu, Todo | (+) | KPI, Alerts */}
       <XStack
         flex={1}
         items="center"
@@ -127,7 +119,24 @@ export const FooterAppBar: React.FC<FooterAppBarProps> = ({
         pt={8}
         px={6}
       >
-        {/* 1. Home */}
+        {/* 1. Left Drawer Menu */}
+        <TouchableOpacity
+          style={styles.tabButton}
+          onPress={onOpenMenu}
+          activeOpacity={0.7}
+          accessibilityLabel="Open menu"
+        >
+          <YStack items="center" gap={3}>
+            <View style={styles.iconWrap}>
+              <Menu size={22} color={INACTIVE_COLOR} />
+            </View>
+            <Text fontSize={11} fontWeight="500" color={INACTIVE_COLOR}>
+              Menu
+            </Text>
+          </YStack>
+        </TouchableOpacity>
+
+        {/* 2. Todo */}
         <TouchableOpacity
           style={styles.tabButton}
           onPress={() => onSelectTab('home')}
@@ -135,7 +144,7 @@ export const FooterAppBar: React.FC<FooterAppBarProps> = ({
         >
           <YStack items="center" gap={3}>
             <View style={styles.iconWrap}>
-              <Home
+              <CheckSquare
                 size={22}
                 color={activeTab === 'home' ? ACTIVE_COLOR : INACTIVE_COLOR}
               />
@@ -152,12 +161,15 @@ export const FooterAppBar: React.FC<FooterAppBarProps> = ({
               fontWeight={activeTab === 'home' ? '700' : '500'}
               color={activeTab === 'home' ? ACTIVE_COLOR : INACTIVE_COLOR}
             >
-              Home
+              Todo
             </Text>
           </YStack>
         </TouchableOpacity>
 
-        {/* 2. KPI */}
+        {/* Center Cradle Spacer */}
+        <View style={styles.notchSpacer} />
+
+        {/* 3. KPI */}
         <TouchableOpacity
           style={styles.tabButton}
           onPress={() => onSelectTab('taskList')}
@@ -187,10 +199,7 @@ export const FooterAppBar: React.FC<FooterAppBarProps> = ({
           </YStack>
         </TouchableOpacity>
 
-        {/* Center Cradle Spacer */}
-        <View style={styles.notchSpacer} />
-
-        {/* 3. Alerts */}
+        {/* 4. Alerts (far right) */}
         <TouchableOpacity
           style={styles.tabButton}
           onPress={() => onSelectTab('notifications')}
@@ -223,20 +232,6 @@ export const FooterAppBar: React.FC<FooterAppBarProps> = ({
             </Text>
           </YStack>
         </TouchableOpacity>
-
-        {/* 4. Exit */}
-        <TouchableOpacity
-          style={styles.tabButton}
-          onPress={confirmLogout}
-          activeOpacity={0.7}
-        >
-          <YStack items="center" gap={3}>
-            <LogOut size={22} color={INACTIVE_COLOR} />
-            <Text fontSize={11} fontWeight="500" color={INACTIVE_COLOR}>
-              Exit
-            </Text>
-          </YStack>
-        </TouchableOpacity>
       </XStack>
     </View>
   );
@@ -250,7 +245,6 @@ const styles = StyleSheet.create({
   },
   fab: {
     position: 'absolute',
-    top: -26,
     width: FAB_SIZE,
     height: FAB_SIZE,
     borderRadius: FAB_SIZE / 2,

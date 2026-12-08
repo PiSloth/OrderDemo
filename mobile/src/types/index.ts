@@ -27,8 +27,12 @@ export interface UserProfile {
   name: string;
   email: string;
   role: string;
-  department?: string;
-  position?: string;
+  department?: string | null;
+  position?: string | null;
+  branch?: string | null;
+  location?: string | null;
+  employment_start_date?: string | null;
+  profile_photo_url?: string | null;
 }
 
 export interface MonthOption {
@@ -135,12 +139,47 @@ export interface KpiPaginationMeta {
   has_more: boolean;
 }
 
+export interface KpiGroupProgressDetail {
+  group_name: string;
+  passed: number;
+  total: number;
+  percentage: number;
+  passes_rule?: boolean;
+}
+
+export interface KpiTemplateProgressDetail {
+  template_title: string;
+  group_name: string;
+  passed: number;
+  total: number;
+  percentage: number;
+}
+
+export interface KpiProgressBucket {
+  passed: number;
+  total: number;
+  groups?: KpiGroupProgressDetail[];
+  templates?: KpiTemplateProgressDetail[];
+}
+
+export interface KpiMonthlyProgress {
+  month_label: string;
+  passed_groups: number;
+  total_groups: number;
+  passed_percentage: number;
+  groups?: KpiGroupProgressDetail[];
+  daily: KpiProgressBucket;
+  weekly: KpiProgressBucket;
+  monthly: KpiProgressBucket;
+}
+
 export interface KpiTasksResponse {
   selected_month: string;
   month_options: MonthOption[];
   can_modify: boolean;
   data: TaskInstance[];
   must_do_summary: MustDoSummary;
+  monthly_progress?: KpiMonthlyProgress | null;
   pagination?: KpiPaginationMeta | null;
 }
 
@@ -195,6 +234,12 @@ export type AlertCategory =
   | 'closed_by_other'
   | 'other';
 
+export interface TodoEvidenceImage {
+  id: number;
+  image_url: string;
+  title?: string | null;
+}
+
 export interface TaskNotificationItem {
   id: number;
   alert_key?: string;
@@ -212,6 +257,7 @@ export interface TaskNotificationItem {
   actor_name?: string | null;
   action_status?: string | null;
   can_respond?: boolean;
+  evidence_images?: TodoEvidenceImage[];
   data?: Record<string, unknown>;
 }
 
@@ -391,6 +437,7 @@ export interface TodoApprovalNeededItem {
   department_name?: string | null;
   new_due_date?: string | null;
   created_at_label: string;
+  evidence_images?: TodoEvidenceImage[];
 }
 
 export type TodoScope = 'personal' | 'department';

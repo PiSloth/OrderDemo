@@ -5,6 +5,7 @@ namespace App\Services\Todo;
 use App\Models\Branch;
 use App\Models\Department;
 use App\Models\Kpi\KpiTaskAssignment;
+use App\Models\Kpi\KpiTaskSubmission;
 use App\Models\TaskComment;
 use App\Models\TodoCategory;
 use App\Models\TodoDueTime;
@@ -16,6 +17,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 
 class TodoDashboardService
 {
@@ -488,14 +490,22 @@ class TodoDashboardService
     protected function getPendingApprovalsForUser(User $user, string $tz): array
     {
         $userDeptId = $user->department_id;
+        $hasKpiTables = Schema::hasTable('kpi_task_instances') && Schema::hasTable('kpi_task_submissions');
+
+        $withRelations = [
+            'user:id,name',
+            'todoList:id,task,closed_at,created_by_user_id,assigned_user_id,requested_by_department_id,kpi_task_instance_id',
+            'todoList.createdByUser:id,name,department_id',
+            'todoList.department:id,name',
+        ];
+
+        if ($hasKpiTables) {
+            $withRelations[] = 'todoList.kpiTaskInstance.latestSubmission.images';
+            $withRelations[] = 'todoList.kpiTaskInstances.latestSubmission.images';
+        }
 
         $pendingComments = TaskComment::query()
-            ->with([
-                'user:id,name',
-                'todoList:id,task,closed_at,created_by_user_id,assigned_user_id,requested_by_department_id',
-                'todoList.createdByUser:id,name,department_id',
-                'todoList.department:id,name',
-            ])
+            ->with($withRelations)
             ->where('comment_type', 'action_step')
             ->where('action_status', 'pending')
             ->where('user_id', '!=', $user->id)
@@ -518,7 +528,9 @@ class TodoDashboardService
             ->filter(fn (TaskComment $c) => $c->canUserRespond((int) $user->id))
             ->values();
 
-        return $pendingComments->map(function (TaskComment $comment) use ($tz) {
+        $hostPrefix = request() ? request()->getSchemeAndHttpHost() : null;
+
+        return $pendingComments->map(function (TaskComment $comment) use ($tz, $hostPrefix) {
             $task = $comment->todoList;
             $actionType = $comment->action_data['type'] ?? 'request';
             $requestLabel = match ($actionType) {
@@ -541,7 +553,76 @@ class TodoDashboardService
                 'created_at_label' => $comment->created_at
                     ? $comment->created_at->timezone($tz)->format('M j, g:i A')
                     : '',
+                'evidence_images' => self::resolveEvidenceImagesForTodo($task, $comment, $hostPrefix),
             ];
         })->all();
+    }
+
+    /**
+     * Resolve uploaded KPI evidence images associated with a Todo task or action-step comment.
+     *
+     * @return array<int, array{id: int, image_url: string, title: string|null}>
+     */
+    public static function resolveEvidenceImagesForTodo(
+        ?TodoList $task,
+        ?TaskComment $comment = null,
+        ?string $hostPrefix = null
+    ): array {
+        if (!Schema::hasTable('kpi_task_submissions') || !Schema::hasTable('kpi_task_submission_images')) {
+            return [];
+        }
+
+        $rawImages = collect();
+
+        $submissionId = $comment?->action_data['kpi_submission_id'] ?? null;
+        if ($submissionId) {
+            $submission = KpiTaskSubmission::with('images')->find((int) $submissionId);
+            if ($submission && $submission->images->isNotEmpty()) {
+                $rawImages = $rawImages->concat($submission->images);
+            }
+        }
+
+        if ($rawImages->isEmpty() && $task) {
+            $directSubmission = $task->kpiTaskInstance?->latestSubmission;
+            if ($directSubmission && $directSubmission->images->isNotEmpty()) {
+                $rawImages = $rawImages->concat($directSubmission->images);
+            }
+
+            foreach ($task->kpiTaskInstances ?? [] as $instance) {
+                $sub = $instance->latestSubmission;
+                if ($sub && $sub->images->isNotEmpty()) {
+                    $rawImages = $rawImages->concat($sub->images);
+                }
+            }
+        }
+
+        if ($rawImages->isEmpty()) {
+            return [];
+        }
+
+        $seenPaths = [];
+        $result = [];
+
+        foreach ($rawImages as $img) {
+            $path = trim((string) ($img->image_path ?? ''));
+            if ($path === '' || isset($seenPaths[$path])) {
+                continue;
+            }
+            $seenPaths[$path] = true;
+
+            $url = Storage::disk('public')->url($path);
+            if ($hostPrefix) {
+                $parsedPath = parse_url($url, PHP_URL_PATH) ?: ('/storage/' . ltrim($path, '/'));
+                $url = rtrim($hostPrefix, '/') . '/' . ltrim($parsedPath, '/');
+            }
+
+            $result[] = [
+                'id' => (int) $img->id,
+                'image_url' => $url,
+                'title' => $img->title,
+            ];
+        }
+
+        return $result;
     }
 }

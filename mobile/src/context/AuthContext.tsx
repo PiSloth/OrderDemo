@@ -15,6 +15,8 @@ interface AuthContextValue {
   loading: boolean;
   login: (email: string, password: string) => Promise<UserProfile>;
   logout: () => Promise<void>;
+  updateUser: (next: UserProfile) => void;
+  refreshProfile: () => Promise<UserProfile | null>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -33,6 +35,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         const restored = await authService.restoreSession();
         if (mounted && restored) {
           setUser(restored);
+          // Silently refresh profile so photo & bio stay up to date
+          authService
+            .fetchProfile()
+            .then((fresh) => {
+              if (mounted && fresh) {
+                setUser(fresh);
+              }
+            })
+            .catch(() => {
+              // Keep cached session if offline
+            });
         }
       } catch (e) {
         console.error('Failed to restore session:', e);
@@ -66,9 +79,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setUser(null);
   }, []);
 
+  const updateUser = useCallback((next: UserProfile) => {
+    setUser(next);
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    try {
+      const fresh = await authService.fetchProfile();
+      setUser(fresh);
+      return fresh;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const value = useMemo(
-    () => ({ user, loading, login, logout }),
-    [user, loading, login, logout]
+    () => ({ user, loading, login, logout, updateUser, refreshProfile }),
+    [user, loading, login, logout, updateUser, refreshProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

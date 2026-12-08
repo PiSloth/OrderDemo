@@ -57,6 +57,7 @@ Route::prefix('v1/mobile')->group(function () {
     Route::middleware('auth:sanctum')->group(function () {
         Route::get('/auth/user', [\App\Http\Controllers\Api\Mobile\MobileAuthController::class, 'profile']);
         Route::put('/auth/profile', [\App\Http\Controllers\Api\Mobile\MobileAuthController::class, 'updateProfile']);
+        Route::post('/auth/photo', [\App\Http\Controllers\Api\Mobile\MobileAuthController::class, 'uploadPhoto']);
         Route::post('/push-token', [\App\Http\Controllers\Api\Mobile\MobileAuthController::class, 'registerPushToken']);
         Route::post('/auth/logout', [\App\Http\Controllers\Api\Mobile\MobileAuthController::class, 'logout']);
 

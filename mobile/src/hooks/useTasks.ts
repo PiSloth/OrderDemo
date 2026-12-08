@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { taskService } from '../services/taskService';
 import { getApiErrorMessage } from '../services/api';
 import {
+  KpiMonthlyProgress,
   MonthOption,
   MustDoSubFilter,
   MustDoSummary,
@@ -23,6 +24,8 @@ export function useTasks() {
   const [tasks, setTasks] = useState<TaskInstance[]>([]);
   const [mustDoSummary, setMustDoSummary] =
     useState<MustDoSummary>(EMPTY_SUMMARY);
+  const [monthlyProgress, setMonthlyProgress] =
+    useState<KpiMonthlyProgress | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string>('');
   const [monthOptions, setMonthOptions] = useState<MonthOption[]>([]);
   const [activeTab, setActiveTab] = useState<TaskTabKey>('must_do');
@@ -80,6 +83,9 @@ export function useTasks() {
         }
 
         setMustDoSummary(summary);
+        if (res.monthly_progress) {
+          setMonthlyProgress(res.monthly_progress);
+        }
         setSelectedMonth(res.selected_month || month || '');
         setMonthOptions(res.month_options || []);
         setCurrentPage(pagination?.current_page ?? page);
@@ -177,6 +183,7 @@ export function useTasks() {
     tasks,
     visibleTasks,
     mustDoSummary,
+    monthlyProgress,
     tabCounts,
     selectedMonth,
     monthOptions,

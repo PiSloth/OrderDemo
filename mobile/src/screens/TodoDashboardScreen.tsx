@@ -33,6 +33,7 @@ import { QuickAddTodoModal } from '../components/todo/QuickAddTodoModal';
 import { CloseTodoModal } from '../components/todo/CloseTodoModal';
 import { DueDateChangeModal } from '../components/todo/DueDateChangeModal';
 import { TaskCommentsModal } from '../components/todo/TaskCommentsModal';
+import { EvidenceImageStrip } from '../components/todo/EvidenceImageStrip';
 import { EmptyState } from '../components/EmptyState';
 import { lightColors } from '../theme';
 import {
@@ -570,25 +571,12 @@ export const TodoDashboardScreen: React.FC<TodoDashboardScreenProps> = ({
           />
         }
       >
-        {/* Minimalist Things-style Header */}
-        <XStack items="center" justify="space-between" mb={16}>
-          <YStack gap={2} flex={1} pr={10}>
-            <XStack items="center" gap={8}>
-              <Star size={24} color="#E5941A" fill="#E5941A" />
-              <Text
-                color={lightColors.textPrimary}
-                fontSize={28}
-                fontWeight="800"
-                letterSpacing={-0.5}
-              >
-                Today
-              </Text>
-            </XStack>
-            <Text color="#8C857B" fontSize={13} pl={32}>
-              {overview.date_label} · {overview.completed_today} of{' '}
-              {overview.total_today} done ({overview.completion_percentage}%)
-            </Text>
-          </YStack>
+        {/* Compact Sub-Header Row (Page title & icon moved to TopAppBar) */}
+        <XStack items="center" justify="space-between" mb={14}>
+          <Text color="#8C857B" fontSize={13} flex={1} pr={10} numberOfLines={2}>
+            {overview.date_label} · {overview.completed_today} of{' '}
+            {overview.total_today} done ({overview.completion_percentage}%)
+          </Text>
 
           <XStack items="center" gap={8}>
             {/* Compact Icon-Only Swipeable Personal / Department Toggle */}
@@ -870,6 +858,8 @@ export const TodoDashboardScreen: React.FC<TodoDashboardScreenProps> = ({
                           "{item.request_message}"
                         </Text>
                       </View>
+
+                      <EvidenceImageStrip images={item.evidence_images} />
 
                       <XStack items="center" gap={8} pt={2}>
                         <TouchableOpacity

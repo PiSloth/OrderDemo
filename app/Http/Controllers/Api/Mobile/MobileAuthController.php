@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class MobileAuthController extends Controller
@@ -42,14 +43,7 @@ class MobileAuthController extends Controller
         return response()->json([
             'message' => 'Login successful',
             'token' => $token,
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'department' => $user->department?->name,
-                'position' => $user->position?->name,
-            ],
+            'user' => $this->formatUser($user, $request),
         ]);
     }
 
@@ -58,18 +52,76 @@ class MobileAuthController extends Controller
      */
     public function profile(Request $request): JsonResponse
     {
+        return response()->json([
+            'user' => $this->formatUser($request->user(), $request),
+        ]);
+    }
+
+    /**
+     * Upload or replace the authenticated user's profile photo.
+     */
+    public function uploadPhoto(Request $request): JsonResponse
+    {
+        $request->validate([
+            'photo' => ['required', 'image', 'mimes:jpeg,png,jpg,webp', 'max:5120'],
+        ]);
+
         $user = $request->user();
 
+        if (!empty($user->profile_photo_path)) {
+            Storage::disk('public')->delete($user->profile_photo_path);
+        }
+
+        $path = $request->file('photo')->store('profile-photos', 'public');
+        $user->profile_photo_path = $path;
+        $user->save();
+
         return response()->json([
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'department' => $user->department?->name,
-                'position' => $user->position?->name,
-            ],
+            'message' => 'Profile photo updated.',
+            'user' => $this->formatUser($user->fresh(), $request),
         ]);
+    }
+
+    protected function formatUser(User $user, ?Request $request = null): array
+    {
+        $user->loadMissing(['department:id,name', 'position:id,name', 'officePosition:id,name', 'branch:id,name', 'location:id,name']);
+
+        $photoUrl = null;
+        if (!empty($user->profile_photo_path)) {
+            $rawPath = trim((string) $user->profile_photo_path);
+            if (str_starts_with($rawPath, 'http://') || str_starts_with($rawPath, 'https://')) {
+                $photoUrl = $rawPath;
+            } else {
+                $relativeUrl = str_starts_with($rawPath, '/storage/') || str_starts_with($rawPath, 'storage/')
+                    ? '/' . ltrim($rawPath, '/')
+                    : Storage::disk('public')->url($rawPath);
+
+                if (str_starts_with($relativeUrl, 'http://') || str_starts_with($relativeUrl, 'https://')) {
+                    $photoUrl = $relativeUrl;
+                } else {
+                    $host = $request ? rtrim($request->getSchemeAndHttpHost(), '/') : rtrim((string) config('app.url'), '/');
+                    $photoUrl = $host . '/' . ltrim($relativeUrl, '/');
+                }
+            }
+
+            $version = $user->updated_at?->timestamp ?? time();
+            $photoUrl .= (str_contains($photoUrl, '?') ? '&' : '?') . 'v=' . $version;
+        }
+
+        return [
+            'id' => $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'role' => $user->role,
+            'department' => $user->department?->name,
+            'position' => $user->officePosition?->name ?? $user->position?->name,
+            'branch' => $user->branch?->name,
+            'location' => $user->location?->name,
+            'employment_start_date' => $user->employment_start_date
+                ? \Carbon\Carbon::parse($user->employment_start_date)->format('M j, Y')
+                : null,
+            'profile_photo_url' => $photoUrl,
+        ];
     }
 
     /**
@@ -113,14 +165,7 @@ class MobileAuthController extends Controller
 
         return response()->json([
             'message' => 'Profile updated successfully.',
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'department' => $user->department?->name,
-                'position' => $user->position?->name,
-            ],
+            'user' => $this->formatUser($user, $request),
         ]);
     }
 

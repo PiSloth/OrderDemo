@@ -28,6 +28,7 @@ import { getAlertKey } from '../services/alertReadStorage';
 import { notificationService } from '../services/notificationService';
 import { getApiErrorMessage } from '../services/api';
 import { EmptyState } from '../components/EmptyState';
+import { EvidenceImageStrip } from '../components/todo/EvidenceImageStrip';
 import { lightColors } from '../theme';
 import { AlertCategory, TaskNotificationItem } from '../types';
 
@@ -253,6 +254,12 @@ const SwipeableAlertRow: React.FC<SwipeableAlertRowProps> = ({
                   "{item.request_message}"
                 </Text>
               </View>
+            ) : null}
+
+            {category === 'pending_request' &&
+            item.evidence_images &&
+            item.evidence_images.length > 0 ? (
+              <EvidenceImageStrip images={item.evidence_images} />
             ) : null}
 
             {item.task_title || item.actor_name ? (
@@ -608,26 +615,13 @@ export const NotificationScreen: React.FC<NotificationScreenProps> = ({
           />
         }
       >
-        {/* Minimalist Things-style Header (matches TodoDashboardScreen) */}
-        <XStack items="center" justify="space-between" mb={16}>
-          <YStack gap={2} flex={1} pr={10}>
-            <XStack items="center" gap={8}>
-              <Bell size={24} color="#E5941A" fill="#E5941A" />
-              <Text
-                color={lightColors.textPrimary}
-                fontSize={28}
-                fontWeight="800"
-                letterSpacing={-0.5}
-              >
-                Alerts
-              </Text>
-            </XStack>
-            <Text color="#8C857B" fontSize={13} pl={32}>
-              {unreadCount > 0
-                ? `${unreadCount} unread · Swipe right to read`
-                : 'All caught up · Last 30 days'}
-            </Text>
-          </YStack>
+        {/* Compact Sub-Header Row (Page title & icon moved to TopAppBar) */}
+        <XStack items="center" justify="space-between" mb={14}>
+          <Text color="#8C857B" fontSize={13} flex={1} pr={10} numberOfLines={2}>
+            {unreadCount > 0
+              ? `${unreadCount} unread · Swipe right to read`
+              : 'All caught up · Last 30 days'}
+          </Text>
 
           <XStack items="center" gap={8}>
             {unreadCount > 0 ? (

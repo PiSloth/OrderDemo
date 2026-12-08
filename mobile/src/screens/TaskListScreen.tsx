@@ -30,6 +30,7 @@ import { useTasks } from '../hooks/useTasks';
 import { taskService } from '../services/taskService';
 import { getApiErrorMessage } from '../services/api';
 import { EmptyState } from '../components/EmptyState';
+import { KpiMonthlyProgressCard } from '../components/kpi/KpiMonthlyProgressCard';
 import { lightColors } from '../theme';
 import {
   KpiApprovalEmployee,
@@ -187,6 +188,7 @@ export const TaskListScreen: React.FC<TaskListScreenProps> = ({
   const {
     tasks,
     mustDoSummary,
+    monthlyProgress,
     selectedMonth,
     monthOptions,
     changeMonth,
@@ -808,25 +810,12 @@ export const TaskListScreen: React.FC<TaskListScreenProps> = ({
           />
         }
       >
-        {/* Minimalist Things-style Header (matches TodoDashboardScreen) */}
-        <XStack items="center" justify="space-between" mb={16}>
-          <YStack gap={2} flex={1} pr={10}>
-            <XStack items="center" gap={8}>
-              <ClipboardCheck size={24} color="#E5941A" />
-              <Text
-                color={lightColors.textPrimary}
-                fontSize={28}
-                fontWeight="800"
-                letterSpacing={-0.5}
-              >
-                KPI
-              </Text>
-            </XStack>
-            <Text color="#8C857B" fontSize={13} pl={32}>
-              {activeMonthLabel} · {mustDoSummary.total} must-do ·{' '}
-              {submittedTodayCount} submitted today
-            </Text>
-          </YStack>
+        {/* Compact Sub-Header Row (Page title & icon moved to TopAppBar) */}
+        <XStack items="center" justify="space-between" mb={14}>
+          <Text color="#8C857B" fontSize={13} flex={1} pr={10} numberOfLines={2}>
+            {activeMonthLabel} · {mustDoSummary.total} must-do ·{' '}
+            {submittedTodayCount} submitted today
+          </Text>
 
           <TouchableOpacity
             style={[
@@ -946,6 +935,11 @@ export const TaskListScreen: React.FC<TaskListScreenProps> = ({
               </ScrollView>
             ) : null}
           </YStack>
+        ) : null}
+
+        {/* Monthly KPI Status Chart Card */}
+        {monthlyProgress ? (
+          <KpiMonthlyProgressCard progress={monthlyProgress} />
         ) : null}
 
         {/* Things-style Soft Summary Box */}

@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api, { STORAGE_KEYS } from './api';
+import { CompressedImageResult } from './imageCompressor';
 import { secureStorage } from './secureStorage';
 import { LoginResponse, UserProfile } from '../types';
 
@@ -59,6 +60,29 @@ export const authService = {
 
   async fetchProfile(): Promise<UserProfile> {
     const response = await api.get<{ user: UserProfile }>('/auth/user');
+    const user = response.data.user;
+    await AsyncStorage.setItem(STORAGE_KEYS.USER_PROFILE, JSON.stringify(user));
+    return user;
+  },
+
+  async uploadProfilePhoto(image: CompressedImageResult): Promise<UserProfile> {
+    const formData = new FormData();
+    formData.append('photo', {
+      uri: image.uri,
+      name: image.name || 'profile_photo.jpg',
+      type: image.type || 'image/jpeg',
+    } as unknown as Blob);
+
+    const response = await api.post<{ message: string; user: UserProfile }>(
+      '/auth/photo',
+      formData,
+      {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      }
+    );
+
     const user = response.data.user;
     await AsyncStorage.setItem(STORAGE_KEYS.USER_PROFILE, JSON.stringify(user));
     return user;

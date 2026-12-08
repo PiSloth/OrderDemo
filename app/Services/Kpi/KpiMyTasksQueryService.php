@@ -263,13 +263,176 @@ class KpiMyTasksQueryService
             ];
         }
 
+        $monthlyProgress = $this->buildMonthlyProgress(
+            $resolvedUserId,
+            $instances,
+            $monthStart,
+            $monthEnd,
+            $now
+        );
+
         return [
             'selected_month' => $selectedMonth,
             'month_options' => $this->monthOptions(),
             'can_modify' => $canModify,
             'data' => $data,
             'must_do_summary' => $mustDoSummary,
+            'monthly_progress' => $monthlyProgress,
             'pagination' => $pagination,
+        ];
+    }
+
+    /**
+     * Build current-month KPI status chart metrics:
+     * - Group pass rate (passed_groups / total_groups) using KpiMonthlyAuditService rules
+     * - Daily tasks passed/total from month start to current date
+     * - Weekly tasks passed/total from month start to current week end
+     * - Monthly tasks passed/total for the selected month
+     */
+    protected function buildMonthlyProgress(
+        int $userId,
+        Collection $instances,
+        Carbon $monthStart,
+        Carbon $monthEnd,
+        Carbon $now
+    ): array {
+        $passedGroups = 0;
+        $totalGroups = 0;
+        $overallGroupDetails = [];
+
+        try {
+            $audit = app(KpiMonthlyAuditService::class)->buildAuditMatrix(
+                $userId,
+                $monthStart->copy()->startOfDay(),
+                $monthEnd->copy()->endOfDay()
+            );
+            $groupSummaries = $audit['group_summaries'] ?? collect();
+            $totalGroups = $groupSummaries->count();
+            $passedGroups = $groupSummaries
+                ->filter(fn ($g) => ($g['passes_rule'] ?? false) === true)
+                ->count();
+            $overallGroupDetails = $groupSummaries
+                ->map(function ($g) {
+                    $p = (int) ($g['passed'] ?? $g['summary']['passed_count'] ?? 0);
+                    $t = (int) ($g['must_do'] ?? $g['summary']['must_do_count'] ?? 0);
+                    $pct = $t > 0 ? (int) round(($p / $t) * 100) : (($g['passes_rule'] ?? false) ? 100 : 0);
+                    return [
+                        'group_name' => (string) ($g['group_name'] ?? $g['name'] ?? 'General'),
+                        'passed' => $p,
+                        'total' => $t,
+                        'percentage' => $pct,
+                        'passes_rule' => (bool) ($g['passes_rule'] ?? false),
+                    ];
+                })
+                ->values()
+                ->all();
+        } catch (\Throwable $e) {
+            // Safe fallback if audit matrix cannot be evaluated
+        }
+
+        $todayStr = $now->copy()->gt($monthEnd)
+            ? $monthEnd->toDateString()
+            : $now->toDateString();
+
+        $weekEndCap = $now->copy()->endOfWeek();
+        if ($weekEndCap->gt($monthEnd)) {
+            $weekEndCap = $monthEnd->copy();
+        }
+        $monthStartStr = $monthStart->toDateString();
+        $weekEndStr = $weekEndCap->toDateString();
+
+        $eligible = $instances->filter(fn (KpiTaskInstance $inst) => $inst->status !== 'excluded');
+
+        // Daily: month start -> current date
+        $dailyTasks = $eligible->filter(function (KpiTaskInstance $inst) use ($monthStartStr, $todayStr) {
+            if ($inst->period_type !== 'daily') {
+                return false;
+            }
+            $dateStr = $inst->task_date?->toDateString()
+                ?? $inst->due_at?->toDateString();
+            return $dateStr !== null && $dateStr >= $monthStartStr && $dateStr <= $todayStr;
+        });
+
+        // Weekly: month start -> current week end
+        $weeklyTasks = $eligible->filter(function (KpiTaskInstance $inst) use ($monthStartStr, $weekEndStr) {
+            if ($inst->period_type !== 'weekly') {
+                return false;
+            }
+            $pStart = $inst->period_start?->toDateString() ?? $inst->task_date?->toDateString();
+            $pEnd = $inst->period_end?->toDateString() ?? $inst->due_at?->toDateString() ?? $pStart;
+            if ($pStart === null || $pEnd === null) {
+                return false;
+            }
+            return $pStart <= $weekEndStr && $pEnd >= $monthStartStr;
+        });
+
+        // Monthly: current month
+        $monthlyTasks = $eligible->filter(fn (KpiTaskInstance $inst) => $inst->period_type === 'monthly');
+
+        $summarizeByGroup = function (Collection $bucket): array {
+            return $bucket
+                ->groupBy(fn (KpiTaskInstance $inst) => $inst->template?->group?->name ?: 'General')
+                ->map(function (Collection $groupItems, string $groupName) {
+                    $total = $groupItems->count();
+                    $passed = $groupItems->where('status', 'passed')->count();
+                    return [
+                        'group_name' => $groupName,
+                        'passed' => $passed,
+                        'total' => $total,
+                        'percentage' => $total > 0 ? (int) round(($passed / $total) * 100) : 0,
+                    ];
+                })
+                ->sortBy('group_name')
+                ->values()
+                ->all();
+        };
+
+        $summarizeByTemplate = function (Collection $bucket): array {
+            return $bucket
+                ->groupBy(fn (KpiTaskInstance $inst) => (string) ($inst->task_template_id ?: ($inst->template?->title ?: 'general')))
+                ->map(function (Collection $tplItems) {
+                    $first = $tplItems->first();
+                    $total = $tplItems->count();
+                    $passed = $tplItems->where('status', 'passed')->count();
+                    return [
+                        'template_title' => (string) ($first?->template?->title ?: 'Untitled KPI'),
+                        'group_name' => (string) ($first?->template?->group?->name ?: 'General'),
+                        'passed' => $passed,
+                        'total' => $total,
+                        'percentage' => $total > 0 ? (int) round(($passed / $total) * 100) : 0,
+                    ];
+                })
+                ->sortBy('template_title')
+                ->values()
+                ->all();
+        };
+
+        return [
+            'month_label' => $monthStart->format('F Y'),
+            'passed_groups' => $passedGroups,
+            'total_groups' => $totalGroups,
+            'passed_percentage' => $totalGroups > 0
+                ? (int) round(($passedGroups / $totalGroups) * 100)
+                : 0,
+            'groups' => $overallGroupDetails,
+            'daily' => [
+                'passed' => $dailyTasks->where('status', 'passed')->count(),
+                'total' => $dailyTasks->count(),
+                'groups' => $summarizeByGroup($dailyTasks),
+                'templates' => $summarizeByTemplate($dailyTasks),
+            ],
+            'weekly' => [
+                'passed' => $weeklyTasks->where('status', 'passed')->count(),
+                'total' => $weeklyTasks->count(),
+                'groups' => $summarizeByGroup($weeklyTasks),
+                'templates' => $summarizeByTemplate($weeklyTasks),
+            ],
+            'monthly' => [
+                'passed' => $monthlyTasks->where('status', 'passed')->count(),
+                'total' => $monthlyTasks->count(),
+                'groups' => $summarizeByGroup($monthlyTasks),
+                'templates' => $summarizeByTemplate($monthlyTasks),
+            ],
         ];
     }
 

@@ -19,6 +19,9 @@ import { TaskListScreen } from './src/screens/TaskListScreen';
 import { TaskSubmitScreen } from './src/screens/TaskSubmitScreen';
 import { KpiApprovalReviewScreen } from './src/screens/KpiApprovalReviewScreen';
 import { NotificationScreen } from './src/screens/NotificationScreen';
+import { TopAppBar } from './src/components/TopAppBar';
+import { LeftDrawerMenu } from './src/components/LeftDrawerMenu';
+import { UserProfileModal } from './src/components/UserProfileModal';
 import { FooterAppBar, FooterTab } from './src/components/FooterAppBar';
 import { notificationService } from './src/services/notificationService';
 import { alertReadStorage } from './src/services/alertReadStorage';
@@ -31,8 +34,10 @@ import { KpiApprovalItem, TaskInstance } from './src/types';
 type ScreenName = FooterTab | 'taskSubmit' | 'kpiApprovalReview';
 
 const AppNavigator: React.FC = () => {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, logout, updateUser, refreshProfile } = useAuth();
   const [currentScreen, setCurrentScreen] = useState<ScreenName>('home');
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState<TaskInstance | null>(null);
   const [selectedApproval, setSelectedApproval] =
     useState<KpiApprovalItem | null>(null);
@@ -168,6 +173,17 @@ const AppNavigator: React.FC = () => {
         backgroundColor={lightColors.background}
       />
 
+      {showFooterBar ? (
+        <TopAppBar
+          activeTab={currentScreen as FooterTab}
+          user={user}
+          onPressAvatar={() => {
+            setProfileModalOpen(true);
+            refreshProfile();
+          }}
+        />
+      ) : null}
+
       <View style={styles.content}>
         {currentScreen === 'home' && (
           <TodoDashboardScreen
@@ -239,6 +255,7 @@ const AppNavigator: React.FC = () => {
           homeDueCount={homeDueCount}
           kpiDueCount={kpiDueCount}
           unreadCount={unreadCount}
+          onOpenMenu={() => setDrawerOpen(true)}
           onSelectTab={(tab) => {
             setSelectedTask(null);
             setQuickAddSignal(0);
@@ -249,9 +266,22 @@ const AppNavigator: React.FC = () => {
             setCurrentScreen('home');
             setQuickAddSignal((n) => n + 1);
           }}
-          onLogout={handleLogout}
         />
       )}
+
+      <LeftDrawerMenu
+        visible={drawerOpen}
+        user={user}
+        onClose={() => setDrawerOpen(false)}
+      />
+
+      <UserProfileModal
+        visible={profileModalOpen}
+        user={user}
+        onClose={() => setProfileModalOpen(false)}
+        onUserUpdated={updateUser}
+        onLogout={handleLogout}
+      />
     </SafeAreaView>
   );
 };

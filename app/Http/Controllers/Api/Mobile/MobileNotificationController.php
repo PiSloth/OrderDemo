@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Kpi\KpiTaskApprovalStep;
 use App\Models\TaskComment;
 use App\Models\TaskNotification;
+use App\Services\Todo\TodoDashboardService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -21,13 +22,21 @@ class MobileNotificationController extends Controller
     {
         $user = $request->user();
         $cutoff = now()->subMonth();
+        $hostPrefix = $request->getSchemeAndHttpHost();
+        $hasKpiTables = Schema::hasTable('kpi_task_instances') && Schema::hasTable('kpi_task_submissions');
+
+        $notifRelations = [
+            'todoList:id,task,closed_at,created_by_user_id,assigned_user_id,requested_by_department_id,kpi_task_instance_id',
+            'taskComment:id,todo_list_id,user_id,comment,comment_type,action_status,action_data,created_at',
+            'taskComment.user:id,name',
+        ];
+        if ($hasKpiTables) {
+            $notifRelations[] = 'todoList.kpiTaskInstance.latestSubmission.images';
+            $notifRelations[] = 'todoList.kpiTaskInstances.latestSubmission.images';
+        }
 
         $notifications = TaskNotification::query()
-            ->with([
-                'todoList:id,task,closed_at,created_by_user_id,assigned_user_id,requested_by_department_id',
-                'taskComment:id,todo_list_id,user_id,comment,comment_type,action_status,action_data,created_at',
-                'taskComment.user:id,name',
-            ])
+            ->with($notifRelations)
             ->where('user_id', $user->id)
             ->where('type', '!=', 'task_submitted')
             ->where('created_at', '>=', $cutoff)
@@ -84,6 +93,9 @@ class MobileNotificationController extends Controller
                     ?? ($notification->data['closed_by_name'] ?? null),
                 'action_status' => $comment?->action_status,
                 'can_respond' => (bool) $canRespond,
+                'evidence_images' => $category === 'pending_request'
+                    ? TodoDashboardService::resolveEvidenceImagesForTodo($notification->todoList, $comment, $hostPrefix)
+                    : [],
                 'data' => $notification->data,
             ];
         }
@@ -93,13 +105,19 @@ class MobileNotificationController extends Controller
         if ($notifications->currentPage() === 1) {
             $userDeptId = $user->department_id;
 
+            $pendingRelations = [
+                'user:id,name,department_id',
+                'todoList:id,task,closed_at,created_by_user_id,assigned_user_id,requested_by_department_id,kpi_task_instance_id',
+                'todoList.createdByUser:id,name,department_id',
+                'todoList.department:id,name',
+            ];
+            if ($hasKpiTables) {
+                $pendingRelations[] = 'todoList.kpiTaskInstance.latestSubmission.images';
+                $pendingRelations[] = 'todoList.kpiTaskInstances.latestSubmission.images';
+            }
+
             $pendingComments = TaskComment::query()
-                ->with([
-                    'user:id,name,department_id',
-                    'todoList:id,task,closed_at,created_by_user_id,assigned_user_id,requested_by_department_id',
-                    'todoList.createdByUser:id,name,department_id',
-                    'todoList.department:id,name',
-                ])
+                ->with($pendingRelations)
                 ->where('comment_type', 'action_step')
                 ->where('action_status', 'pending')
                 ->where('user_id', '!=', $user->id)
@@ -164,6 +182,7 @@ class MobileNotificationController extends Controller
                     'actor_name' => $requesterName,
                     'action_status' => 'pending',
                     'can_respond' => $pendingComment->canUserRespond((int) $user->id),
+                    'evidence_images' => TodoDashboardService::resolveEvidenceImagesForTodo($task, $pendingComment, $hostPrefix),
                     'data' => $pendingComment->action_data,
                 ];
             }

@@ -93,14 +93,20 @@ export const CloseTodoModal: React.FC<CloseTodoModalProps> = ({
       } else {
         result = await ImagePicker.launchImageLibraryAsync({
           allowsEditing: false,
+          allowsMultipleSelection: true,
+          selectionLimit: 10,
           quality: 1,
         });
       }
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
         setCompressing(true);
-        const compressed = await autoSizeAndCompressPhoto(result.assets[0].uri);
-        setImages((prev) => [...prev, compressed]);
+        const compressedBatch: CompressedImageResult[] = [];
+        for (const asset of result.assets) {
+          const compressed = await autoSizeAndCompressPhoto(asset.uri);
+          compressedBatch.push(compressed);
+        }
+        setImages((prev) => [...prev, ...compressedBatch]);
       }
     } catch {
       Alert.alert('Photo Error', 'Could not process the selected photo.');

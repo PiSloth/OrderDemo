@@ -5,6 +5,37 @@ import { secureStorage } from './secureStorage';
 
 export const API_BASE_URL = ENV.API_BASE_URL;
 
+/**
+ * Resolve any backend storage/media URL against the active API_BASE_URL origin.
+ * Handles relative `/storage/...` paths, mismatched `APP_URL` hosts (e.g. `localhost`),
+ * and upgrades `http://` to `https://` when API_BASE_URL is HTTPS.
+ */
+export function resolveMediaUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl || !rawUrl.trim()) return null;
+  const trimmed = rawUrl.trim();
+  const originMatch = API_BASE_URL.match(/^(https?:\/\/[^/]+)/i);
+  const apiOrigin = originMatch ? originMatch[1] : '';
+
+  if (trimmed.startsWith('/')) {
+    return apiOrigin ? `${apiOrigin}${trimmed}` : trimmed;
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    if (apiOrigin) {
+      const storageIdx = trimmed.indexOf('/storage/');
+      if (storageIdx !== -1) {
+        return `${apiOrigin}${trimmed.slice(storageIdx)}`;
+      }
+      if (apiOrigin.startsWith('https://') && trimmed.startsWith('http://')) {
+        return `https://${trimmed.slice(7)}`;
+      }
+    }
+    return trimmed;
+  }
+
+  return apiOrigin ? `${apiOrigin}/storage/${trimmed.replace(/^\/+/, '')}` : trimmed;
+}
+
 export const STORAGE_KEYS = {
   USER_PROFILE: 'user_profile',
 } as const;
