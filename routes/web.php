@@ -39,7 +39,7 @@ use App\Http\Controllers\Kpi\KpiMyTasksController;
 use App\Livewire\Kpi\ImportExport as KpiImportExport;
 use App\Livewire\Kpi\Templates as KpiTemplates;
 use App\Livewire\Order\Psi\Branch\StockUpdate;
-use App\Livewire\Orders\AddOrder;
+use App\Http\Controllers\Order\AddOrderController;
 use App\Livewire\Orders\BranchReport;
 use Illuminate\Support\Facades\Route;
 use App\Livewire\Orders\Dashboard;
@@ -179,7 +179,9 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::get('/comment/history', CommentHistory::class)->name('comment-history');
     Route::get('/export', OrdersOrderHistory::class)->name('order-export');
 
-    Route::get('/add-order', AddOrder::class)->name('add_order');
+    Route::get('/add-order', [AddOrderController::class, 'index'])->name('add_order');
+    Route::post('/add-order', [AddOrderController::class, 'store'])->name('add_order.store');
+    Route::get('/add-order/similar', [AddOrderController::class, 'similar'])->name('add_order.similar');
     Route::get('/chats', PoolChat::class)->name('chat');
     Route::get('/order/list', Orderlists::class)->name('ord_list');
     Route::get('/messages', Notification::class)->name('notification');

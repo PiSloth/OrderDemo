@@ -212,7 +212,7 @@
                         @can('isAuthorized')
                             @php $active = request()->routeIs('add_order'); @endphp
                             <li>
-                                <a wire:navigate href="{{ route('add_order') }}"
+                                <a href="{{ route('add_order') }}"
                                     class="{{ $linkBase }} {{ $active ? $linkActive : $linkInactive }}">
                                     <span class="ml-1">Add Order</span>
                                 </a>
