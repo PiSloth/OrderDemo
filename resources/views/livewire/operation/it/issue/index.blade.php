@@ -186,9 +186,9 @@
                             <td class="p-2"> <x-badge rounded flat  fuchsia label="{{ $issue->status->name }}" /></td>
                             <td class="p-2">
                                 <div class="flex gap-2">
-                                    <x-button.circle icon="sparkles" wire:click="selectIssue({{ $issue->id }})" positive flat />
-                                    <x-button.circle icon="flag" wire:click="openSeverityForIssue({{ $issue->id }})" info flat />
-                                    <x-button.circle negative wire:confirm="Are you sure?"
+                                    <x-mini-button rounded icon="sparkles" wire:click="selectIssue({{ $issue->id }})" positive flat />
+                                    <x-mini-button rounded icon="flag" wire:click="openSeverityForIssue({{ $issue->id }})" info flat />
+                                    <x-mini-button rounded negative wire:confirm="Are you sure?"
                                         wire:click="deleteIssue({{ $issue->id }})" rounded icon="trash" flat />
                                 </div>
                             </td>
@@ -272,9 +272,9 @@
                             <td class="p-2">{{ $issue->resolution_days }} day(s)</td>
                             <td class="p-2">
                                 <div class="flex gap-2">
-                                    <x-button.circle icon="sparkles" wire:click="selectIssue({{ $issue->id }})" positive flat />
-                                    <x-button.circle icon="flag" wire:click="openSeverityForIssue({{ $issue->id }})" info flat />
-                                    <x-button.circle negative wire:confirm="Are you sure?"
+                                    <x-mini-button rounded icon="sparkles" wire:click="selectIssue({{ $issue->id }})" positive flat />
+                                    <x-mini-button rounded icon="flag" wire:click="openSeverityForIssue({{ $issue->id }})" info flat />
+                                    <x-mini-button rounded negative wire:confirm="Are you sure?"
                                         wire:click="deleteIssue({{ $issue->id }})" rounded icon="trash" flat />
                                 </div>
                             </td>
@@ -291,7 +291,7 @@
     </div>
 </section>
 
-<x-modal.card title="{{ $selectedIssue ? 'Manage Issue #' . $selectedIssue->id : 'Manage Issue' }}"
+<x-modal-card title="{{ $selectedIssue ? 'Manage Issue #' . $selectedIssue->id : 'Manage Issue' }}"
     wire:model.defer="showManageModal" blur>
     @if ($selectedIssue)
     <section class="space-y-5">
@@ -425,7 +425,7 @@
         </div>
     </section>
     @endif
-</x-modal.card>
+</x-modal-card>
 
 
 {{-- Old Codes --}}
@@ -536,7 +536,7 @@
 </div>
 @endif
 
-<x-modal.card title="Close Issue - Root Cause" wire:model.defer="showCloseModal" blur>
+<x-modal-card title="Close Issue - Root Cause" wire:model.defer="showCloseModal" blur>
     <div class="space-y-4">
         <p class="text-sm text-slate-600">Please select root cause(s) before changing status to Closed.</p>
 
@@ -571,5 +571,5 @@
             <button wire:click="closeIssue" class="rounded bg-slate-900 px-3 py-2 text-sm text-white">Close Issue</button>
         </div>
     </div>
-</x-modal.card>
+</x-modal-card>
 </div>

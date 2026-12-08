@@ -32,7 +32,7 @@
                                     wire:click="complete_pool({{ $chatpool->id }},{{ $chatpool->order->status_id }},{{ $chatpool->status_id }})"
                                     positive class="bg-emerald-700 text-white px-2 py-1.5 rounded text-sm">Success</button>
                             @else
-                                <x-button.circle 2xs icon="x" outline rose
+                                <x-mini-button rounded 2xs icon="x" outline rose
                                     onclick="$openModal('{{ $chatpool->id }}{{ $chatpool->order_id }}')" />
                             @endif
 
@@ -60,7 +60,7 @@
 
                     {{-- Start End-button with a reason --}}
 
-                    <x-modal.card title="Cancel i-Meeting" blur name="cancelMeeting"
+                    <x-modal-card title="Cancel i-Meeting" blur name="cancelMeeting"
                         wire:model="{{ $chatpool->id }}{{ $chatpool->order_id }}">
                         {{-- ! This sentence add to wire ui modal.blade --> x-on:close-modal.window="show = false" --}}
                         <div class="grid grid-cols-1">
@@ -74,10 +74,10 @@
                                     wire:click="complete_pool({{ $chatpool->id }},{{ $chatpool->order->status_id }},{{ $chatpool->status_id }})" />
                             </div>
                         </x-slot>
-                    </x-modal.card>
+                    </x-modal-card>
                     {{-- start meeting noted model --}}
 
-                    <x-modal.card title="Note" blur name="myModal" wire:model="{{ $chatpool->id }}">
+                    <x-modal-card title="Note" blur name="myModal" wire:model="{{ $chatpool->id }}">
                         <div class="w-full mb-5">
                             <x-select label="Select Status" placeholder="Select one status" :options="[
                                 ['name' => 'Ack', 'id' => 2, 'description' => 'အသိအမှတ်ပြုသည်'],
@@ -100,7 +100,7 @@
                                 </div>
                             </div>
                         </x-slot>
-                    </x-modal.card>
+                    </x-modal-card>
 
                     {{-- End end-button with a reason  --}}
 

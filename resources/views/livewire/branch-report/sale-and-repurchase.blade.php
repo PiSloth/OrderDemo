@@ -360,7 +360,7 @@
     {{-- Charts removed for now --}}
 
     {{-- Create a Report --}}
-    <x-modal.card title="New Report" wire:model='addReportModal'>
+    <x-modal-card title="New Report" wire:model='addReportModal'>
         <div>
             <input
                 class="rounded-lg border border-slate-300 bg-white text-slate-900 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-600"
@@ -381,9 +381,9 @@
             <hr />
             @if ($entry_modal !== null)
                 <div class="flex gap-6 p-2 rounded shadow-sm">
-                    <x-button.circle teal label="S" wire:click="scopeChange('S')" />
-                    <x-button.circle amber label="O" wire:click="scopeChange('O')" />
-                    <x-button.circle sky label="P" wire:click="scopeChange('P')" />
+                    <x-mini-button rounded teal label="S" wire:click="scopeChange('S')" />
+                    <x-mini-button rounded amber label="O" wire:click="scopeChange('O')" />
+                    <x-mini-button rounded sky label="P" wire:click="scopeChange('P')" />
                 </div>
                 <table>
                     <thead>
@@ -426,10 +426,10 @@
                 </table>
             @endif
         </div>
-    </x-modal.card>
+    </x-modal-card>
 
     {{-- Create a report type --}}
-    <x-modal.card title="New Report Type" wire:model='addReportTypeModal'>
+    <x-modal-card title="New Report Type" wire:model='addReportTypeModal'>
         <form wire:submit="createReportType">
             <x-input label="Name" wire:model='name' />
             <x-input label="Description" wire:model='description' />
@@ -454,10 +454,10 @@
                 @endforeach
             </tbody>
         </table>
-    </x-modal.card>
+    </x-modal-card>
 
     {{-- Export data --}}
-    <x-modal.card title="Export data" wire:model='exportModal'>
+    <x-modal-card title="Export data" wire:model='exportModal'>
         <select wire:model='export_branch_id'
             class="ml-4 rounded-lg border border-slate-300 bg-white text-slate-900 dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100">
             <option value="" selected>All Branch</option>
@@ -472,7 +472,7 @@
                 wire:model="end_date" without-time=true />
         </div>
         <x-button green right-icon="download" class="m-2" wire:click='export'>Exprot</x-button>
-    </x-modal.card>
+    </x-modal-card>
 </div>
 
 @section('script')

@@ -204,7 +204,7 @@
                     </button>
 
                     <!-- Main modal -->
-                    <x-modal.card blur title="အချက်အလက်များကို စစ်ဆေးပါ" wire:model="checkOrder" name="checkOrder">
+                    <x-modal-card blur title="အချက်အလက်များကို စစ်ဆေးပါ" wire:model="checkOrder" name="checkOrder">
                         <div wire:target='create_order'>
                             <div class="">
                                 <!-- Modal content -->
@@ -302,7 +302,7 @@
                                 </div>
                             </div>
                         </div>
-                    </x-modal.card>
+                    </x-modal-card>
             </div>
             <div>
                 </form>

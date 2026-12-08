@@ -131,6 +131,7 @@ class KpiTaskInstance extends Model
 
                     $sub->update([
                         'status' => 'approved',
+                        'is_late' => $statusToApply === 'failed_late',
                         'first_approved_at' => $sub->first_approved_at ?: $actedAt,
                         'final_approved_at' => $actedAt,
                         'rejection_reason' => null,
@@ -139,12 +140,73 @@ class KpiTaskInstance extends Model
 
                 $sibling->update([
                     'status' => $statusToApply,
+                    'is_on_time' => $statusToApply === 'passed',
                     'final_outcome' => $statusToApply,
                     'finalized_at' => $actedAt,
                     'failure_reason' => $finalReason,
                 ]);
             }
         }
+    }
+
+    /**
+     * Check whether this KPI instance's related Todo task is on time.
+     */
+    public function isRelatedTodoOnTime(?KpiTaskSubmission $submission = null): bool
+    {
+        $todo = $this->todo_list_id
+            ? ($this->relationLoaded('todoList') ? $this->todoList : \App\Models\TodoList::with('status')->find($this->todo_list_id))
+            : \App\Models\TodoList::with('status')->where('kpi_task_instance_id', $this->id)->first();
+
+        if (!$todo) {
+            return false;
+        }
+
+        $todo->loadMissing('status');
+        $statusName = strtolower((string) ($todo->status?->status ?? ''));
+
+        // If Todo was explicitly closed as failed/late, it is not on time
+        if ($statusName !== '' && str_contains($statusName, 'fail')) {
+            return false;
+        }
+
+        if (!$todo->due_date) {
+            return true;
+        }
+
+        if ($todo->closed_at !== null) {
+            if ($todo->closed_at->lte($todo->due_date)) {
+                return true;
+            }
+
+            // Closed with explicit Success status (e.g. close request submitted before due_date)
+            return str_contains($statusName, 'success');
+        }
+
+        $referenceTime = $submission?->submitted_at ?? $this->submitted_at ?? now();
+
+        return $referenceTime->lte($todo->due_date);
+    }
+
+    /**
+     * Resolve final approved status for a KPI submission.
+     * If linked to a Todo task that is on time, the KPI task must NOT be marked as failed_late.
+     *
+     * @return array{is_late: bool, status: string, reason: ?string}
+     */
+    public function resolveApprovedOutcome(KpiTaskSubmission $submission): array
+    {
+        $isLate = (bool) $submission->is_late;
+
+        if ($isLate && $this->isRelatedTodoOnTime($submission)) {
+            $isLate = false;
+        }
+
+        return [
+            'is_late' => $isLate,
+            'status' => $isLate ? 'failed_late' : 'passed',
+            'reason' => $isLate ? 'Approved after cutoff time.' : null,
+        ];
     }
 
     public function assignment(): BelongsTo

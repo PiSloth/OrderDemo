@@ -370,11 +370,13 @@ class Approvals extends Component
                 return;
             }
 
-            $finalStatus = $submission->is_late ? 'failed_late' : 'passed';
-            $finalReason = $submission->is_late ? 'Approved after cutoff time.' : null;
+            $outcome = $submission->instance->resolveApprovedOutcome($submission);
+            $finalStatus = $outcome['status'];
+            $finalReason = $outcome['reason'];
 
             $submission->update([
                 'status' => 'approved',
+                'is_late' => $outcome['is_late'],
                 'first_approved_at' => $submission->first_approved_at ?: $now,
                 'final_approved_at' => $now,
                 'rejection_reason' => null,
@@ -382,6 +384,7 @@ class Approvals extends Component
 
             $submission->instance->update([
                 'status' => $finalStatus,
+                'is_on_time' => !$outcome['is_late'],
                 'final_outcome' => $finalStatus,
                 'finalized_at' => $now,
                 'failure_reason' => $finalReason,

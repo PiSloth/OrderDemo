@@ -102,7 +102,7 @@
                             @if ($asset->batch)
                                 <div class="flex items-center gap-2">
                                     <span class="font-medium">{{ $asset->batch->name }}</span>
-                                    <x-button.circle xs icon="pencil" wire:click="editBatch({{ $asset->batch->id }})"
+                                    <x-mini-button rounded xs icon="pencil" wire:click="editBatch({{ $asset->batch->id }})"
                                         title="Edit Batch" />
                                 </div>
                                 <div class="text-xs">
@@ -147,11 +147,11 @@
                             @endif
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm font-medium space-x-2">
-                            <x-button.circle positive icon="plus"
+                            <x-mini-button rounded positive icon="plus"
                                 wire:click="createTransaction({{ $asset->id }}, 'in')" title="Asset In" />
-                            <x-button.circle negative icon="minus"
+                            <x-mini-button rounded negative icon="minus"
                                 wire:click="createTransaction({{ $asset->id }}, 'out')" title="Asset Out" />
-                            <x-button.circle primary icon="pencil" wire:click="editAsset({{ $asset->id }})"
+                            <x-mini-button rounded primary icon="pencil" wire:click="editAsset({{ $asset->id }})"
                                 title="Edit" />
                         </td>
                         </tr>
@@ -253,9 +253,9 @@
                                     @endif
                                 </td>
                                 <td class="px-4 py-2 text-right whitespace-nowrap">
-                                    <x-button.circle xs primary icon="pencil"
+                                    <x-mini-button rounded xs primary icon="pencil"
                                         wire:click="editCategory({{ $category->id }})" />
-                                    <x-button.circle xs negative icon="trash"
+                                    <x-mini-button rounded xs negative icon="trash"
                                         onclick="confirm('Delete this category?') || event.stopImmediatePropagation()"
                                         wire:click="deleteCategory({{ $category->id }})" />
                                 </td>
@@ -298,8 +298,8 @@
                                     </div>
                                 </td>
                                 <td class="px-4 py-2 text-right whitespace-nowrap">
-                                    <x-button.circle xs primary icon="pencil" wire:click="editItem({{ $item->id }})" />
-                                    <x-button.circle xs negative icon="trash"
+                                    <x-mini-button rounded xs primary icon="pencil" wire:click="editItem({{ $item->id }})" />
+                                    <x-mini-button rounded xs negative icon="trash"
                                         onclick="confirm('Delete this item?') || event.stopImmediatePropagation()"
                                         wire:click="deleteItem({{ $item->id }})" />
                                 </td>
@@ -342,8 +342,8 @@
                                     </div>
                                 </td>
                                 <td class="px-4 py-2 text-right whitespace-nowrap">
-                                    <x-button.circle xs primary icon="pencil" wire:click="editBatch({{ $batch->id }})" />
-                                    <x-button.circle xs negative icon="trash"
+                                    <x-mini-button rounded xs primary icon="pencil" wire:click="editBatch({{ $batch->id }})" />
+                                    <x-mini-button rounded xs negative icon="trash"
                                         onclick="confirm('Delete this batch?') || event.stopImmediatePropagation()"
                                         wire:click="deleteBatch({{ $batch->id }})" />
                                 </td>

@@ -14,7 +14,7 @@
                 <x-dropdown.header label="Actions">
                     <x-dropdown.item href="{{ route('shooting') }}" wire:navigate>ဓာတ်ပုံရိုက်ရန်
                         @if ($jobs4Dm > 0)
-                            <x-badge.circle negative label="{{ $jobs4Dm }}" />
+                            <x-mini-badge rounded negative label="{{ $jobs4Dm }}" />
                         @endif
                     </x-dropdown.item>
                 </x-dropdown.header>
@@ -29,7 +29,7 @@
                 <x-dropdown.header label="Actions">
                     <x-dropdown.item href="{{ route('orders', ['stus' => 8]) }}" wire:navigate>Receiving
                         @if ($jobs4Br > 0)
-                            <x-badge.circle negative label="{{ $jobs4Br }}" />
+                            <x-mini-badge rounded negative label="{{ $jobs4Br }}" />
                         @endif
                     </x-dropdown.item>
                 </x-dropdown.header>
@@ -1187,7 +1187,7 @@
             </div>
         </div>
 
-        <x-modal.card title="Range Report Manual (အသုံးပြုပုံ)" blur wire:model="rangeManualModal">
+        <x-modal-card title="Range Report Manual (အသုံးပြုပုံ)" blur wire:model="rangeManualModal">
             <div class="space-y-3 text-sm text-gray-700 dark:text-gray-200">
                 <div>
                     <div class="font-semibold">Default Setting (ပုံမှန်)</div>
@@ -1242,7 +1242,7 @@
                     <x-button flat label="Close" x-on:click="close" />
                 </div>
             </x-slot>
-        </x-modal.card>
+        </x-modal-card>
 
         {{-- Sticky Table  --}}
         <div
@@ -1368,7 +1368,7 @@
 
 
 
-        <x-modal.card title="{{ $productSummary['detail'] }}" wire:model='productSummaryModal'>
+        <x-modal-card title="{{ $productSummary['detail'] }}" wire:model='productSummaryModal'>
             {{-- <div class="flex gap-2 text-blue-400 text-md flex-warp opacity-80">
             @foreach ($tags as $data)
                 <div class="flex gap-1 cursor-pointer group">#<span
@@ -1467,11 +1467,11 @@
                     </div>
                 </article>
             </div>
-        </x-modal.card>
+        </x-modal-card>
 
 
 
-        <x-modal.card title="Add this Product to PSI" blur wire:model="psiProduct">
+        <x-modal-card title="Add this Product to PSI" blur wire:model="psiProduct">
             <x-input label="Remark" wire:model.live='remark' placeholder="Here remark please" />
             <x-slot name="footer">
                 <div class="flex justify-between gap-x-4">
@@ -1483,7 +1483,7 @@
                     </div>
                 </div>
             </x-slot>
-        </x-modal.card>
+        </x-modal-card>
 
 
 
@@ -1531,7 +1531,7 @@
         </x-modal>
 
         {{-- ORDER HISTORY MODAL --}}
-        <x-modal.card title="Add this Product to PSI" blur wire:model="orderModal">
+        <x-modal-card title="Add this Product to PSI" blur wire:model="orderModal">
             <table class="w-full text-sm text-left text-gray-500 rtl:text-right dark:text-gray-400">
                 <thead class="text-xs text-gray-700 uppercase bg-gray-50 dark:bg-gray-700 dark:text-gray-400">
                     <tr>
@@ -1584,9 +1584,9 @@
                     @endforelse
                 </tbody>
             </table>
-        </x-modal.card>
+        </x-modal-card>
 
-        {{-- <x-modal.card title="Product Summary" wire:model='porductSummaryModal'>
+        {{-- <x-modal-card title="Product Summary" wire:model='porductSummaryModal'>
         <table>
             <thead>
                 <tr class="p-1 border border-gray-300">
@@ -1628,7 +1628,7 @@
         </table>
         @endforeach --}}
 
-        {{-- </x-modal.card> --}}
+        {{-- </x-modal-card> --}}
     </div>
     @section('script')
         <script>

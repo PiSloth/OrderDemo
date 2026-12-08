@@ -701,7 +701,7 @@
     {{-- End Action Buttons --}}
 
     {{-- i Meeting Create Modal --}}
-    <x-modal.card title="Create i-Meeting" wire:model='iMeetingModal' name="iMeeting">
+    <x-modal-card title="Create i-Meeting" wire:model='iMeetingModal' name="iMeeting">
         <x-input wire:model='i_title' label="Meeting Title" />
 
         <x-slot name="footer">
@@ -713,21 +713,21 @@
                 </span>
             </button>
         </x-slot>
-    </x-modal.card>
+    </x-modal-card>
 
     {{-- Cancel Order Modal  --}}
-    <x-modal.card title="Cancel Order" wire:model='cancelOrderModal' name="cancelOrder">
+    <x-modal-card title="Cancel Order" wire:model='cancelOrderModal' name="cancelOrder">
         <div>
             <x-input label="Reason" class="w-full" wire:model='cancel_reason' placeholder="Write a reason" />
         </div>
         <x-slot name="footer">
             <x-button wire:click="cancel_order({{ $order->id }})" label="confirm"></x-button>
         </x-slot>
-    </x-modal.card>
+    </x-modal-card>
     {{-- End Cancel Order Modal  --}}
 
     {{-- History Modal  --}}
-    <x-modal.card title="History" wire:model='historyModal' name='history'>
+    <x-modal-card title="History" wire:model='historyModal' name='history'>
         <div class="px-2 pb-2">
             <ul>
 
@@ -754,10 +754,10 @@
                 @endforeach
             </ul>
         </div>
-    </x-modal.card>
+    </x-modal-card>
     {{-- End Order History --}}
 
-    <x-modal.card title="Comments" wire:model='commentModal' name="comments">
+    <x-modal-card title="Comments" wire:model='commentModal' name="comments">
         <div class="w-full p-2 overflow-y-scroll border border-gray-400 rounded commentSession h-80">
             @forelse ($order->comments as $comment)
                 <div>
@@ -819,17 +819,17 @@
                 <x-button wire:click.prevent="create_comment({{ $order->id }})">send</x-button>
             </form>
         </x-slot>
-    </x-modal.card>
+    </x-modal-card>
 
     {{-- Reject Supplier Data Modal  --}}
-    <x-modal.card title="Reject Supplier Data" wire:model='rejectSupplierDataModal' name="rejectSupplierData">
+    <x-modal-card title="Reject Supplier Data" wire:model='rejectSupplierDataModal' name="rejectSupplierData">
         <div>
             <x-input label="Reason" class="w-full" wire:model='reject_note' placeholder="Write a reason for this" />
         </div>
         <x-slot name="footer">
             <x-button wire:click="rejectSupplierData" label="confirm"></x-button>
         </x-slot>
-    </x-modal.card>
+    </x-modal-card>
     {{-- End Supplier Data Modal  --}}
 </div>
 

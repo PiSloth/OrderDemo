@@ -198,7 +198,7 @@
 
 
         {{-- Comment Modal  --}}
-        <x-modal.card title="Comments" wire:model='commentModal' name="comments">
+        <x-modal-card title="Comments" wire:model='commentModal' name="comments">
             <div class="w-full p-2 overflow-y-scroll border border-gray-400 rounded commentSession h-80">
                 @forelse ($comments as $comment)
                     <div>
@@ -262,7 +262,7 @@
                     <x-button wire:click.prevent="createComment()">send</x-button>
                 </form>
             </x-slot>
-        </x-modal.card>
+        </x-modal-card>
 
 
     </div>

@@ -93,7 +93,7 @@
     </div> --}}
 
     {{-- Foucs HISTORY MODAL --}}
-    <x-modal.card title="Focus History" blur wire:model="focusModal">
+    <x-modal-card title="Focus History" blur wire:model="focusModal">
         <div class="container mx-auto my-10 overflow-x-auto">
             <table class="w-full text-sm text-left text-gray-500 rtl:text-right dark:text-gray-400">
                 <thead class="text-xs text-gray-700 uppercase bg-gray-50 dark:bg-gray-700 dark:text-gray-400">
@@ -154,10 +154,10 @@
                 {{-- <x-button primary label="save" right-icon="save" wire:click='createOrder' green /> --}}
             </div>
         </x-slot>
-    </x-modal.card>
+    </x-modal-card>
 
     {{-- Compare with other gram --}}
-    <x-modal.card title="' {{ $product->shape->name }} ' အတွက် အခြား အရောင်းခန့်မှန်းချက်များ" blur
+    <x-modal-card title="' {{ $product->shape->name }} ' အတွက် အခြား အရောင်းခန့်မှန်းချက်များ" blur
         wire:model="compareFocusModal">
         <div class="container mx-auto my-10 overflow-x-auto">
             <table class="w-full text-sm text-left text-gray-500 rtl:text-right dark:text-gray-400">
@@ -235,7 +235,7 @@
                 {{-- <x-button primary label="save" right-icon="save" wire:click='createOrder' green /> --}}
             </div>
         </x-slot>
-    </x-modal.card>
+    </x-modal-card>
 
     {{-- Sale  --}}
     <x-modal wire:model="saleModal">

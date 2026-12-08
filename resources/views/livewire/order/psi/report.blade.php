@@ -292,7 +292,7 @@
         </div>
     </div>
 
-    <x-modal.card title="Manual (မြန်မာ)" blur wire:model="manualModal" max-width="3xl">
+    <x-modal-card title="Manual (မြန်မာ)" blur wire:model="manualModal" max-width="3xl">
         <div class="space-y-3 text-sm text-gray-700">
             <div class="font-semibold text-gray-900">အဓိပ္ပါယ် (Conditions)</div>
             <div class="space-y-1">
@@ -324,6 +324,6 @@
                 <x-button flat label="Close" wire:click="$set('manualModal', false)" />
             </div>
         </x-slot>
-    </x-modal.card>
+    </x-modal-card>
 
 </div>

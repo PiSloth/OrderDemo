@@ -125,7 +125,7 @@
         </table>
     </div>
 
-    <x-modal.card title="Arrival" blur wire:model="arrivalModal">
+    <x-modal-card title="Arrival" blur wire:model="arrivalModal">
         <x-input type="number" label="Arrival Qty" wire:model.live='arrival_qty' placeholder="input number" />
 
         @if ($skip == false)
@@ -149,6 +149,6 @@
                 </div>
             </div>
         </x-slot>
-    </x-modal.card>
+    </x-modal-card>
 
 </div>

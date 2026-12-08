@@ -97,7 +97,7 @@
         </x-card>
     </x-modal>
 
-    <x-modal.card title="Filter" wire:model="filterModal">
+    <x-modal-card title="Filter" wire:model="filterModal">
         <div>
             <x-datetime-picker wire:model.live.debounce="sale_history_date" without-time='true' label="Date"
                 placeholder="Now" />
@@ -114,10 +114,10 @@
                 </select>
             @endcan
         </div>
-    </x-modal.card>
+    </x-modal-card>
 
     {{-- Daily Sale HISTORY MODAL --}}
-    <x-modal.card title="Sale Data input histories" blur wire:model="historyModal">
+    <x-modal-card title="Sale Data input histories" blur wire:model="historyModal">
         <div class="max-h-96 overflow-y-auto">
             <table class="w-full text-sm text-left text-gray-500 rtl:text-right dark:text-gray-400">
                 <thead
@@ -154,7 +154,7 @@
                 </tbody>
             </table>
         </div>
-    </x-modal.card>
+    </x-modal-card>
 
     {{-- Sale  --}}
     <x-modal wire:model="editSaleRecordModal">

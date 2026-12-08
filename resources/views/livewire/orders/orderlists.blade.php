@@ -12,7 +12,7 @@
         </div>
     </div>
     <div>
-        <x-modal.card title="Filter" name="filter" wire:model='filter'>
+        <x-modal-card title="Filter" name="filter" wire:model='filter'>
 
             <div class="grid gap-5 mb-5 md:grid-cols-5">
                 <div>
@@ -74,7 +74,7 @@
                         class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" />
                 </div>
             </div>
-        </x-modal.card>
+        </x-modal-card>
     </div>
     {{-- Filter block for order list  --}}
 

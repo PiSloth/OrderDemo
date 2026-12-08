@@ -88,7 +88,7 @@
         <img src="{{ asset('/storage/' . $image) }}" alt="product image" />
     </x-modal>
     {{-- Daily Sale HISTORY MODAL --}}
-    <x-modal.card title="Stock update histories" blur wire:model="historyModal">
+    <x-modal-card title="Stock update histories" blur wire:model="historyModal">
         <table class="w-full text-sm text-left text-gray-500 rtl:text-right dark:text-gray-400">
             <thead class="text-xs text-gray-700 uppercase bg-gray-50 dark:bg-gray-700 dark:text-gray-400">
                 <tr>
@@ -138,7 +138,7 @@
                 @endforelse
             </tbody>
         </table>
-    </x-modal.card>
+    </x-modal-card>
 </div>
 <script>
     Livewire.on('openModal', (name) => {
