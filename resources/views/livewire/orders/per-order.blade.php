@@ -176,7 +176,7 @@
     <div class="flex gap-2 mt-4 mb-2 ">
         <div>
             <x-badge sky class="absolute w-3 h-4 -ml-1" rounded primary label="{{ $comments }}" />
-            <x-button flat positive icon="chat-alt-2" label="Comments" @click="$openModal('commentModal')"></x-button>
+            <x-button flat positive icon="chat-bubble-left-right" label="Comments" @click="$openModal('commentModal')"></x-button>
         </div>
         <x-button flat info icon="clock" label="History" @click="$openModal('historyModal')"></x-button>
         @if ($order->status_id !== 8 && $order->status_id !== 7 && Gate::allows('isCanceller'))

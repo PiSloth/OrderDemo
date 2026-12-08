@@ -246,7 +246,7 @@
                                         <x-badge amber class="absolute w-3 h-4 -ml-1" rounded primary
                                             label="{{ $card['message_count'] }}" />
                                         <x-button wire:click="openTitle({{ $card['title']->id }})" sm positive
-                                            icon="chat-alt-2" label="" />
+                                            icon="chat-bubble-left-right" label="" />
 
                                         @if ($card['unread_message_count'] > 0)
                                             <span

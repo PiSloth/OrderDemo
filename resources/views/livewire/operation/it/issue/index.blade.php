@@ -382,7 +382,7 @@
             {{-- <textarea wire:model.defer="message" rows="2" class="w-full rounded-xl border px-3 py-2"
                     placeholder="Add discussion message"></textarea> --}}
             {{-- <button wire:click="addMessage" class="rounded-xl border px-4 py-2 text-sm">Add Message</button> --}}
-            <x-button icon="chat-alt-2" label="Add Message" class="px-4 py-2 text-sm"
+            <x-button icon="chat-bubble-left-right" label="Add Message" class="px-4 py-2 text-sm"
                 wire:click="openMessageModal" />
             {{-- <x-icon name="chat-alt-2" class="inline h-5 w-5 text-slate-500" wire:click="openMessageModal" /> --}}
         </div>
