@@ -44,13 +44,13 @@
             <a href="{{ route('document.email-list.export', request()->query()) }}"
                 class="inline-flex items-center justify-center w-10 h-10 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                 title="Export">
-                <x-icon name="download" class="w-5 h-5" />
+                <x-icon name="arrow-down-tray" class="w-5 h-5" />
             </a>
 
             <button type="button" @click="importOpen = true"
                 class="inline-flex items-center justify-center w-10 h-10 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                 title="Import">
-                <x-icon name="upload" class="w-5 h-5" />
+                <x-icon name="arrow-up-tray" class="w-5 h-5" />
             </button>
            
 
@@ -99,7 +99,7 @@
                     <button type="button" @click="importOpen = false"
                         class="inline-flex items-center justify-center w-9 h-9 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                         aria-label="Close import modal">
-                        <x-icon name="x" class="w-5 h-5" />
+                        <x-icon name="x-mark" class="w-5 h-5" />
                     </button>
                 </div>
 
@@ -153,7 +153,7 @@
                 <button type="button" @click="formOpen = false"
                     class="inline-flex items-center justify-center w-9 h-9 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                     aria-label="Close form">
-                    <x-icon name="x" class="w-5 h-5" />
+                    <x-icon name="x-mark" class="w-5 h-5" />
                 </button>
             </div>
         </div>
@@ -248,7 +248,7 @@
                     <button type="button" @click="tagsOpen = false; if ($wire?.cancelEditTag) { $wire.cancelEditTag(); }"
                         class="inline-flex items-center justify-center w-9 h-9 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                         aria-label="Close tags modal">
-                        <x-icon name="x" class="w-5 h-5" />
+                        <x-icon name="x-mark" class="w-5 h-5" />
                     </button>
                 </div>
 
@@ -306,7 +306,7 @@
                                                 <button type="button" wire:click="$set('tag_id', '{{ $tag->id }}')"
                                                     class="inline-flex items-center justify-center w-8 h-8 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                                                     title="Filter">
-                                                    <x-icon name="filter" class="w-4 h-4" />
+                                                    <x-icon name="funnel" class="w-4 h-4" />
                                                 </button>
                                                 <button type="button" wire:click="openEditTag({{ $tag->id }})"
                                                     class="inline-flex items-center justify-center w-8 h-8 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
@@ -364,7 +364,7 @@
                                 class="inline-flex items-center justify-center w-10 h-10 border rounded-md dark:border-slate-600"
                                 :class="isCopied('copy-to') ? 'border-green-500 bg-green-50 text-green-700 dark:bg-green-900/20 dark:text-green-300' : 'border-slate-300 text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700'"
                                 title="Copy">
-                                <span x-show="!isCopied('copy-to')"><x-icon name="duplicate" class="w-5 h-5" /></span>
+                                <span x-show="!isCopied('copy-to')"><x-icon name="document-duplicate" class="w-5 h-5" /></span>
                                 <span x-show="isCopied('copy-to')"><x-icon name="share" class="w-5 h-5" /></span>
                             </button>
                             <button type="button" wire:click="clearTo"
@@ -401,7 +401,7 @@
                                 class="inline-flex items-center justify-center w-10 h-10 border rounded-md dark:border-slate-600"
                                 :class="isCopied('copy-cc') ? 'border-green-500 bg-green-50 text-green-700 dark:bg-green-900/20 dark:text-green-300' : 'border-slate-300 text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700'"
                                 title="Copy">
-                                <span x-show="!isCopied('copy-cc')"><x-icon name="duplicate" class="w-5 h-5" /></span>
+                                <span x-show="!isCopied('copy-cc')"><x-icon name="document-duplicate" class="w-5 h-5" /></span>
                                 <span x-show="isCopied('copy-cc')"><x-icon name="share" class="w-5 h-5" /></span>
                             </button>
                             <button type="button" wire:click="clearCc"
@@ -449,7 +449,7 @@
                                         class="inline-flex items-center justify-center w-8 h-8 border rounded-md dark:border-slate-600"
                                         :class="isCopied('copy-email-{{ $row->id }}') ? 'border-green-500 bg-green-50 text-green-700 dark:bg-green-900/20 dark:text-green-300' : 'border-slate-300 text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700'"
                                         title="Copy">
-                                        <span x-show="!isCopied('copy-email-{{ $row->id }}')"><x-icon name="duplicate" class="w-4 h-4" /></span>
+                                        <span x-show="!isCopied('copy-email-{{ $row->id }}')"><x-icon name="document-duplicate" class="w-4 h-4" /></span>
                                         <span x-show="isCopied('copy-email-{{ $row->id }}')"><x-icon name="share" class="w-4 h-4" /></span>
                                     </button>
                                 </div>
@@ -489,13 +489,13 @@
                                             class="inline-flex items-center justify-center w-8 h-8 border rounded-md border-slate-300 text-amber-600 hover:bg-amber-50 hover:text-amber-700 dark:border-slate-600 dark:hover:bg-amber-900/20"
                                             title="Archive"
                                             onclick="if(!confirm('Archive this entry?')){event.preventDefault();event.stopImmediatePropagation();}">
-                                            <x-icon name="archive" class="w-4 h-4" />
+                                            <x-icon name="archive-box" class="w-4 h-4" />
                                         </button>
                                     @else
                                         <button type="button" wire:click="restore({{ $row->id }})"
                                             class="inline-flex items-center justify-center w-8 h-8 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                                             title="Restore">
-                                            <x-icon name="refresh" class="w-4 h-4" />
+                                            <x-icon name="arrow-path" class="w-4 h-4" />
                                         </button>
                                         <button type="button" wire:click="deletePermanently({{ $row->id }})"
                                             class="inline-flex items-center justify-center w-8 h-8 border rounded-md border-slate-300 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-slate-600 dark:hover:bg-red-900/20"
@@ -538,7 +538,7 @@
                     <button type="button" @click="editOpen = false; $wire.closeEdit()"
                         class="inline-flex items-center justify-center w-9 h-9 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                         aria-label="Close edit modal">
-                        <x-icon name="x" class="w-5 h-5" />
+                        <x-icon name="x-mark" class="w-5 h-5" />
                     </button>
                 </div>
 

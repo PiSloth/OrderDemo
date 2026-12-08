@@ -20,7 +20,7 @@
 
             <a wire:navigate href="{{ route('jewelry.groups.index') }}"
                 class="inline-flex items-center px-4 py-2 text-sm font-medium text-white rounded-md bg-primary-600 hover:bg-primary-700">
-                <x-icon name="clipboard-list" class="w-4 h-4 mr-2" />
+                <x-icon name="clipboard-document-list" class="w-4 h-4 mr-2" />
                 Groups
             </a>
         </div>

@@ -2,7 +2,7 @@
     <div class="flex justify-between mb-4">
 
         {{-- <div class="self-end">
-            <x-button outline sky label="Filter" icon="filter" onclick="$openModal('filter')"></x-button>
+            <x-button outline sky label="Filter" icon="funnel" onclick="$openModal('filter')"></x-button>
         </div> --}}
 
         <div class="flex gap-2 ">

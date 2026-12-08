@@ -20,7 +20,7 @@
                 <span
                     class="text-sm text-gray-700 dark:text-gray-300">{{ \Carbon\Carbon::parse($sale_history_date)->format('M j') }}
                     နေ့၏ မှတ်တမ်း</span>
-                <x-button label="Filter" icon="filter" @click="$openModal('filterModal')" class="whitespace-nowrap" />
+                <x-button label="Filter" icon="funnel" @click="$openModal('filterModal')" class="whitespace-nowrap" />
             </div>
         </div>
     </div>
@@ -89,7 +89,7 @@
                         wire:click='initializeSaleHsitory({{ $dailySale->stock_id }})' />
                     <div class="flex justify-end gap-x-3">
                         <x-button flat label="Cancel" x-on:click="close" />
-                        <x-button primary label="Save" right-icon="save" wire:click='updateSale'
+                        <x-button primary label="Save" right-icon="arrow-down-on-square" wire:click='updateSale'
                             wire:loading.attr="disabled" />
                     </div>
                 </div>
@@ -169,7 +169,7 @@
             <x-slot name="footer">
                 <div class="flex justify-end gap-x-4">
                     <x-button flat label="Cancel" x-on:click="close" />
-                    <x-button primary label="save" right-icon="save" wire:click='updateSale' green />
+                    <x-button primary label="save" right-icon="arrow-down-on-square" wire:click='updateSale' green />
                 </div>
             </x-slot>
         </x-card>

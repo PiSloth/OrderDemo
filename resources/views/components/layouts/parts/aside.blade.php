@@ -134,7 +134,7 @@
             <!-- Untitled UI Compact Search Box -->
             <div class="mb-2">
                 <div class="flex items-center h-[38px] px-2.5 bg-white dark:bg-slate-900/60 border border-slate-300 dark:border-slate-700 rounded-lg shadow-sm focus-within:border-purple-600 focus-within:ring-2 focus-within:ring-purple-500/20 transition-all">
-                    <x-icon name="search" class="w-4 h-4 text-slate-400 flex-shrink-0" />
+                    <x-icon name="magnifying-glass" class="w-4 h-4 text-slate-400 flex-shrink-0" />
                     <input type="text" x-model="search" placeholder="Search"
                         class="w-full bg-transparent border-0 p-0 ml-2 text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-0">
                     <kbd class="text-[11px] font-medium text-slate-400 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 ml-1 font-mono">⌘K</kbd>
@@ -151,7 +151,7 @@
                 </button>
                 <a href="{{ route('jewelry.sales.invoices.index') }}"
                     class="w-full flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 py-2 px-2.5 text-[11px] font-semibold text-slate-900 dark:text-slate-100 shadow-sm transition hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 whitespace-nowrap">
-                    <x-icon name="search" class="w-3.5 h-3.5 flex-shrink-0" />
+                    <x-icon name="magnifying-glass" class="w-3.5 h-3.5 flex-shrink-0" />
                     <span>Voucher ပျောက်</span>
                 </a>
             </div>
@@ -177,7 +177,7 @@
                         class="w-full flex items-center justify-between p-2 text-sm font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                         x-bind:class="openGroup === 'performance' ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'">
                         <span class="flex items-center">
-                            <x-icon name="trending-up" class="w-5 h-5 text-slate-400" />
+                            <x-icon name="arrow-trending-up" class="w-5 h-5 text-slate-400" />
                             <span class="ml-3">Performance</span>
                         </span>
                         <x-icon name="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"
@@ -201,7 +201,7 @@
                         class="w-full flex items-center justify-between p-2 text-sm font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                         x-bind:class="openGroup === 'order' ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'">
                         <span class="flex items-center">
-                            <x-icon name="clipboard-list" class="w-5 h-5 text-slate-400" />
+                            <x-icon name="clipboard-document-list" class="w-5 h-5 text-slate-400" />
                             <span class="ml-3">Order</span>
                         </span>
                         <x-icon name="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"
@@ -286,7 +286,7 @@
                         class="w-full flex items-center justify-between p-2 text-sm font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                         x-bind:class="openGroup === 'psi' ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'">
                         <span class="flex items-center">
-                            <x-icon name="view-grid" class="w-5 h-5 text-slate-400" />
+                            <x-icon name="squares-2x2" class="w-5 h-5 text-slate-400" />
                             <span class="ml-3">PSI</span>
                         </span>
                         <x-icon name="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"
@@ -334,7 +334,7 @@
                         class="w-full flex items-center justify-between p-2 text-sm font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                         x-bind:class="openGroup === 'kpi' ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'">
                         <span class="flex items-center">
-                            <x-icon name="clipboard-check" class="w-5 h-5 text-slate-400" />
+                            <x-icon name="clipboard-document-check" class="w-5 h-5 text-slate-400" />
                             <span class="ml-3">KPI Tasks</span>
                         </span>
                         <div class="flex items-center gap-1.5">
@@ -417,7 +417,7 @@
                         class="w-full flex items-center justify-between p-2 text-sm font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                         x-bind:class="openGroup === 'operation' ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'">
                         <span class="flex items-center">
-                            <x-icon name="database" class="w-5 h-5 text-slate-400" />
+                            <x-icon name="circle-stack" class="w-5 h-5 text-slate-400" />
                             <span class="ml-3">ERP Issue</span>
                         </span>
                         <x-icon name="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"
@@ -561,7 +561,7 @@
                         class="w-full flex items-center justify-between p-2 text-sm font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                         x-bind:class="openGroup === 'whiteboard' ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'">
                         <span class="flex items-center">
-                            <x-icon name="desktop-computer" class="w-5 h-5 text-slate-400" />
+                            <x-icon name="computer-desktop" class="w-5 h-5 text-slate-400" />
                             <span class="ml-3">Whiteboard</span>
                         </span>
                         <x-icon name="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"
@@ -713,7 +713,7 @@
                         class="w-full flex items-center justify-between p-2 text-sm font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                         x-bind:class="openGroup === 'office-asset' ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'">
                         <span class="flex items-center">
-                            <x-icon name="desktop-computer" class="w-5 h-5 text-slate-400" />
+                            <x-icon name="computer-desktop" class="w-5 h-5 text-slate-400" />
                             <span class="ml-3">Office Asset</span>
                         </span>
                         <x-icon name="chevron-down" class="w-4 h-4 text-slate-400 transition-transform duration-200"

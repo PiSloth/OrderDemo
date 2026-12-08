@@ -6,7 +6,7 @@
         <button type="button" x-on:click="sidebarOpen = true"
             class="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-md border border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
             aria-label="Open files panel">
-            <x-icon name="menu" class="w-5 h-5" />
+            <x-icon name="bars-3" class="w-5 h-5" />
             Files
         </button>
     </div>

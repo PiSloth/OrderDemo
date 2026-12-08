@@ -1,8 +1,8 @@
 <div>
     <div class="flex flex-wrap gap-4">
-        {{-- <x-button href="{{ route('oos') }}" label="OoS" negative icon="view-grid-add" wire:navigate /> --}}
-        <x-button href="{{ route('psi_product') }}" label="new PSI Product" green icon="view-grid-add" wire:navigate />
-        <x-button href="{{ route('psi-report') }}" label="report" teal icon="view-grid-add" wire:navigate />
+        {{-- <x-button href="{{ route('oos') }}" label="OoS" negative icon="squares-plus" wire:navigate /> --}}
+        <x-button href="{{ route('psi_product') }}" label="new PSI Product" green icon="squares-plus" wire:navigate />
+        <x-button href="{{ route('psi-report') }}" label="report" teal icon="squares-plus" wire:navigate />
         {{-- <x-button href="{{ route('stock-update') }}" label="Stock" positive icon="truck" wire:navigate /> --}}
 
         {{-- Marketing --}}
@@ -62,7 +62,7 @@
                     <span class="group-hover:text-red-700">
                         {{ $data['name'] }}
                     </span>
-                    {{-- <x-icon name="x"
+                    {{-- <x-icon name="x-mark"
                         class="hidden w-4 h-4 mt-1 text-red-400 border-gray-300 rounded group-hover:block hover:border hover:text-red-800" /> --}}
                 </div>
             @endforeach
@@ -80,7 +80,7 @@
             </x-select>
         </div>
         <div>
-            <x-button id="save" icon="save" wire:click='selectTag' />
+            <x-button id="save" icon="arrow-down-on-square" wire:click='selectTag' />
         </div>
     </div>
     {{-- ! tempoary off Hash Tag Filter  --}}
@@ -1077,7 +1077,7 @@
                             </div>
 
                             <div class="flex justify-end">
-                                <x-button sm positive icon="download" label="Export Excel"
+                                <x-button sm positive icon="arrow-down-tray" label="Export Excel"
                                     wire:click="exportStockoutMonthlyReport" wire:loading.attr="disabled" />
                             </div>
                         </div>
@@ -1372,7 +1372,7 @@
             {{-- <div class="flex gap-2 text-blue-400 text-md flex-warp opacity-80">
             @foreach ($tags as $data)
                 <div class="flex gap-1 cursor-pointer group">#<span
-                        class="group-hover:text-blue-700">{{ $data->hashtag->name }}</span> <x-icon name="x"
+                        class="group-hover:text-blue-700">{{ $data->hashtag->name }}</span> <x-icon name="x-mark"
                         class="hidden w-4 h-4 mt-1 text-red-400 border-gray-300 rounded group-hover:block hover:border hover:text-red-800" />
                 </div>
             @endforeach
@@ -1396,7 +1396,7 @@
                         </x-slot>
                     </x-select>
                     <div>
-                        <x-button id="save" icon="save" wire:click='addTagToProduct' />
+                        <x-button id="save" icon="arrow-down-on-square" wire:click='addTagToProduct' />
                     </div>
                 </div>
 
@@ -1509,8 +1509,8 @@
                             wire:navigate><span>Order</span>
                         </a>
                         @if ($orderCount)
-                            {{-- <x-icon name="arrow-narrow-right" class="w-5 h-5" solid /> --}}
-                            <x-button flat blue right-icon="arrow-narrow-right" @click="$openModal('orderModal')"
+                            {{-- <x-icon name="arrow-long-right" class="w-5 h-5" solid /> --}}
+                            <x-button flat blue right-icon="arrow-long-right" @click="$openModal('orderModal')"
                                 class="underline">
                                 Order found
                                 {{ $orderCount }}</x-button>

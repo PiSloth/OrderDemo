@@ -89,7 +89,7 @@
     {{-- <div class="grid w-full grid-cols-2 gap-2 mt-8 md:w-1/2">
         <x-input type="date" label="Date" wire:model.live='sale_date' placeholder="Sale Date" />
         <x-input placeholder="input sale quantity" label="Quantity" wire:model='sale_quantity' />
-        <x-button blue wire:click='saleUpdate' icon="save">save</x-button>
+        <x-button blue wire:click='saleUpdate' icon="arrow-down-on-square">save</x-button>
     </div> --}}
 
     {{-- Foucs HISTORY MODAL --}}
@@ -149,9 +149,9 @@
                 <x-button outline sky label="Fous သတ်မှတ်ခြင်း" x-on:click="$openModal('compareFocusModal')" />
                 {{-- <div class="flex">
                     <x-input placeholder="per/day" label="Sale Focus/ day" wire:model.live='focus_quantity' />
-                    <x-button class="mt-6 ms-4" icon="save" label="save" outline green wire:click='focusSave' />
+                    <x-button class="mt-6 ms-4" icon="arrow-down-on-square" label="save" outline green wire:click='focusSave' />
                 </div> --}}
-                {{-- <x-button primary label="save" right-icon="save" wire:click='createOrder' green /> --}}
+                {{-- <x-button primary label="save" right-icon="arrow-down-on-square" wire:click='createOrder' green /> --}}
             </div>
         </x-slot>
     </x-modal-card>
@@ -229,10 +229,10 @@
                 <div class="flex">
                     <x-input placeholder="per/day" label="Focus for {{ $product->weight }} g"
                         wire:model.live='focus_quantity' />
-                    <x-button class="mt-6 ms-4" icon="save" label="save" outline green
+                    <x-button class="mt-6 ms-4" icon="arrow-down-on-square" label="save" outline green
                         wire:click='focusSave' />
                 </div>
-                {{-- <x-button primary label="save" right-icon="save" wire:click='createOrder' green /> --}}
+                {{-- <x-button primary label="save" right-icon="arrow-down-on-square" wire:click='createOrder' green /> --}}
             </div>
         </x-slot>
     </x-modal-card>
@@ -248,7 +248,7 @@
             <x-slot name="footer">
                 <div class="flex justify-end gap-x-4">
                     <x-button flat label="Cancel" x-on:click="close" />
-                    <x-button primary label="save" right-icon="save" wire:click='saleUpdate' green />
+                    <x-button primary label="save" right-icon="arrow-down-on-square" wire:click='saleUpdate' green />
                 </div>
             </x-slot> --}}
         </x-card>

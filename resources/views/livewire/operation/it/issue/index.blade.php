@@ -384,7 +384,7 @@
             {{-- <button wire:click="addMessage" class="rounded-xl border px-4 py-2 text-sm">Add Message</button> --}}
             <x-button icon="chat-bubble-left-right" label="Add Message" class="px-4 py-2 text-sm"
                 wire:click="openMessageModal" />
-            {{-- <x-icon name="chat-alt-2" class="inline h-5 w-5 text-slate-500" wire:click="openMessageModal" /> --}}
+            {{-- <x-icon name="chat-bubble-left-right" class="inline h-5 w-5 text-slate-500" wire:click="openMessageModal" /> --}}
         </div>
 
         <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">

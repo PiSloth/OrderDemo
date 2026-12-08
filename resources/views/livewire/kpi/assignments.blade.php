@@ -377,7 +377,7 @@
             {{-- <x-slot name="footer">
                 <div class="flex justify-end gap-x-4">
                     <x-button flat label="Cancel" x-on:click="close" />
-                    <x-button primary label="save" right-icon="save" wire:click='updateSale' green />
+                    <x-button primary label="save" right-icon="arrow-down-on-square" wire:click='updateSale' green />
                 </div>
             </x-slot> --}}
         </x-card>

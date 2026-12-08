@@ -13,7 +13,7 @@
                     <button type="button" x-on:click="$dispatch('tree-close')"
                         class="inline-flex items-center justify-center w-9 h-9 rounded-md border border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
                         aria-label="Close files panel">
-                        <x-icon name="x" class="w-5 h-5" />
+                        <x-icon name="x-mark" class="w-5 h-5" />
                     </button>
                 @endif
 

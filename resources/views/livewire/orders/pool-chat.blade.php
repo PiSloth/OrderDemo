@@ -32,7 +32,7 @@
                                     wire:click="complete_pool({{ $chatpool->id }},{{ $chatpool->order->status_id }},{{ $chatpool->status_id }})"
                                     positive class="bg-emerald-700 text-white px-2 py-1.5 rounded text-sm">Success</button>
                             @else
-                                <x-mini-button rounded 2xs icon="x" outline rose
+                                <x-mini-button rounded 2xs icon="x-mark" outline rose
                                     onclick="$openModal('{{ $chatpool->id }}{{ $chatpool->order_id }}')" />
                             @endif
 

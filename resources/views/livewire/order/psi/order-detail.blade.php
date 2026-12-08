@@ -2,13 +2,13 @@
     {{-- @dd($product) --}}
     <div class="flex px-1 py-2 mb-2 text-sm bg-yellow-100 rounded">
         <a href="{{ route('mainboard') }}" wire:navigate class="underline hover:text-blue-500">Product Dashboard</a>
-        <x-icon name="arrow-narrow-right" class="w-5 h-5" solid />
+        <x-icon name="arrow-long-right" class="w-5 h-5" solid />
         <a href="{{ route('focus', ['brch' => $branch_id, 'prod' => $product_id]) }}" wire:navigate
             class="underline hover:text-blue-500">Focus</a>
-        <x-icon name="arrow-narrow-right" class="w-5 h-5" solid />
+        <x-icon name="arrow-long-right" class="w-5 h-5" solid />
         <a href="{{ route('order_detail', ['prod' => $product_id, 'brch' => $branch_id]) }}" wire:navigate
             class="underline hover:text-blue-500">Order</a>
-        <x-icon name="arrow-narrow-right" class="w-5 h-5" solid />
+        <x-icon name="arrow-long-right" class="w-5 h-5" solid />
         <a href="#" class="font-bold">Detial</a>
     </div>
     <span class="uppercase">{{ $order->user->branch->name }}</span>

@@ -77,14 +77,14 @@
         <div class="flex items-center gap-2">
             {{-- <button type="button" @click="importOpen = true"
                 class="inline-flex items-center px-3 py-2 text-sm font-medium text-white rounded-md bg-primary-600 hover:bg-primary-700">
-                <x-icon name="upload" class="w-4 h-4 mr-2" />
+                <x-icon name="arrow-up-tray" class="w-4 h-4 mr-2" />
                 Import Excel
             </button> --}}
 
             <button type="button" @click="commentsOpen = true"
                 class="relative inline-flex items-center justify-center w-10 h-10 border rounded-md border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
                 aria-label="Open comments">
-                <x-icon name="annotation" class="w-5 h-5" />
+                <x-icon name="chat-bubble-bottom-center-text" class="w-5 h-5" />
                 @if ($commentCount > 0)
                     <span
                         class="absolute -top-1.5 -right-1.5 inline-flex min-w-[18px] items-center justify-center rounded-full bg-primary-600 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-white">
@@ -135,7 +135,7 @@
                     <button type="button" @click="commentsOpen = false"
                         class="inline-flex items-center justify-center w-9 h-9 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                         aria-label="Close comments modal">
-                        <x-icon name="x" class="w-5 h-5" />
+                        <x-icon name="x-mark" class="w-5 h-5" />
                     </button>
                 </div>
 
@@ -287,7 +287,7 @@
                     <button type="button" @click="importOpen = false"
                         class="inline-flex items-center justify-center w-9 h-9 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                         aria-label="Close import modal">
-                        <x-icon name="x" class="w-5 h-5" />
+                        <x-icon name="x-mark" class="w-5 h-5" />
                     </button>
                 </div>
 
@@ -515,7 +515,7 @@
                                         class="inline-flex items-center justify-center w-8 h-8 border rounded-md dark:border-slate-600"
                                         :class="isCopied('copy-{{ $bKey }}-id') ? 'border-green-500 bg-green-50 text-green-700 dark:bg-green-900/20 dark:text-green-300' : 'border-slate-300 text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700'"
                                         title="Copy">
-                                        <span x-show="!isCopied('copy-{{ $bKey }}-id')"><x-icon name="duplicate" class="w-4 h-4" /></span>
+                                        <span x-show="!isCopied('copy-{{ $bKey }}-id')"><x-icon name="document-duplicate" class="w-4 h-4" /></span>
                                         <span x-show="isCopied('copy-{{ $bKey }}-id')"><x-icon name="share" class="w-4 h-4" /></span>
                                     </button> --}}
                                 </div>
@@ -537,7 +537,7 @@
                                             'border-slate-300 text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700'"
                                         title="Copy">
                                         <span x-show="!isCopied('copy-{{ $bKey }}-pn')"><x-icon
-                                                name="duplicate" class="w-4 h-4" /></span>
+                                                name="document-duplicate" class="w-4 h-4" /></span>
                                         <span x-show="isCopied('copy-{{ $bKey }}-pn')"><x-icon name="share"
                                                 class="w-4 h-4" /></span>
                                     </button>
@@ -552,7 +552,7 @@
                                                 'text-green-700 dark:text-green-300' :
                                                 'text-slate-600 dark:text-slate-200'">
                                             <span x-show="!isCopied('copy-{{ $bKey }}-cnt')"><x-icon
-                                                    name="duplicate" class="w-4 h-4" /></span>
+                                                    name="document-duplicate" class="w-4 h-4" /></span>
                                             <span x-show="isCopied('copy-{{ $bKey }}-cnt')"><x-icon
                                                     name="share" class="w-4 h-4" /></span>
                                         </span>
@@ -605,7 +605,7 @@
                                         <span>{{ $bw }}</span>
                                         <span class="inline-flex items-center justify-center w-5 h-5">
                                             <span x-show="!isCopied('copy-{{ $bKey }}-tw')"><x-icon
-                                                    name="duplicate" class="w-4 h-4" /></span>
+                                                    name="document-duplicate" class="w-4 h-4" /></span>
                                             <span x-show="isCopied('copy-{{ $bKey }}-tw')"><x-icon
                                                     name="share" class="w-4 h-4" /></span>
                                         </span>
@@ -625,7 +625,7 @@
                                         <span>{{ $bded }}</span>
                                         <span class="inline-flex items-center justify-center w-5 h-5">
                                             <span x-show="!isCopied('copy-{{ $bKey }}-ded')"><x-icon
-                                                    name="duplicate" class="w-4 h-4" /></span>
+                                                    name="document-duplicate" class="w-4 h-4" /></span>
                                             <span x-show="isCopied('copy-{{ $bKey }}-ded')"><x-icon
                                                     name="share" class="w-4 h-4" /></span>
                                         </span>
@@ -645,7 +645,7 @@
                                         <span>{{ $blabor }}</span>
                                         <span class="inline-flex items-center justify-center w-5 h-5">
                                             <span x-show="!isCopied('copy-{{ $bKey }}-labor')"><x-icon
-                                                    name="duplicate" class="w-4 h-4" /></span>
+                                                    name="document-duplicate" class="w-4 h-4" /></span>
                                             <span x-show="isCopied('copy-{{ $bKey }}-labor')"><x-icon
                                                     name="share" class="w-4 h-4" /></span>
                                         </span>
@@ -665,7 +665,7 @@
                                         <span>{{ $bkg }}</span>
                                         <span class="inline-flex items-center justify-center w-5 h-5">
                                             <span x-show="!isCopied('copy-{{ $bKey }}-kg')"><x-icon
-                                                    name="duplicate" class="w-4 h-4" /></span>
+                                                    name="document-duplicate" class="w-4 h-4" /></span>
                                             <span x-show="isCopied('copy-{{ $bKey }}-kg')"><x-icon
                                                     name="share" class="w-4 h-4" /></span>
                                         </span>
@@ -686,7 +686,7 @@
                                         <span>{{ $bstone }}</span>
                                         <span class="inline-flex items-center justify-center w-5 h-5">
                                             <span x-show="!isCopied('copy-{{ $bKey }}-stone')"><x-icon
-                                                    name="duplicate" class="w-4 h-4" /></span>
+                                                    name="document-duplicate" class="w-4 h-4" /></span>
                                             <span x-show="isCopied('copy-{{ $bKey }}-stone')"><x-icon
                                                     name="share" class="w-4 h-4" /></span>
                                         </span>
@@ -844,7 +844,7 @@
                                             'border-slate-300 text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700'"
                                         title="Copy">
                                         <span x-show="!isCopied('copy-{{ $iKey }}-pn')"><x-icon
-                                                name="duplicate" class="w-4 h-4" /></span>
+                                                name="document-duplicate" class="w-4 h-4" /></span>
                                         <span x-show="isCopied('copy-{{ $iKey }}-pn')"><x-icon name="share"
                                                 class="w-4 h-4" /></span>
                                     </button>
@@ -909,7 +909,7 @@
                                         <span>{{ $istone }}</span>
                                         <span class="inline-flex items-center justify-center w-5 h-5">
                                             <span x-show="!isCopied('copy-{{ $iKey }}-stone')"><x-icon
-                                                    name="duplicate" class="w-4 h-4" /></span>
+                                                    name="document-duplicate" class="w-4 h-4" /></span>
                                             <span x-show="isCopied('copy-{{ $iKey }}-stone')"><x-icon
                                                     name="share" class="w-4 h-4" /></span>
                                         </span>
@@ -929,7 +929,7 @@
                                         <span>{{ $ipl }}</span>
                                         <span class="inline-flex items-center justify-center w-5 h-5">
                                             <span x-show="!isCopied('copy-{{ $iKey }}-pl')"><x-icon
-                                                    name="duplicate" class="w-4 h-4" /></span>
+                                                    name="document-duplicate" class="w-4 h-4" /></span>
                                             <span x-show="isCopied('copy-{{ $iKey }}-pl')"><x-icon
                                                     name="share" class="w-4 h-4" /></span>
                                         </span>
@@ -949,7 +949,7 @@
                                         <span>{{ $iprofitLabor }}</span>
                                         <span class="inline-flex items-center justify-center w-5 h-5">
                                             <span x-show="!isCopied('copy-{{ $iKey }}-plf')"><x-icon
-                                                    name="duplicate" class="w-4 h-4" /></span>
+                                                    name="document-duplicate" class="w-4 h-4" /></span>
                                             <span x-show="isCopied('copy-{{ $iKey }}-plf')"><x-icon
                                                     name="share" class="w-4 h-4" /></span>
                                         </span>
@@ -969,7 +969,7 @@
                                         <span>{{ $ibc }}</span>
                                         <span class="inline-flex items-center justify-center w-5 h-5">
                                             <span x-show="!isCopied('copy-{{ $iKey }}-bc')"><x-icon
-                                                    name="duplicate" class="w-4 h-4" /></span>
+                                                    name="document-duplicate" class="w-4 h-4" /></span>
                                             <span x-show="isCopied('copy-{{ $iKey }}-bc')"><x-icon
                                                     name="share" class="w-4 h-4" /></span>
                                         </span>

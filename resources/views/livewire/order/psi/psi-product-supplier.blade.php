@@ -50,7 +50,7 @@
             <span class="mt-2 font-semibold">{{ $product->shape->name }}</span>
         </div>
         <div class="content-center w-48 h-56 text-center rounded bg-green-50">
-            <x-button icon="view-grid-add" green flat label="Add another supplier"
+            <x-button icon="squares-plus" green flat label="Add another supplier"
                 @click="$openModal('productSupplierModal')" />
         </div>
         <div class="relative mb-4 overflow-x-auto shadow-md sm:rounded-lg">
@@ -90,8 +90,8 @@
                             @if (!$stockInfo->reorderPoint)
                                 {{ 'Hello' }}
                             @else
-                                <x-button icon="save" @click="$openModal('adjustmentIn')" flat sky />
-                                <x-button icon="save" @click="$openModal('adjustmentOut')" flat red />
+                                <x-button icon="arrow-down-on-square" @click="$openModal('adjustmentIn')" flat sky />
+                                <x-button icon="arrow-down-on-square" @click="$openModal('adjustmentOut')" flat red />
                             @endif
                         </td>
 
@@ -117,7 +117,7 @@
                                 <x-input wire:model='safty_day' placeholder="Update safty day" />
                             </td>
                             <td class="px-6 py-4">
-                                <x-button wire:click='saveSafetyDay' icon="save" flat sky />
+                                <x-button wire:click='saveSafetyDay' icon="arrow-down-on-square" flat sky />
                             </td>
                         </tr>
                         @can('isAGM')
@@ -135,7 +135,7 @@
                                         placeholder="Branch lead day" />
                                 </td>
                                 <td class="px-6 py-4">
-                                    <x-button wire:click='createLeadDay' icon="save" flat sky />
+                                    <x-button wire:click='createLeadDay' icon="arrow-down-on-square" flat sky />
                                 </td>
                             </tr>
                         @endcan
@@ -152,7 +152,7 @@
                                 <x-input type="number" wire:model='display_qty' placeholder="Update display qty" />
                             </td>
                             <td class="px-6 py-4">
-                                <x-button wire:click='saveDisplayQty' icon="save" flat sky />
+                                <x-button wire:click='saveDisplayQty' icon="arrow-down-on-square" flat sky />
                             </td>
                         </tr>
                         <tr
@@ -168,7 +168,7 @@
                                 {{-- <x-input wire:model='safty_day' /> --}}
                             </td>
                             <td class="px-6 py-4">
-                                {{-- <x-button icon="save" flat sky /> --}}
+                                {{-- <x-button icon="arrow-down-on-square" flat sky /> --}}
                             </td>
                         </tr>
                         <tr
@@ -188,7 +188,7 @@
                                 <p>
                             </td>
                             <td class="px-6 py-4">
-                                {{-- <x-button icon="save" flat sky /> --}}
+                                {{-- <x-button icon="arrow-down-on-square" flat sky /> --}}
                             </td>
                         </tr>
                         <tr
@@ -285,7 +285,7 @@
                             <input type="number" class="px-2 py-1 rounded bg-slate-50" placeholder="Qty" />
                         </td>
                         <td class="px-6 py-4">
-                            <x-button icon="save" green />
+                            <x-button icon="arrow-down-on-square" green />
                         </td>
                     </tr>
                 @endforeach
@@ -512,7 +512,7 @@
                 <x-slot name="footer">
                     <div class="flex justify-end gap-x-4">
                         <x-button flat label="Cancel" x-on:click="close" />
-                        <x-button primary label="save" right-icon="save" wire:click='createProductPrice'
+                        <x-button primary label="save" right-icon="arrow-down-on-square" wire:click='createProductPrice'
                             type="submit" green />
                     </div>
                 </x-slot>
@@ -531,7 +531,7 @@
             <x-slot name="footer">
                 <div class="flex justify-end gap-x-4">
                     <x-button flat label="Cancel" x-on:click="close" />
-                    <x-button primary label="save" right-icon="save" wire:click='createReorderPoint' green />
+                    <x-button primary label="save" right-icon="arrow-down-on-square" wire:click='createReorderPoint' green />
                 </div>
             </x-slot>
         </x-card>
@@ -548,7 +548,7 @@
             <x-slot name="footer">
                 <div class="flex justify-end gap-x-4">
                     <x-button flat label="Cancel" x-on:click="close" />
-                    <x-button primary label="save" right-icon="save" wire:click='adjustmentIn' green />
+                    <x-button primary label="save" right-icon="arrow-down-on-square" wire:click='adjustmentIn' green />
                 </div>
             </x-slot>
         </x-card>
@@ -565,7 +565,7 @@
             <x-slot name="footer">
                 <div class="flex justify-end gap-x-4">
                     <x-button flat label="Cancel" x-on:click="close" />
-                    <x-button primary label="save" right-icon="save" wire:click='adjustmentOut' green />
+                    <x-button primary label="save" right-icon="arrow-down-on-square" wire:click='adjustmentOut' green />
                 </div>
             </x-slot>
         </x-card>
@@ -582,7 +582,7 @@
             <x-slot name="footer">
                 <div class="flex justify-end gap-x-4">
                     <x-button flat label="Cancel" x-on:click="close" />
-                    <x-button primary label="save" right-icon="save" wire:click='createOrder' green />
+                    <x-button primary label="save" right-icon="arrow-down-on-square" wire:click='createOrder' green />
                 </div>
             </x-slot>
         </x-card>

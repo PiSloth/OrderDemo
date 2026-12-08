@@ -33,13 +33,13 @@
                         <a href="{{ route('jewelry.template') }}"
                             class="flex items-center px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700"
                             @click="actionsOpen = false">
-                            <x-icon name="download" class="w-4 h-4 mr-2" />
+                            <x-icon name="arrow-down-tray" class="w-4 h-4 mr-2" />
                             Items Template
                         </a>
                         <a href="{{ route('jewelry.template_external_mapping') }}"
                             class="flex items-center px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700"
                             @click="actionsOpen = false">
-                            <x-icon name="download" class="w-4 h-4 mr-2" />
+                            <x-icon name="arrow-down-tray" class="w-4 h-4 mr-2" />
                             External Template
                         </a>
                     </div>
@@ -49,22 +49,22 @@
                     <div class="py-1">
                         <button type="button" @click="importOpen = true; actionsOpen = false"
                             class="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700">
-                            <x-icon name="upload" class="w-4 h-4 mr-2" />
+                            <x-icon name="arrow-up-tray" class="w-4 h-4 mr-2" />
                             Import Excel
                         </button>
                         <button type="button" @click="updateOpen = true; actionsOpen = false"
                             class="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700">
-                            <x-icon name="refresh" class="w-4 h-4 mr-2" />
+                            <x-icon name="arrow-path" class="w-4 h-4 mr-2" />
                             Update by Barcode
                         </button>
                         <button type="button" @click="externalOpen = true; actionsOpen = false"
                             class="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700">
-                            <x-icon name="refresh" class="w-4 h-4 mr-2" />
+                            <x-icon name="arrow-path" class="w-4 h-4 mr-2" />
                             Update External / Lot
                         </button>
                         <button type="button" @click="exportOpen = true; actionsOpen = false"
                             class="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700">
-                            <x-icon name="download" class="w-4 h-4 mr-2" />
+                            <x-icon name="arrow-down-tray" class="w-4 h-4 mr-2" />
                             Export Items
                         </button>
                     </div>
@@ -74,7 +74,7 @@
                     <div class="py-1">
                         <button type="button" @click="categoryOpen = true; actionsOpen = false"
                             class="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700">
-                            <x-icon name="collection" class="w-4 h-4 mr-2" />
+                            <x-icon name="rectangle-stack" class="w-4 h-4 mr-2" />
                             Categories
                         </button>
                         <button type="button" @click="mappingOpen = true; actionsOpen = false"
@@ -84,7 +84,7 @@
                         </button>
                         <button type="button" @click="qualityOpen = true; actionsOpen = false"
                             class="flex w-full items-center px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700">
-                            <x-icon name="clipboard-list" class="w-4 h-4 mr-2" />
+                            <x-icon name="clipboard-document-list" class="w-4 h-4 mr-2" />
                             Quality List
                         </button>
                         <a wire:navigate href="{{ route('jewelry.dashboard') }}"
@@ -113,7 +113,7 @@
                     <button type="button" @click="qualityOpen = false"
                         class="inline-flex items-center justify-center w-9 h-9 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                         aria-label="Close quality modal">
-                        <x-icon name="x" class="w-5 h-5" />
+                        <x-icon name="x-mark" class="w-5 h-5" />
                     </button>
                 </div>
 
@@ -218,7 +218,7 @@
                     <button type="button" @click="categoryOpen = false"
                         class="inline-flex items-center justify-center w-9 h-9 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                         aria-label="Close category modal">
-                        <x-icon name="x" class="w-5 h-5" />
+                        <x-icon name="x-mark" class="w-5 h-5" />
                     </button>
                 </div>
 
@@ -300,7 +300,7 @@
                     <button type="button" @click="mappingOpen = false"
                         class="inline-flex items-center justify-center w-9 h-9 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                         aria-label="Close mapping modal">
-                        <x-icon name="x" class="w-5 h-5" />
+                        <x-icon name="x-mark" class="w-5 h-5" />
                     </button>
                 </div>
 
@@ -371,7 +371,7 @@
                     <button type="button" @click="importOpen = false"
                         class="inline-flex items-center justify-center w-9 h-9 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                         aria-label="Close import modal">
-                        <x-icon name="x" class="w-5 h-5" />
+                        <x-icon name="x-mark" class="w-5 h-5" />
                     </button>
                 </div>
 
@@ -434,7 +434,7 @@
                     <button type="button" @click="updateOpen = false"
                         class="inline-flex items-center justify-center w-9 h-9 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                         aria-label="Close update modal">
-                        <x-icon name="x" class="w-5 h-5" />
+                        <x-icon name="x-mark" class="w-5 h-5" />
                     </button>
                 </div>
 
@@ -495,7 +495,7 @@
                     <button type="button" @click="externalOpen = false"
                         class="inline-flex items-center justify-center w-9 h-9 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                         aria-label="Close external update modal">
-                        <x-icon name="x" class="w-5 h-5" />
+                        <x-icon name="x-mark" class="w-5 h-5" />
                     </button>
                 </div>
 
@@ -516,7 +516,7 @@
                         <div class="mt-2">
                             <a href="{{ route('jewelry.template_external_mapping') }}"
                                 class="inline-flex items-center text-sm font-medium text-primary-600 hover:underline">
-                                <x-icon name="download" class="w-4 h-4 mr-1" />
+                                <x-icon name="arrow-down-tray" class="w-4 h-4 mr-1" />
                                 Download template
                             </a>
                         </div>
@@ -562,7 +562,7 @@
                     <button type="button" @click="exportOpen = false"
                         class="inline-flex items-center justify-center w-9 h-9 border rounded-md border-slate-300 text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-white"
                         aria-label="Close export modal">
-                        <x-icon name="x" class="w-5 h-5" />
+                        <x-icon name="x-mark" class="w-5 h-5" />
                     </button>
                 </div>
 
@@ -682,7 +682,7 @@
                                 class="px-4 py-2 text-sm font-medium border rounded-md border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700">Close</button>
                             <button type="button" wire:click="exportFilteredItems"
                                 class="inline-flex items-center px-4 py-2 text-sm font-medium text-white rounded-md bg-primary-600 hover:bg-primary-700">
-                                <x-icon name="download" class="w-4 h-4 mr-2" />
+                                <x-icon name="arrow-down-tray" class="w-4 h-4 mr-2" />
                                 Export
                             </button>
                         </div>

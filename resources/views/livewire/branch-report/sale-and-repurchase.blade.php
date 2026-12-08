@@ -53,13 +53,13 @@
                             @if (!is_null($sm['delta_pct']) && $sm['dir'] > 0)
                                 <span
                                     class="inline-flex items-center text-emerald-700 bg-emerald-100/80 dark:text-emerald-300 dark:bg-emerald-900/40 rounded-md px-2 py-0.5 text-xs font-medium">
-                                    <x-icon name="trending-up" class="w-4 h-4 mr-1" />
+                                    <x-icon name="arrow-trending-up" class="w-4 h-4 mr-1" />
                                     {{ number_format($sm['delta_pct'], 1) }}%
                                 </span>
                             @elseif (!is_null($sm['delta_pct']) && $sm['dir'] < 0)
                                 <span
                                     class="inline-flex items-center text-rose-700 bg-rose-100/80 dark:text-rose-300 dark:bg-rose-900/40 rounded-md px-2 py-0.5 text-xs font-medium">
-                                    <x-icon name="trending-down" class="w-4 h-4 mr-1" />
+                                    <x-icon name="arrow-trending-down" class="w-4 h-4 mr-1" />
                                     {{ number_format($sm['delta_pct'], 1) }}%
                                 </span>
                             @elseif (!is_null($sm['delta_pct']))
@@ -134,13 +134,13 @@
                                     @if (!is_null($m['delta_pct']) && $m['dir'] > 0)
                                         <span
                                             class="inline-flex items-center text-emerald-700 bg-emerald-100 dark:text-emerald-300 dark:bg-emerald-900/30 rounded-md px-2 py-0.5 text-xs font-medium shrink-0 whitespace-nowrap">
-                                            <x-icon name="trending-up" class="w-4 h-4 mr-1" />
+                                            <x-icon name="arrow-trending-up" class="w-4 h-4 mr-1" />
                                             {{ number_format($m['delta_pct'], 1) }}%
                                         </span>
                                     @elseif (!is_null($m['delta_pct']) && $m['dir'] < 0)
                                         <span
                                             class="inline-flex items-center text-rose-700 bg-rose-100 dark:text-rose-300 dark:bg-rose-900/30 rounded-md px-2 py-0.5 text-xs font-medium shrink-0 whitespace-nowrap">
-                                            <x-icon name="trending-down" class="w-4 h-4 mr-1" />
+                                            <x-icon name="arrow-trending-down" class="w-4 h-4 mr-1" />
                                             {{ number_format($m['delta_pct'], 1) }}%
                                         </span>
                                     @elseif (!is_null($m['delta_pct']))
@@ -471,7 +471,7 @@
             <x-datetime-picker label="End Date" placeholder="End Date" parse-format="YYYY-MM-DD HH:mm"
                 wire:model="end_date" without-time=true />
         </div>
-        <x-button green right-icon="download" class="m-2" wire:click='export'>Exprot</x-button>
+        <x-button green right-icon="arrow-down-tray" class="m-2" wire:click='export'>Exprot</x-button>
     </x-modal-card>
 </div>
 

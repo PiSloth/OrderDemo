@@ -49,7 +49,7 @@
                         </div>
                         {{-- product image ရှိလျှင်/ ဆိုလိုသည်မှာ Tempoary Photo အတွက်သာပေါ်မည်။  --}}
                         @if ($productImg)
-                            <x-button class="my-2" icon="save" green squared
+                            <x-button class="my-2" icon="arrow-down-on-square" green squared
                                 wire:click='savePhoto({{ $order->id }},{{ $order->user_id }})' label="Save Photo" />
                             <x-button icon='x' red wire:click='clearPhoto' />
                         @endif
@@ -180,7 +180,7 @@
         </div>
         <x-button flat info icon="clock" label="History" @click="$openModal('historyModal')"></x-button>
         @if ($order->status_id !== 8 && $order->status_id !== 7 && Gate::allows('isCanceller'))
-            <x-button flat negative icon="x" label="Cancel" @click="$openModal('cancelOrderModal')"></x-button>
+            <x-button flat negative icon="x-mark" label="Cancel" @click="$openModal('cancelOrderModal')"></x-button>
         @endif
     </div>
 

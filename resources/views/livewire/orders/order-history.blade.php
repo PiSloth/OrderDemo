@@ -18,7 +18,7 @@
                     wire:model.live="end_date" without-time=true />
             </div>
 
-            <x-button green right-icon="download" class="m-2" wire:click='export'>Exprot</x-button>
+            <x-button green right-icon="arrow-down-tray" class="m-2" wire:click='export'>Exprot</x-button>
 
             <thead class="text-xs text-gray-700 uppercase bg-gray-50 dark:bg-gray-700 dark:text-gray-400">
                 <tr>

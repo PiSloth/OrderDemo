@@ -5,14 +5,14 @@
             <x-button flat label="Category" wire:click="openCategoryCrud" />
             <x-button flat label="Item" wire:click="openItemCrud" />
             <x-button flat label="Batch" wire:click="openBatchCrud" />
-            <x-button positive label="Export Transactions" wire:click="openExportModal" icon="download" />
+            <x-button positive label="Export Transactions" wire:click="openExportModal" icon="arrow-down-tray" />
             <x-button primary label="Create Asset" wire:click="createAsset" icon="plus" />
         </div>
     </div>
 
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow p-6 mb-6">
         <div class="grid grid-cols-1 md:grid-cols-6 gap-4">
-            <x-input wire:model.live="search" placeholder="Search assets..." icon="search" />
+            <x-input wire:model.live="search" placeholder="Search assets..." icon="magnifying-glass" />
             <x-native-select wire:model.live="filterCategory">
                 <option value="">All Categories</option>
                 @foreach ($categories as $category)
@@ -84,7 +84,7 @@
                             @else
                                 <div
                                     class="h-10 w-10 rounded-full bg-gray-200 dark:bg-gray-600 flex items-center justify-center">
-                                    <x-icon name="photograph" class="h-6 w-6 text-gray-400" />
+                                    <x-icon name="photo" class="h-6 w-6 text-gray-400" />
                                 </div>
                             @endif
                         </td>
@@ -524,7 +524,7 @@
             <x-slot name="footer">
                 <div class="flex justify-end gap-x-4">
                     <x-button flat label="Cancel" x-on:click="close" />
-                    <x-button positive label="Download Report" wire:click="exportTransactions" icon="download" wire:loading.attr="disabled" />
+                    <x-button positive label="Download Report" wire:click="exportTransactions" icon="arrow-down-tray" wire:loading.attr="disabled" />
                 </div>
             </x-slot>
         </x-card>

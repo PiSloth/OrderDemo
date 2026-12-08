@@ -5,7 +5,7 @@
             <p class="text-xs text-gray-500 dark:text-gray-400">Inventory grouped by category, branch, and item.</p>
         </div>
         <div>
-            <x-button sm positive label="Export Transactions" wire:click="openExportModal" icon="download" />
+            <x-button sm positive label="Export Transactions" wire:click="openExportModal" icon="arrow-down-tray" />
         </div>
     </div>
 

@@ -176,7 +176,7 @@
                                                         <x-button href="/order/detail?order_id={{ $item->id }}"
                                                             flat teal icon="information-circle"
                                                             wire:navigate></x-button>
-                                                        <x-button icon="chat" teal flat
+                                                        <x-button icon="chat-bubble-oval-left-ellipsis" teal flat
                                                             onclick="$openModal('commentModal')"
                                                             wire:click="order({{ $item->id }})"><span
                                                                 class="text-blue-500">{{ count($item->comments) < 1 ? '' : count($item->comments) }}</span></x-button>
