@@ -22,7 +22,7 @@ use App\Http\Controllers\Operation\IT\IssueRootCauseAnalysisController;
 use App\Http\Controllers\Kpi\ImportExportController as KpiImportExportController;
 use App\Http\Controllers\Kpi\KpiGroupController;
 use App\Http\Controllers\Todo\TodoListController;
-use App\Livewire\BranchReport\SaleAndRepurchase;
+use App\Http\Controllers\Performance\BranchScoreController;
 use App\Livewire\CommentHistory;
 use App\Livewire\Calendar\Index as CalendarIndex;
 use App\Livewire\Calendar\AutoSync as CalendarAutoSync;
@@ -209,7 +209,14 @@ Route::middleware(['auth'])->prefix('psi')->group(function () {
 
 
 Route::middleware(['auth'])->prefix('performance')->group(function () {
-    Route::get('/branch-score', SaleAndRepurchase::class)->name('sale_repurchase');
+    Route::get('/branch-score', [BranchScoreController::class, 'index'])->name('sale_repurchase');
+    Route::get('/branch-score/data', [BranchScoreController::class, 'data'])->name('performance.branch_score.data');
+    Route::get('/branch-score/entries', [BranchScoreController::class, 'entries'])->name('performance.branch_score.entries');
+    Route::post('/branch-score/records/generate', [BranchScoreController::class, 'generateRecords'])->name('performance.branch_score.generate');
+    Route::patch('/branch-score/records/{id}', [BranchScoreController::class, 'updateRecord'])->name('performance.branch_score.records.update');
+    Route::delete('/branch-score/records/{id}', [BranchScoreController::class, 'deleteRecord'])->name('performance.branch_score.records.delete');
+    Route::post('/branch-score/report-types', [BranchScoreController::class, 'storeReportType'])->name('performance.branch_score.report_types.store');
+    Route::get('/branch-score/export', [BranchScoreController::class, 'export'])->name('performance.branch_score.export');
 });
 
 
