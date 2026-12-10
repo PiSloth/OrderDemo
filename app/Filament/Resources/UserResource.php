@@ -3,17 +3,13 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\UserResource\Pages;
-use App\Models\Branch;
-use App\Models\Department;
-use App\Models\Location;
-use App\Models\OfficePosition;
-use App\Models\Position;
 use App\Models\User;
 use BackedEnum;
 use Filament\Actions;
 use Filament\Forms;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables;
@@ -36,94 +32,144 @@ class UserResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema
-            ->columns(2)
+            ->columns(1)
             ->components([
-                Section::make('Account Credentials & Roles')
-                    ->columns(2)
+                Section::make('Account Credentials')
+                    ->description('Basic login information and profile photo.')
+                    ->icon('heroicon-o-user-circle')
+                    ->columnSpanFull()
                     ->schema([
-                        Forms\Components\FileUpload::make('profile_photo_path')
-                            ->label('Profile Photo')
-                            ->image()
-                            ->avatar()
-                            ->disk('public')
-                            ->visibility('public')
-                            ->directory('profile-photos')
-                            ->imagePreviewHeight('120px')
-                            ->fetchFileInformation(false)
-                            ->maxSize(2048)
-                            ->columnSpanFull(),
-                        Forms\Components\TextInput::make('name')
-                            ->required()
-                            ->maxLength(255),
-                        Forms\Components\TextInput::make('email')
-                            ->email()
-                            ->unique(ignoreRecord: true)
-                            ->required()
-                            ->maxLength(255),
-                        Forms\Components\TextInput::make('password')
-                            ->password()
-                            ->revealable()
-                            ->suffixAction(
-                                Actions\Action::make('generatePassword')
-                                    ->label('Generate password')
-                                    ->icon('heroicon-m-sparkles')
-                                    ->tooltip('Generate a secure 20-character password')
-                                    ->action(fn (Forms\Components\TextInput $component) => $component->state(Str::password(20)))
-                            )
-                            ->dehydrateStateUsing(fn ($state) => Hash::make($state))
-                            ->dehydrated(fn ($state) => filled($state))
-                            ->required(fn (string $context): bool => $context === 'create')
-                            ->minLength(8)
-                            ->maxLength(255),
+                        Grid::make(['default' => 1, 'lg' => 4])
+                            ->schema([
+                                Forms\Components\FileUpload::make('profile_photo_path')
+                                    ->label('Profile Photo')
+                                    ->image()
+                                    ->avatar()
+                                    ->disk('public')
+                                    ->visibility('public')
+                                    ->directory('profile-photos')
+                                    ->fetchFileInformation(false)
+                                    ->maxSize(2048)
+                                    ->alignCenter()
+                                    ->columnSpan(['default' => 1, 'lg' => 1]),
+                                Grid::make(['default' => 1, 'md' => 2])
+                                    ->columnSpan(['default' => 1, 'lg' => 3])
+                                    ->schema([
+                                        Forms\Components\TextInput::make('name')
+                                            ->label('Full Name')
+                                            ->required()
+                                            ->maxLength(255),
+                                        Forms\Components\TextInput::make('email')
+                                            ->label('Email Address')
+                                            ->email()
+                                            ->unique(ignoreRecord: true)
+                                            ->required()
+                                            ->maxLength(255),
+                                        Forms\Components\TextInput::make('password')
+                                            ->label('Password')
+                                            ->password()
+                                            ->revealable()
+                                            ->suffixAction(
+                                                Actions\Action::make('generatePassword')
+                                                    ->label('Generate password')
+                                                    ->icon('heroicon-m-sparkles')
+                                                    ->tooltip('Generate a secure 20-character password')
+                                                    ->action(fn (Forms\Components\TextInput $component) => $component->state(Str::password(20)))
+                                            )
+                                            ->dehydrateStateUsing(fn ($state) => Hash::make($state))
+                                            ->dehydrated(fn ($state) => filled($state))
+                                            ->required(fn (string $context): bool => $context === 'create')
+                                            ->helperText(fn (string $context): ?string => $context === 'edit' ? 'Leave blank to keep the current password.' : null)
+                                            ->minLength(8)
+                                            ->maxLength(255),
+                                        Forms\Components\Toggle::make('suspended')
+                                            ->label('Suspended Account')
+                                            ->helperText('Suspended users cannot sign in.')
+                                            ->onColor('danger')
+                                            ->inline(false)
+                                            ->default(false),
+                                    ]),
+                            ]),
+                    ]),
+
+                Section::make('Roles & Permissions')
+                    ->description('Spatie roles and any extra permissions granted directly to this user.')
+                    ->icon('heroicon-o-shield-check')
+                    ->columnSpanFull()
+                    ->columns(['default' => 1, 'md' => 2])
+                    ->schema([
                         Forms\Components\Select::make('roles')
-                            ->relationship('roles', 'name')
+                            ->label('Roles')
+                            ->relationship(
+                                name: 'roles',
+                                titleAttribute: 'name',
+                                modifyQueryUsing: fn ($query) => $query->orderBy('name'),
+                            )
                             ->multiple()
                             ->preload()
                             ->searchable()
-                            ->label('Spatie Roles'),
+                            ->native(false)
+                            ->optionsLimit(200),
                         Forms\Components\Select::make('permissions')
-                            ->relationship('permissions', 'name')
+                            ->label('Direct Permissions')
+                            ->relationship(
+                                name: 'permissions',
+                                titleAttribute: 'name',
+                                modifyQueryUsing: fn ($query) => $query->orderBy('name'),
+                            )
                             ->multiple()
                             ->preload()
                             ->searchable()
-                            ->label('Direct Spatie Permissions')
-                            ->columnSpanFull(),
+                            ->native(false)
+                            ->optionsLimit(500),
                     ]),
 
                 Section::make('Organization & Placement')
-                    ->columns(2)
+                    ->description('Where this user works and their position in the company.')
+                    ->icon('heroicon-o-building-office-2')
+                    ->columnSpanFull()
+                    ->columns(['default' => 1, 'md' => 2, 'xl' => 3])
                     ->schema([
                         Forms\Components\Select::make('department_id')
-                            ->options(fn (): array => Department::query()->orderBy('name')->pluck('name', 'id')->all())
+                            ->label('Department')
+                            ->relationship('department', 'name', fn ($query) => $query->orderBy('name'))
                             ->searchable()
                             ->preload()
+                            ->native(false)
                             ->required(),
                         Forms\Components\Select::make('location_id')
-                            ->options(fn (): array => Location::query()->orderBy('name')->pluck('name', 'id')->all())
+                            ->label('Location')
+                            ->relationship('location', 'name', fn ($query) => $query->orderBy('name'))
                             ->searchable()
                             ->preload()
+                            ->native(false)
                             ->required(),
                         Forms\Components\Select::make('branch_id')
-                            ->options(fn (): array => Branch::query()->orderBy('name')->pluck('name', 'id')->all())
+                            ->label('Branch')
+                            ->relationship('branch', 'name', fn ($query) => $query->orderBy('name'))
                             ->searchable()
                             ->preload()
+                            ->native(false)
                             ->required(),
                         Forms\Components\Select::make('position_id')
                             ->label('Order Rule')
-                            ->options(fn (): array => Position::query()->orderBy('name')->pluck('name', 'id')->all())
+                            ->relationship('position', 'name', fn ($query) => $query->orderBy('name'))
                             ->searchable()
                             ->preload()
+                            ->native(false)
                             ->required(),
                         Forms\Components\Select::make('office_position_id')
-                            ->options(fn (): array => OfficePosition::query()->orderBy('name')->pluck('name', 'id')->all())
+                            ->label('Office Position')
+                            ->relationship('officePosition', 'name', fn ($query) => $query->orderBy('name'))
                             ->searchable()
                             ->preload()
+                            ->native(false)
                             ->nullable(),
                         Forms\Components\DatePicker::make('employment_start_date')
+                            ->label('Employment Start Date')
+                            ->native(false)
+                            ->displayFormat('d M Y')
                             ->nullable(),
-                        Forms\Components\Toggle::make('suspended')
-                            ->label('Suspended Account')
-                            ->default(false),
                     ]),
             ]);
     }
