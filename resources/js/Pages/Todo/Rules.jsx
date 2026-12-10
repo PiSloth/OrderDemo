@@ -1,15 +1,17 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { router } from '@inertiajs/react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import { AppListPage } from '../../Components/Business/AppListPage';
 import { AppButton } from '../../Components/UI/AppButton';
 import {
+    Check,
     CheckCircle2,
+    ChevronDown,
     Edit3,
     GitBranch,
     Plus,
-    Search,
     ShieldCheck,
     Sliders,
     Sparkles,
@@ -52,54 +54,410 @@ function createEmptyForm(modelsMetadata) {
 }
 
 function ScopePicker({ scopeType, options, selectedIds, onToggle, accent = 'indigo' }) {
+    const [open, setOpen] = useState(false);
     const [q, setQ] = useState('');
+    const containerRef = useRef(null);
+    const inputRef = useRef(null);
+
+    const selectedSet = useMemo(
+        () => new Set((selectedIds || []).map((id) => String(id))),
+        [selectedIds]
+    );
+
+    const selectedOptions = useMemo(() => {
+        const optionMap = new Map(options.map((o) => [String(o.id), o]));
+        return (selectedIds || [])
+            .map((id) => optionMap.get(String(id)))
+            .filter(Boolean);
+    }, [options, selectedIds]);
+
     const filtered = useMemo(() => {
         const s = q.trim().toLowerCase();
         if (!s) return options;
         return options.filter((o) => o.label.toLowerCase().includes(s));
     }, [options, q]);
 
-    const activeClasses =
+    useEffect(() => {
+        setQ('');
+        setOpen(false);
+    }, [scopeType]);
+
+    useEffect(() => {
+        if (!open) return;
+        const handleOutside = (e) => {
+            if (containerRef.current && !containerRef.current.contains(e.target)) {
+                setOpen(false);
+            }
+        };
+        const handleKey = (e) => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                setOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleOutside);
+        document.addEventListener('keydown', handleKey, true);
+        return () => {
+            document.removeEventListener('mousedown', handleOutside);
+            document.removeEventListener('keydown', handleKey, true);
+        };
+    }, [open]);
+
+    const chipClasses =
         accent === 'emerald'
-            ? 'bg-emerald-600 text-white border-emerald-600'
-            : 'bg-indigo-600 text-white border-indigo-600';
+            ? 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-200 dark:border-emerald-800'
+            : 'bg-indigo-100 text-indigo-800 border-indigo-200 dark:bg-indigo-950/70 dark:text-indigo-200 dark:border-indigo-800';
+
+    const chipRemoveHoverClasses =
+        accent === 'emerald'
+            ? 'hover:bg-emerald-200/80 dark:hover:bg-emerald-900'
+            : 'hover:bg-indigo-200/80 dark:hover:bg-indigo-900';
+
+    const activeRowClasses =
+        accent === 'emerald'
+            ? 'bg-emerald-50/90 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100'
+            : 'bg-indigo-50/90 text-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-100';
+
+    const checkColor =
+        accent === 'emerald'
+            ? 'text-emerald-600 dark:text-emerald-400'
+            : 'text-indigo-600 dark:text-indigo-400';
+
+    const focusRingClasses =
+        accent === 'emerald'
+            ? 'focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20'
+            : 'focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20';
+
+    const scopeLabel = scopeType.replace('_', ' ');
 
     return (
-        <div className="space-y-2">
-            {options.length > 8 && (
-                <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                    <input
-                        type="text"
-                        value={q}
-                        onChange={(e) => setQ(e.target.value)}
-                        placeholder={`Search ${scopeType.replace('_', ' ')}...`}
-                        className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+        <div ref={containerRef} className="relative">
+            {/* Multi-select Tag Input Field */}
+            <div
+                onClick={() => {
+                    setOpen(true);
+                    inputRef.current?.focus();
+                }}
+                className={`min-h-[38px] w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 flex flex-wrap items-center gap-1.5 cursor-text transition ${focusRingClasses}`}
+            >
+                {selectedOptions.map((opt) => (
+                    <span
+                        key={opt.id}
+                        className={`inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-md border text-[11px] font-semibold ${chipClasses}`}
+                    >
+                        <span className="truncate max-w-[180px]">{opt.label}</span>
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onToggle(opt.id);
+                            }}
+                            aria-label={`Remove ${opt.label}`}
+                            title={`Remove ${opt.label}`}
+                            className={`p-0.5 rounded transition ${chipRemoveHoverClasses}`}
+                        >
+                            <X className="w-3 h-3" />
+                        </button>
+                    </span>
+                ))}
+
+                <input
+                    ref={inputRef}
+                    type="text"
+                    value={q}
+                    onFocus={() => setOpen(true)}
+                    onChange={(e) => {
+                        setQ(e.target.value);
+                        if (!open) setOpen(true);
+                    }}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Backspace' && q === '' && selectedOptions.length > 0) {
+                            onToggle(selectedOptions[selectedOptions.length - 1].id);
+                        }
+                    }}
+                    placeholder={
+                        selectedOptions.length === 0
+                            ? `Select & search ${scopeLabel}...`
+                            : `Add ${scopeLabel}...`
+                    }
+                    className="flex-1 min-w-[120px] border-0 bg-transparent p-0.5 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-0"
+                />
+
+                <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        setOpen((prev) => !prev);
+                    }}
+                    aria-label="Toggle options"
+                    className="p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0"
+                >
+                    <ChevronDown
+                        className={`w-4 h-4 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
                     />
+                </button>
+            </div>
+
+            {/* Dropdown Option List */}
+            {open && (
+                <div className="mt-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg overflow-hidden">
+                    <div className="max-h-44 overflow-y-auto p-1 space-y-0.5">
+                        {filtered.map((opt) => {
+                            const active = selectedSet.has(String(opt.id));
+                            return (
+                                <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => onToggle(opt.id)}
+                                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left text-xs transition ${
+                                        active
+                                            ? `${activeRowClasses} font-semibold`
+                                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                    }`}
+                                >
+                                    <span className="truncate">{opt.label}</span>
+                                    {active && <Check className={`w-3.5 h-3.5 shrink-0 ${checkColor}`} />}
+                                </button>
+                            );
+                        })}
+                        {filtered.length === 0 && (
+                            <div className="py-3 text-center text-xs text-slate-400">
+                                No matching options.
+                            </div>
+                        )}
+                    </div>
                 </div>
             )}
-            <div className="max-h-36 overflow-y-auto flex flex-wrap gap-1.5">
-                {filtered.map((opt) => {
-                    const active = (selectedIds || []).map(String).includes(String(opt.id));
-                    return (
-                        <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => onToggle(opt.id)}
-                            className={`px-2.5 py-1 rounded-lg text-xs border transition ${
-                                active
-                                    ? activeClasses
-                                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-slate-400'
-                            }`}
-                        >
-                            {opt.label}
-                        </button>
-                    );
-                })}
-                {filtered.length === 0 && (
-                    <span className="text-xs text-slate-400 py-1">No matching options.</span>
+        </div>
+    );
+}
+
+function RuleScopeTooltipCell({ rule, getScopeOptions }) {
+    const [hovered, setHovered] = useState(false);
+    const [pinned, setPinned] = useState(false);
+    const [coords, setCoords] = useState(null);
+    const triggerRef = useRef(null);
+    const popupRef = useRef(null);
+    const closeTimerRef = useRef(null);
+
+    const open = hovered || pinned;
+
+    const resolveScopeLabels = useCallback(
+        (scopeType, scopeIds) => {
+            if (!scopeType || !Array.isArray(scopeIds) || scopeIds.length === 0) return [];
+            const opts = getScopeOptions(scopeType) || [];
+            const map = new Map(opts.map((o) => [String(o.id), o.label]));
+            return scopeIds.map((id) => map.get(String(id)) || `#${id}`);
+        },
+        [getScopeOptions]
+    );
+
+    const assigneeScopeLabels = useMemo(
+        () => resolveScopeLabels(rule.assignee_scope_type, rule.assignee_scope_ids),
+        [resolveScopeLabels, rule.assignee_scope_type, rule.assignee_scope_ids]
+    );
+
+    const approverScopeLabels = useMemo(
+        () => resolveScopeLabels(rule.approver_scope_type, rule.approver_scope_ids),
+        [resolveScopeLabels, rule.approver_scope_type, rule.approver_scope_ids]
+    );
+
+    const updatePosition = useCallback(() => {
+        if (!triggerRef.current) return;
+        const zoom = parseFloat(window.getComputedStyle(document.documentElement).zoom) || 1;
+        const rect = triggerRef.current.getBoundingClientRect();
+        const rectLeft = rect.left / zoom;
+        const rectTop = rect.top / zoom;
+        const rectBottom = rect.bottom / zoom;
+        const vw = window.innerWidth / zoom;
+        const vh = window.innerHeight / zoom;
+
+        const width = 290;
+        const openUp = vh - rectBottom < 220 && rectTop > 220;
+        const left = Math.min(rectLeft, Math.max(8, vw - width - 8));
+
+        setCoords({
+            position: 'fixed',
+            left,
+            width,
+            top: openUp ? undefined : rectBottom + 6,
+            bottom: openUp ? vh - rectTop + 6 : undefined,
+            zIndex: 1350,
+        });
+    }, []);
+
+    useEffect(() => {
+        if (!open) return;
+        updatePosition();
+
+        const handleOutside = (e) => {
+            if (triggerRef.current?.contains(e.target) || popupRef.current?.contains(e.target)) {
+                return;
+            }
+            setHovered(false);
+            setPinned(false);
+        };
+        const handleKey = (e) => {
+            if (e.key === 'Escape') {
+                setHovered(false);
+                setPinned(false);
+            }
+        };
+
+        window.addEventListener('scroll', updatePosition, true);
+        window.addEventListener('resize', updatePosition);
+        document.addEventListener('mousedown', handleOutside);
+        document.addEventListener('keydown', handleKey);
+
+        return () => {
+            window.removeEventListener('scroll', updatePosition, true);
+            window.removeEventListener('resize', updatePosition);
+            document.removeEventListener('mousedown', handleOutside);
+            document.removeEventListener('keydown', handleKey);
+        };
+    }, [open, updatePosition]);
+
+    const scheduleClose = () => {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = setTimeout(() => setHovered(false), 120);
+    };
+
+    const cancelClose = () => {
+        clearTimeout(closeTimerRef.current);
+    };
+
+    const assigneeNames = rule.matched_assignee_names || [];
+    const approverNames = rule.matched_approver_names || [];
+
+    return (
+        <div
+            ref={triggerRef}
+            onMouseEnter={() => {
+                cancelClose();
+                setHovered(true);
+            }}
+            onMouseLeave={scheduleClose}
+            onClick={(e) => {
+                e.stopPropagation();
+                setPinned((prev) => !prev);
+            }}
+            className="text-xs cursor-pointer rounded-lg px-2 py-1 -mx-2 -my-1 hover:bg-indigo-50/70 dark:hover:bg-slate-800/70 transition select-none"
+            title="Hover or click to inspect Assignees & Approvers"
+        >
+            <div>
+                Assign:{' '}
+                <strong className="capitalize">{rule.assignee_scope_type?.replace('_', ' ')}</strong>{' '}
+                <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
+                    ({rule.matched_assignee_count ?? assigneeNames.length})
+                </span>
+            </div>
+            <div className="text-[11px] text-slate-500">
+                Approve: {rule.approver_scope_type?.replace('_', ' ') || 'Default'}{' '}
+                {rule.approver_scope_type ? (
+                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                        ({rule.matched_approver_count ?? approverNames.length})
+                    </span>
+                ) : (
+                    ''
                 )}
             </div>
+
+            {open && coords && typeof document !== 'undefined'
+                ? createPortal(
+                      <div
+                          ref={popupRef}
+                          style={coords}
+                          onMouseEnter={cancelClose}
+                          onMouseLeave={scheduleClose}
+                          onClick={(e) => e.stopPropagation()}
+                          className="rounded-xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-3 text-xs space-y-2.5"
+                      >
+                          {/* Assignees Breakdown */}
+                          <div className="space-y-1">
+                              <div className="flex items-center justify-between text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                                  <span className="flex items-center gap-1">
+                                      <Users className="w-3.5 h-3.5" />
+                                      Assignees ({rule.assignee_scope_type?.replace('_', ' ')})
+                                  </span>
+                                  <span>{assigneeNames.length} user(s)</span>
+                              </div>
+                              {assigneeScopeLabels.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                      {assigneeScopeLabels.map((lbl, idx) => (
+                                          <span
+                                              key={idx}
+                                              className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold"
+                                          >
+                                              {lbl}
+                                          </span>
+                                      ))}
+                                  </div>
+                              )}
+                              <div className="text-[11px] text-slate-700 dark:text-slate-200">
+                                  {assigneeNames.length > 0 ? (
+                                      <div className="flex flex-wrap gap-1 pt-0.5">
+                                          {assigneeNames.map((name, i) => (
+                                              <span
+                                                  key={i}
+                                                  className="px-2 py-0.5 rounded-full bg-stone-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-medium"
+                                              >
+                                                  {name}
+                                              </span>
+                                          ))}
+                                      </div>
+                                  ) : (
+                                      <span className="text-slate-400 italic">No active matched users</span>
+                                  )}
+                              </div>
+                          </div>
+
+                          {/* Approvers Breakdown */}
+                          <div className="pt-2 border-t border-stone-100 dark:border-slate-800 space-y-1">
+                              <div className="flex items-center justify-between text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                                  <span className="flex items-center gap-1">
+                                      <ShieldCheck className="w-3.5 h-3.5" />
+                                      Approvers ({rule.approver_scope_type?.replace('_', ' ') || 'Default'})
+                                  </span>
+                                  {rule.approver_scope_type && <span>{approverNames.length} user(s)</span>}
+                              </div>
+                              {approverScopeLabels.length > 0 && (
+                                  <div className="flex flex-wrap gap-1">
+                                      {approverScopeLabels.map((lbl, idx) => (
+                                          <span
+                                              key={idx}
+                                              className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold"
+                                          >
+                                              {lbl}
+                                          </span>
+                                      ))}
+                                  </div>
+                              )}
+                              <div className="text-[11px] text-slate-700 dark:text-slate-200">
+                                  {!rule.approver_scope_type ? (
+                                      <span className="text-slate-500">
+                                          Default (Task Requester / Department)
+                                      </span>
+                                  ) : approverNames.length > 0 ? (
+                                      <div className="flex flex-wrap gap-1 pt-0.5">
+                                          {approverNames.map((name, i) => (
+                                              <span
+                                                  key={i}
+                                                  className="px-2 py-0.5 rounded-full bg-stone-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-medium"
+                                              >
+                                                  {name}
+                                              </span>
+                                          ))}
+                                      </div>
+                                  ) : (
+                                      <span className="text-slate-400 italic">No active matched approvers</span>
+                                  )}
+                              </div>
+                          </div>
+                      </div>,
+                      document.body
+                  )
+                : null}
         </div>
     );
 }
@@ -181,20 +539,23 @@ export default function Rules({
         return () => clearTimeout(timer);
     }, [drawerOpen, form.approver_scope_type, form.approver_scope_ids]);
 
-    const getScopeOptions = (scopeType) => {
-        switch (scopeType) {
-            case 'department':
-                return departments.map((d) => ({ id: d.id, label: d.name }));
-            case 'office_position':
-                return officePositions.map((p) => ({ id: p.id, label: p.name }));
-            case 'role':
-                return roles.map((r) => ({ id: r.id, label: r.name }));
-            case 'specific':
-                return users.map((u) => ({ id: u.id, label: u.name }));
-            default:
-                return [];
-        }
-    };
+    const getScopeOptions = useCallback(
+        (scopeType) => {
+            switch (scopeType) {
+                case 'department':
+                    return departments.map((d) => ({ id: d.id, label: d.name }));
+                case 'office_position':
+                    return officePositions.map((p) => ({ id: p.id, label: p.name }));
+                case 'role':
+                    return roles.map((r) => ({ id: r.id, label: r.name }));
+                case 'specific':
+                    return users.map((u) => ({ id: u.id, label: u.name }));
+                default:
+                    return [];
+            }
+        },
+        [departments, officePositions, roles, users]
+    );
 
     const toggleMultiId = (field, id) => {
         setForm((prev) => {
@@ -464,16 +825,7 @@ export default function Rules({
                 id: 'scopes',
                 header: 'Assignees / Approvers',
                 cell: ({ row }) => (
-                    <div className="text-xs">
-                        <div>
-                            Assign: <strong className="capitalize">{row.original.assignee_scope_type?.replace('_', ' ')}</strong>{' '}
-                            <span className="text-slate-400">({row.original.matched_assignee_count})</span>
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                            Approve: {row.original.approver_scope_type?.replace('_', ' ') || 'Default'}{' '}
-                            {row.original.approver_scope_type ? `(${row.original.matched_approver_count})` : ''}
-                        </div>
-                    </div>
+                    <RuleScopeTooltipCell rule={row.original} getScopeOptions={getScopeOptions} />
                 ),
             },
             {

@@ -38,17 +38,19 @@ class TodoRuleController extends Controller
             ->orderByDesc('created_at')
             ->get()
             ->map(function (TodoCreationRule $rule) {
-                $assigneeCount = count($this->scopeResolver->resolveUserIds(
+                $assigneeUsers = $this->scopeResolver->resolveUsers(
                     $rule->assignee_scope_type,
                     $rule->assignee_scope_ids
-                ));
-                $approverCount = $rule->approver_scope_type
-                    ? count($this->scopeResolver->resolveUserIds($rule->approver_scope_type, $rule->approver_scope_ids))
-                    : 0;
+                );
+                $approverUsers = $rule->approver_scope_type
+                    ? $this->scopeResolver->resolveUsers($rule->approver_scope_type, $rule->approver_scope_ids)
+                    : collect();
 
                 return array_merge($rule->toArray(), [
-                    'matched_assignee_count' => $assigneeCount,
-                    'matched_approver_count' => $approverCount,
+                    'matched_assignee_count' => $assigneeUsers->count(),
+                    'matched_assignee_names' => $assigneeUsers->pluck('name')->values()->all(),
+                    'matched_approver_count' => $approverUsers->count(),
+                    'matched_approver_names' => $approverUsers->pluck('name')->values()->all(),
                 ]);
             });
 
