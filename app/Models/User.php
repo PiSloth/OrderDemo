@@ -27,11 +27,22 @@ class User extends Authenticatable implements FilamentUser
         }
 
         if ($panel->getId() === 'admin') {
+            $hasLegacyAdminRole = in_array(
+                strtolower(trim((string) $this->role)),
+                ['admin', 'super_admin', 'super admin'],
+                true
+            );
+
             try {
-                return $this->hasRole(['super_admin', 'Super Admin'])
+                return $hasLegacyAdminRole
+                    || $this->hasRole(['admin', 'Admin', 'super_admin', 'Super Admin'])
                     || $this->can('admin.access');
             } catch (\Throwable $e) {
-                return $this->hasRole(['super_admin', 'Super Admin']);
+                try {
+                    return $hasLegacyAdminRole || $this->hasRole(['admin', 'Admin', 'super_admin', 'Super Admin']);
+                } catch (\Throwable $roleException) {
+                    return $hasLegacyAdminRole;
+                }
             }
         }
 

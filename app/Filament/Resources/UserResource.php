@@ -3,6 +3,11 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\UserResource\Pages;
+use App\Models\Branch;
+use App\Models\Department;
+use App\Models\Location;
+use App\Models\OfficePosition;
+use App\Models\Position;
 use App\Models\User;
 use BackedEnum;
 use Filament\Actions;
@@ -15,6 +20,7 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use UnitEnum;
 
 class UserResource extends Resource
@@ -30,6 +36,7 @@ class UserResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema
+            ->columns(2)
             ->components([
                 Section::make('Account Credentials & Roles')
                     ->columns(2)
@@ -39,7 +46,10 @@ class UserResource extends Resource
                             ->image()
                             ->avatar()
                             ->disk('public')
+                            ->visibility('public')
                             ->directory('profile-photos')
+                            ->imagePreviewHeight('120px')
+                            ->fetchFileInformation(false)
                             ->maxSize(2048)
                             ->columnSpanFull(),
                         Forms\Components\TextInput::make('name')
@@ -52,6 +62,14 @@ class UserResource extends Resource
                             ->maxLength(255),
                         Forms\Components\TextInput::make('password')
                             ->password()
+                            ->revealable()
+                            ->suffixAction(
+                                Actions\Action::make('generatePassword')
+                                    ->label('Generate password')
+                                    ->icon('heroicon-m-sparkles')
+                                    ->tooltip('Generate a secure 20-character password')
+                                    ->action(fn (Forms\Components\TextInput $component) => $component->state(Str::password(20)))
+                            )
                             ->dehydrateStateUsing(fn ($state) => Hash::make($state))
                             ->dehydrated(fn ($state) => filled($state))
                             ->required(fn (string $context): bool => $context === 'create')
@@ -76,28 +94,28 @@ class UserResource extends Resource
                     ->columns(2)
                     ->schema([
                         Forms\Components\Select::make('department_id')
-                            ->relationship('department', 'name')
+                            ->options(fn (): array => Department::query()->orderBy('name')->pluck('name', 'id')->all())
                             ->searchable()
                             ->preload()
                             ->required(),
                         Forms\Components\Select::make('location_id')
-                            ->relationship('location', 'name')
+                            ->options(fn (): array => Location::query()->orderBy('name')->pluck('name', 'id')->all())
                             ->searchable()
                             ->preload()
                             ->required(),
                         Forms\Components\Select::make('branch_id')
-                            ->relationship('branch', 'name')
+                            ->options(fn (): array => Branch::query()->orderBy('name')->pluck('name', 'id')->all())
                             ->searchable()
                             ->preload()
                             ->required(),
                         Forms\Components\Select::make('position_id')
                             ->label('Order Rule')
-                            ->relationship('position', 'name')
+                            ->options(fn (): array => Position::query()->orderBy('name')->pluck('name', 'id')->all())
                             ->searchable()
                             ->preload()
                             ->required(),
                         Forms\Components\Select::make('office_position_id')
-                            ->relationship('officePosition', 'name')
+                            ->options(fn (): array => OfficePosition::query()->orderBy('name')->pluck('name', 'id')->all())
                             ->searchable()
                             ->preload()
                             ->nullable(),
