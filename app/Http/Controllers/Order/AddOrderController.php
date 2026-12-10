@@ -90,7 +90,7 @@ class AddOrderController extends Controller
             'departments' => Department::orderBy('name')->get(['id', 'name']),
             'products' => Product::orderBy('product_name')
                 ->limit(250)
-                ->get(['id', 'odoo_reference', 'product_name', 'image_path', 'details', 'category', 'gold_type']),
+                ->get(['id', 'odoo_reference', 'product_name', 'length', 'image_path', 'details', 'category', 'gold_type']),
             'userBranch' => $user?->branch ? [
                 'id' => $user->branch->id,
                 'name' => $user->branch->name,
@@ -116,12 +116,13 @@ class AddOrderController extends Controller
                 $query->where(function ($sub) use ($q) {
                     $sub->where('odoo_reference', 'like', "%{$q}%")
                         ->orWhere('product_name', 'like', "%{$q}%")
-                        ->orWhere('item_name', 'like', "%{$q}%");
+                        ->orWhere('item_name', 'like', "%{$q}%")
+                        ->orWhere('length', 'like', "%{$q}%");
                 });
             })
             ->orderBy('product_name')
             ->limit(50)
-            ->get(['id', 'odoo_reference', 'product_name', 'image_path', 'details', 'category', 'gold_type']);
+            ->get(['id', 'odoo_reference', 'product_name', 'length', 'image_path', 'details', 'category', 'gold_type']);
 
         return response()->json(['products' => $products]);
     }

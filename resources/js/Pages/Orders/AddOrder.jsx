@@ -243,6 +243,7 @@ function ProductPicker({ initialProducts, value, selectedProduct, onChange }) {
         return initialProducts
             .filter(
                 (p) =>
+                    String(p.length || '').toLowerCase().includes(q) ||
                     String(p.odoo_reference || '').toLowerCase().includes(q) ||
                     String(p.product_name || '').toLowerCase().includes(q)
             )
@@ -274,6 +275,11 @@ function ProductPicker({ initialProducts, value, selectedProduct, onChange }) {
                     )}
                     {selected ? (
                         <span className="truncate font-medium text-slate-900 dark:text-white">
+                            {selected.length && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-bold">
+                                    {selected.length}
+                                </span>
+                            )}
                             {selected.odoo_reference && (
                                 <span className="text-indigo-600 dark:text-indigo-400 font-bold mr-1">
                                     [{selected.odoo_reference}]
@@ -301,7 +307,7 @@ function ProductPicker({ initialProducts, value, selectedProduct, onChange }) {
                                   autoFocus
                                   value={query}
                                   onChange={(e) => setQuery(e.target.value)}
-                                  placeholder="Search Odoo ref or product name..."
+                                  placeholder="Search length, Odoo ref or product name..."
                                   className="w-full h-8 pl-8 pr-7 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                               />
                               {searching && (
@@ -333,6 +339,11 @@ function ProductPicker({ initialProducts, value, selectedProduct, onChange }) {
                                       )}
                                       <div className="min-w-0 flex-1">
                                           <div className="font-semibold text-slate-900 dark:text-white truncate">
+                                              {p.length && (
+                                                  <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-bold">
+                                                      {p.length}
+                                                  </span>
+                                              )}
                                               {p.odoo_reference && (
                                                   <span className="text-indigo-600 dark:text-indigo-400 mr-1">
                                                       [{p.odoo_reference}]
