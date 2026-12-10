@@ -19,4 +19,8 @@ class OrderHistory extends Model
     {
         return $this->belongsTo(Status::class);
     }
+    public function todoList()
+    {
+        return $this->belongsTo(TodoList::class);
+    }
 }

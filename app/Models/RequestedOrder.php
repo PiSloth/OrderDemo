@@ -11,8 +11,19 @@ class RequestedOrder extends Model
 
     protected $fillable = [
         'order_id',
+        'order_line_id',
         'supplier_product_id'
     ];
+
+    public function order()
+    {
+        return $this->belongsTo(Order::class);
+    }
+
+    public function orderLine()
+    {
+        return $this->belongsTo(OrderLine::class);
+    }
 
     public function supplierProduct()
     {

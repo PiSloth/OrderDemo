@@ -76,6 +76,13 @@ export default function TaskList({
     const [dayModalData, setDayModalData] = useState(null); // { date, categoryId, categoryName, tasks }
     const [commentsTask, setCommentsTask] = useState(null); // task object for comments drawer
     const [selectedTaskDetail, setSelectedTaskDetail] = useState(null); // task object for detailed view modal
+    const openTaskDetail = (task) => {
+        if (task?.reference_detail_url && !task?.closed_at) {
+            router.visit(task.reference_detail_url);
+            return;
+        }
+        setSelectedTaskDetail(task);
+    };
     const [commentText, setCommentText] = useState('');
     const [copiedTaskId, setCopiedTaskId] = useState(null);
     const hasAutoOpenedTaskRef = useRef(false);
@@ -840,7 +847,7 @@ export default function TaskList({
                                     <button
                                         key={t.id}
                                         type="button"
-                                        onClick={() => setSelectedTaskDetail(t)}
+                                        onClick={() => openTaskDetail(t)}
                                         className={`flex items-center justify-between gap-3 rounded-xl border p-3 text-left transition hover:shadow-sm cursor-pointer ${
                                             countdown.isPast
                                                 ? 'border-rose-200 bg-rose-50/70 hover:bg-rose-50 dark:border-rose-900/60 dark:bg-rose-950/30'
@@ -1080,7 +1087,7 @@ export default function TaskList({
                                     <div
                                         key={t.id}
                                         className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 transition hover:shadow-md cursor-pointer group"
-                                        onClick={() => setSelectedTaskDetail(t)}
+                                        onClick={() => openTaskDetail(t)}
                                     >
                                         <div className="space-y-3">
                                             {/* Header Tags */}
@@ -1132,7 +1139,7 @@ export default function TaskList({
                                             <div className="flex items-center gap-2">
                                                 <button
                                                     type="button"
-                                                    onClick={() => setSelectedTaskDetail(t)}
+                                                    onClick={() => openTaskDetail(t)}
                                                     className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:underline dark:text-indigo-400"
                                                 >
                                                     View Details →
@@ -1228,7 +1235,7 @@ export default function TaskList({
                                             <tr
                                                 key={t.id}
                                                 className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 cursor-pointer"
-                                                onClick={() => setSelectedTaskDetail(t)}
+                                                onClick={() => openTaskDetail(t)}
                                             >
                                                 <td className="px-4 py-3 text-center" onClick={(e) => e.stopPropagation()}>
                                                     {(() => {
@@ -1271,7 +1278,7 @@ export default function TaskList({
                                                     <div className="flex items-center justify-end gap-2">
                                                         <button
                                                             type="button"
-                                                            onClick={() => setSelectedTaskDetail(t)}
+                                                            onClick={() => openTaskDetail(t)}
                                                             className="text-indigo-600 hover:underline dark:text-indigo-400 font-semibold"
                                                         >
                                                             View Details
@@ -1337,11 +1344,12 @@ export default function TaskList({
                     </div>
                 )}
 
-                {/* FULL-SCREEN TASK DETAIL VIEW MODAL */}
+                {/* TASK DETAIL VIEW (Right Drawer for closed tasks, with Fullscreen toggle & Open Related Detail button) */}
                 <TaskDetailModal
                     task={selectedTaskDetail}
                     isOpen={!!selectedTaskDetail}
                     onClose={() => setSelectedTaskDetail(null)}
+                    defaultPresentation={selectedTaskDetail?.closed_at ? 'drawer' : 'fullscreen'}
                     users={users}
                     branches={branches}
                     departments={departments}
@@ -1386,7 +1394,7 @@ export default function TaskList({
                                         <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-700">
                                             <button
                                                 type="button"
-                                                onClick={() => { setDayModalData(null); setSelectedTaskDetail(t); }}
+                                                onClick={() => { setDayModalData(null); openTaskDetail(t); }}
                                                 className="text-xs text-indigo-600 hover:underline dark:text-indigo-400 font-semibold"
                                             >
                                                 View Details →

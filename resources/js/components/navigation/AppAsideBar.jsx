@@ -43,6 +43,7 @@ import {
     Settings,
     Shapes,
     ShieldCheck,
+    ShoppingCart,
     SlidersHorizontal,
     Smile,
     Sparkles,
@@ -99,6 +100,7 @@ const ICON_MAP = {
     settings: Settings,
     shapes: Shapes,
     'shield-check': ShieldCheck,
+    'shopping-cart': ShoppingCart,
     sliders: SlidersHorizontal,
     smile: Smile,
     sparkles: Sparkles,
@@ -422,6 +424,20 @@ export default function AppAsideBar({
 
     return (
         <>
+            {/* Subtle Blur Backdrop behind expanded desktop aside panel */}
+            <div
+                aria-hidden="true"
+                onClick={() => {
+                    setPinned(false);
+                    setDesktopExpanded(false);
+                }}
+                className={`fixed inset-0 z-[1240] hidden lg:block bg-stone-900/15 backdrop-blur-[3px] transition-opacity duration-300 ease-out ${
+                    expanded
+                        ? 'opacity-100 pointer-events-auto'
+                        : 'opacity-0 pointer-events-none'
+                }`}
+            />
+
             {/* Desktop Floating Left Icon Rail + Hover-Expandable Sub-links Panel */}
             <aside
                 ref={asideRef}
@@ -432,14 +448,14 @@ export default function AppAsideBar({
                 onMouseLeave={() => {
                     if (!pinned) setDesktopExpanded(false);
                 }}
-                className="fixed left-3 top-3 bottom-3 z-[1250] hidden lg:flex items-stretch gap-2.5"
+                className="fixed left-0 top-0 bottom-0 z-[1250] hidden lg:flex items-stretch"
             >
-                {/* Floating Left Icon Rail */}
-                <div className="flex w-[68px] flex-col items-center justify-between rounded-2xl border border-slate-200/90 bg-white/95 py-3.5 shadow-lg shadow-slate-900/5 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
+                {/* Seamless Ivory Left Icon Rail with soft right-side shadow */}
+                <div className="relative z-10 flex w-[84px] flex-col items-center justify-between bg-[#FAF8F5] py-4 shadow-[4px_0_16px_-4px_rgba(28,25,23,0.08)] dark:bg-slate-950 dark:shadow-[4px_0_18px_-4px_rgba(0,0,0,0.45)]">
                     <div className="flex w-full flex-col items-center gap-1.5 px-2 min-h-0 flex-1">
                         {/* 1. App Logo */}
                         <Link
-                            href="/order/dashboard"
+                            href="/order/list"
                             title="ShweTatar — Gold & Jewellery"
                             className="mb-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-50 hover:bg-slate-100 transition-colors overflow-hidden dark:bg-slate-800 dark:hover:bg-slate-700"
                         >
@@ -490,7 +506,7 @@ export default function AppAsideBar({
                         {/* 4. Group Icons (Scrollable, hidden scrollbar) */}
                         <nav
                             aria-label="Menu groups"
-                            className="no-scrollbar flex w-full flex-1 flex-col items-center gap-1 overflow-x-hidden overflow-y-auto py-0.5"
+                            className="aside-ivory-scroll flex w-full flex-1 flex-col items-center gap-1 overflow-x-hidden overflow-y-auto py-0.5"
                         >
                             {permittedGroups.map((group) => {
                                 const isExpandedGroup =
@@ -596,11 +612,20 @@ export default function AppAsideBar({
                     )}
                 </div>
 
-                {/* Expanded Sub-Links Floating Panel */}
-                {expanded && (
+                {/* Expanded Sub-Links Full-Height Panel with Smooth Open/Close Animation */}
+                <div
+                    aria-hidden={!expanded}
+                    className={`h-full overflow-hidden transition-[width,opacity] duration-300 ease-out ${
+                        expanded
+                            ? 'w-72 opacity-100 pointer-events-auto'
+                            : 'w-0 opacity-0 pointer-events-none'
+                    }`}
+                >
                     <div
                         data-testid="aside-expanded-panel"
-                        className="flex w-72 flex-col rounded-2xl border border-slate-200/90 bg-white/95 p-3.5 shadow-xl shadow-slate-900/10 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95"
+                        className={`flex h-full w-72 flex-col border-r border-stone-200/80 bg-[#FAF8F5]/85 p-4 shadow-xl shadow-stone-900/10 backdrop-blur-xl transition-transform duration-300 ease-out dark:border-slate-800 dark:bg-slate-900/85 ${
+                            expanded ? 'translate-x-0' : '-translate-x-4'
+                        }`}
                     >
                         {/* Panel Header */}
                         <div className="mb-2.5 flex items-center justify-between border-b border-slate-100 pb-2.5 dark:border-slate-800">
@@ -640,7 +665,7 @@ export default function AppAsideBar({
                         </div>
 
                         {/* Panel Content */}
-                        <div className="no-scrollbar flex-1 space-y-2 overflow-x-hidden overflow-y-auto pr-0.5">
+                        <div className="aside-ivory-scroll flex-1 space-y-2 overflow-x-hidden overflow-y-auto pr-0.5">
                             {mode === 'search' ? (
                                 <>
                                     <div className="relative">
@@ -717,7 +742,7 @@ export default function AppAsideBar({
                             ) : null}
                         </div>
                     </div>
-                )}
+                </div>
             </aside>
 
             {/* Mobile Floating Trigger (only when page hides TopNav and doesn't hide trigger) */}
@@ -777,7 +802,7 @@ export default function AppAsideBar({
                         </div>
 
                         {/* Body */}
-                        <div className="no-scrollbar flex-1 space-y-4 overflow-y-auto p-4">
+                        <div className="aside-ivory-scroll flex-1 space-y-4 overflow-y-auto p-4">
                             {/* Search */}
                             <div className="relative">
                                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />

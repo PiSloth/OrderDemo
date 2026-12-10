@@ -17,6 +17,7 @@ class Kernel extends ConsoleKernel
             ->dailyAt('08:30')
             ->timezone(config('app.timezone', 'Asia/Yangon'));
         $schedule->command('training:check-due')->daily();
+        $schedule->command('orders:process-scheduled')->hourly();
     }
 
     /**

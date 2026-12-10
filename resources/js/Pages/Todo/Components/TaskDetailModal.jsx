@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { router } from '@inertiajs/react';
+import { Maximize2, Minimize2, X } from 'lucide-react';
 import RepairRequestModal from './RepairRequestModal';
+import TodoRuleClosePanel from '../../../Components/Todo/TodoRuleClosePanel';
 import { formatDate, formatDateTime } from '@/utils/dateFormat';
 
 export default function TaskDetailModal({
@@ -14,9 +16,27 @@ export default function TaskDetailModal({
     statuses = [],
     currentUser = null,
     todoLists = [],
+    // Global Module Integration Props (optional)
+    defaultPresentation = 'fullscreen', // 'drawer' | 'fullscreen'
+    hideOpenRelatedDetail = false,
+    activeTodo = null,
+    proposedChanges = {},
+    remarkChangePrefix = '',
+    stagedChangesSummary = null,
+    extraCloseContent = null,
+    getExtraClosePayload = null,
+    validateBeforeClose = null,
+    onRuleCompleted = null,
 }) {
     const isModalActive = Boolean(isOpen && task);
     const safeTask = task || {};
+    const [presentation, setPresentation] = useState(defaultPresentation);
+
+    useEffect(() => {
+        if (isOpen) {
+            setPresentation(defaultPresentation);
+        }
+    }, [isOpen, defaultPresentation]);
 
     // A5 Repair Request Modal state
     const [showRepairModal, setShowRepairModal] = useState(false);
@@ -462,76 +482,175 @@ export default function TaskDetailModal({
 
     if (!isModalActive || typeof document === 'undefined') return null;
 
+    const isDrawer = presentation === 'drawer';
+
     return createPortal(
-        <div className="zoom-fullscreen-modal fixed inset-0 !m-0 z-[9999] flex flex-col bg-white dark:bg-slate-900 overflow-y-auto transition-all">
+        <>
+            {isDrawer && (
+                <div
+                    onClick={onClose}
+                    className="fixed inset-0 !m-0 z-[1400] bg-slate-900/35 dark:bg-black/55 backdrop-blur-sm transition-opacity"
+                />
+            )}
+            <div
+                className={
+                    isDrawer
+                        ? 'fixed top-0 right-0 bottom-0 !m-0 z-[1410] w-full max-w-2xl flex flex-col bg-[#FAF8F5] dark:bg-slate-900 border-l border-stone-200 dark:border-slate-800 shadow-2xl overflow-y-auto transition-all duration-300'
+                        : 'zoom-fullscreen-modal fixed inset-0 !m-0 z-[9999] flex flex-col bg-white dark:bg-slate-900 overflow-y-auto transition-all'
+                }
+            >
             {/* Sticky Header Bar (Status Badges & Task Title) */}
-            <div className="sticky top-0 z-20 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-4 sm:px-6 lg:px-10 pt-4 sm:pt-6 pb-4">
-                <div className="mx-auto w-full max-w-6xl flex flex-wrap items-start justify-between gap-4">
+            <div
+                className={`sticky top-0 z-20 border-b border-stone-200/80 dark:border-slate-800 backdrop-blur-md ${
+                    isDrawer
+                        ? 'bg-[#FAF8F5]/95 dark:bg-slate-900/95 px-5 pt-4 pb-3.5'
+                        : 'bg-white/95 dark:bg-slate-900/95 px-4 sm:px-6 lg:px-10 pt-4 sm:pt-6 pb-4'
+                }`}
+            >
+                <div className="mx-auto w-full max-w-6xl flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-2 min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-3">
-                            <span className="rounded-lg bg-indigo-100 px-3 py-1 text-xs font-mono font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-lg bg-indigo-100 px-2.5 py-0.5 text-xs font-mono font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
                                 #TASK-{task.id}
                             </span>
-                            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                                 {task.due_time?.category?.name || 'Task Category'}
                             </span>
-                            <span className={`rounded-full border px-3 py-1 text-xs font-bold ${getStatusBadge(task.status)}`}>
+                            <span className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${getStatusBadge(task.status)}`}>
                                 {task.status?.status || 'Open'}
                             </span>
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300">
-                                <span className="relative flex h-2 w-2">
-                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                            {!isDrawer && (
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300">
+                                    <span className="relative flex h-2 w-2">
+                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                                    </span>
+                                    Live Sync Active
                                 </span>
-                                Live Sync Active
-                            </span>
+                            )}
                             {connectedKpiInstances.length > 0 && (
-                                <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-extrabold text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300">
+                                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300">
                                     🏆 {connectedKpiInstances.length} KPI Instance(s)
                                 </span>
                             )}
                         </div>
-                        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+                        <h1
+                            className={
+                                isDrawer
+                                    ? 'text-lg font-extrabold tracking-tight text-slate-900 dark:text-white leading-snug'
+                                    : 'text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white'
+                            }
+                        >
                             {task.task}
                         </h1>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {!hideOpenRelatedDetail &&
+                            (() => {
+                                const ref = task.references?.[0];
+                                const detailUrl =
+                                    task.reference_detail_url ||
+                                    (ref?.reference_type?.endsWith('\\Order') && ref?.reference_id
+                                        ? `/order/orders/${ref.reference_id}?todo_id=${task.id}`
+                                        : null);
+                                if (!detailUrl) return null;
+                                return (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            onClose?.();
+                                            router.visit(detailUrl);
+                                        }}
+                                        className="inline-flex items-center gap-1.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition"
+                                        title="Open related detail page with Todo Action Drawer"
+                                    >
+                                        <span>Open Related Detail</span>
+                                        <span>→</span>
+                                    </button>
+                                );
+                            })()}
+                        {!isDrawer && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={handleCopyLink}
+                                    className={`inline-flex items-center gap-1.5 rounded-2xl border px-3.5 py-2 text-xs font-bold shadow-xs transition ${
+                                        copiedTaskId === task.id
+                                            ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
+                                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                                    }`}
+                                    title="Copy direct share link to this task"
+                                >
+                                    <span>{copiedTaskId === task.id ? '✅' : '🔗'}</span>
+                                    <span>{copiedTaskId === task.id ? 'Copied Link!' : 'Copy Link'}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowRepairModal(true)}
+                                    className="inline-flex items-center gap-1.5 rounded-2xl border border-indigo-200 bg-indigo-50/90 px-3.5 py-2 text-xs font-black text-indigo-700 shadow-xs hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300 dark:hover:bg-indigo-900/70 transition"
+                                    title="Open formatted A5 Repair Request Form (Download PDF / Copy as Image)"
+                                >
+                                    <span>📄</span> ပြုပြင်ရန် တောင်းခံလွှာ
+                                </button>
+                            </>
+                        )}
                         <button
                             type="button"
-                            onClick={handleCopyLink}
-                            className={`inline-flex items-center gap-1.5 rounded-2xl border px-3.5 py-2 text-xs font-bold shadow-xs transition ${
-                                copiedTaskId === task.id
-                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-                                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-                            }`}
-                            title="Copy direct share link to this task"
+                            onClick={() => setPresentation(isDrawer ? 'fullscreen' : 'drawer')}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-700 transition"
+                            title={isDrawer ? 'Expand to Fullscreen' : 'Dock to Right Drawer'}
                         >
-                            <span>{copiedTaskId === task.id ? '✅' : '🔗'}</span>
-                            <span>{copiedTaskId === task.id ? 'Copied Link!' : 'Copy Link'}</span>
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setShowRepairModal(true)}
-                            className="inline-flex items-center gap-1.5 rounded-2xl border border-indigo-200 bg-indigo-50/90 px-3.5 py-2 text-xs font-black text-indigo-700 shadow-xs hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300 dark:hover:bg-indigo-900/70 transition"
-                            title="Open formatted A5 Repair Request Form (Download PDF / Copy as Image)"
-                        >
-                            <span>📄</span> ပြုပြင်ရန် တောင်းခံလွှာ
+                            {isDrawer ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
+                            <span>{isDrawer ? 'Fullscreen' : 'Drawer'}</span>
                         </button>
                         <button
                             type="button"
                             onClick={onClose}
-                            className="inline-flex items-center gap-2 rounded-2xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                            title="Press ESC to exit"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 shadow-xs hover:bg-stone-100 dark:hover:bg-slate-700 transition"
+                            title="Press ESC to close"
                         >
-                            <kbd className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-mono dark:bg-slate-700">ESC</kbd> Exit Fullscreen
+                            {isDrawer ? (
+                                <X className="w-4 h-4" />
+                            ) : (
+                                <>
+                                    <kbd className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-mono dark:bg-slate-700">ESC</kbd>
+                                    <span>Exit</span>
+                                </>
+                            )}
                         </button>
                     </div>
                 </div>
             </div>
 
-            <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-10 py-6 space-y-6 flex-1 flex flex-col justify-between">
-                <div className="space-y-6">
+            <div
+                className={`mx-auto w-full max-w-6xl ${
+                    isDrawer ? 'px-5 py-4 space-y-5' : 'px-4 sm:px-6 lg:px-10 py-6 space-y-6'
+                } flex-1 flex flex-col justify-between`}
+            >
+                <div className="space-y-5">
+                    {/* Global Rule Close & Approval Panel (when task is linked to a TodoCreationRule) */}
+                    {activeTodo && !activeTodo.is_closed && (
+                        <TodoRuleClosePanel
+                            activeTodo={activeTodo}
+                            users={users}
+                            currentUserId={currentUser?.id ?? null}
+                            proposedChanges={proposedChanges}
+                            remarkChangePrefix={remarkChangePrefix}
+                            stagedChangesSummary={stagedChangesSummary}
+                            extraCloseContent={extraCloseContent}
+                            getExtraClosePayload={getExtraClosePayload}
+                            validateBeforeClose={validateBeforeClose}
+                            onCompleted={(res) => {
+                                onClose?.();
+                                if (onRuleCompleted) {
+                                    onRuleCompleted(res);
+                                } else {
+                                    router.reload();
+                                }
+                            }}
+                        />
+                    )}
 
                     {/* Timeline Progress Bar */}
                     <div className="rounded-3xl border border-slate-200 bg-slate-50/90 p-5 dark:border-slate-800 dark:bg-slate-800/40 space-y-3">
@@ -684,15 +803,28 @@ export default function TaskDetailModal({
                     )}
 
                     {/* Task Comments & Action Steps Log */}
+                    {(() => {
+                        const existingComments = task.comments || [];
+                        const showClosingRemarkAsComment = Boolean(
+                            task.closed_at &&
+                                task.closing_remark &&
+                                !existingComments.some(
+                                    (c) => String(c.comment || '').trim() === String(task.closing_remark || '').trim()
+                                )
+                        );
+                        const totalLogCount = existingComments.length + (showClosingRemarkAsComment ? 1 : 0);
+
+                        return (
                     <div className="space-y-4 pt-4 border-t border-slate-200 dark:border-slate-800">
                         <h4 className="text-base font-bold text-slate-900 dark:text-white">
-                            Discussion & Action Step Log ({task.comments ? task.comments.length : 0})
+                            Discussion & Action Step Log ({totalLogCount})
                         </h4>
 
                         {/* Comments & Action Logs Feed */}
                         <div className="space-y-3 max-h-72 overflow-y-auto pr-2">
-                            {task.comments && task.comments.length > 0 ? (
-                                task.comments.map((c) => {
+                            {totalLogCount > 0 ? (
+                                <>
+                                {existingComments.map((c) => {
                                     const isAction = c.comment_type === 'action_step';
                                     const actionType = c.action_data?.type;
                                     const isPending = c.action_status === 'pending';
@@ -801,7 +933,28 @@ export default function TaskDetailModal({
                                             )}
                                         </div>
                                     );
-                                })
+                                })}
+                                {showClosingRemarkAsComment && (
+                                    <div className="rounded-2xl p-4 text-xs space-y-2 border border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/60 dark:bg-emerald-950/30 transition">
+                                        <div className="flex items-center justify-between font-bold text-slate-800 dark:text-slate-200">
+                                            <div className="flex items-center gap-2">
+                                                <span>
+                                                    {task.closed_by_user?.name || task.assigned_user?.name || 'Validator'}
+                                                </span>
+                                                <span className="rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                                                    ✓ Validator / Closing Remark
+                                                </span>
+                                            </div>
+                                            <span className="text-[11px] text-slate-400 font-normal">
+                                                {task.closed_at ? formatDateTime(task.closed_at, '') : ''}
+                                            </span>
+                                        </div>
+                                        <p className="text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
+                                            {task.closing_remark}
+                                        </p>
+                                    </div>
+                                )}
+                                </>
                             ) : (
                                 <p className="text-xs text-slate-400 italic py-4">No comments or action logs recorded yet.</p>
                             )}
@@ -929,6 +1082,8 @@ export default function TaskDetailModal({
                             </div>
                         </div>
                     </div>
+                        );
+                    })()}
                 </div>
 
                 {/* Footer Controls */}
@@ -1320,7 +1475,8 @@ export default function TaskDetailModal({
                 users={users}
                 todoLists={todoLists}
             />
-        </div>,
+            </div>
+        </>,
         document.body
     );
 }

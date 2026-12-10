@@ -114,7 +114,7 @@ export const NAV_GROUPS = [
     {
         id: 'order',
         title: 'Order',
-        icon: 'clipboard-list',
+        icon: 'shopping-cart',
         color: '#6366f1',
         items: [
             {
@@ -125,17 +125,45 @@ export const NAV_GROUPS = [
                 inertia: true,
             },
             {
-                id: 'order-summary',
-                title: 'Summary',
-                href: '/order/dashboard',
-                icon: 'layout-dashboard',
+                id: 'order-list-v2',
+                title: 'Order List',
+                href: '/order/list',
+                icon: 'clipboard-list',
                 inertia: true,
             },
             {
-                id: 'order-dashboard',
-                title: 'Dashboard',
-                href: '/order/order/dashboard',
+                id: 'order-products',
+                title: 'Product List',
+                href: '/order/products',
+                icon: 'package',
+                inertia: true,
+            },
+            {
+                id: 'order-approvals',
+                title: 'Approvals',
+                href: '/order/approvals',
+                icon: 'check-square',
+                inertia: true,
+            },
+            {
+                id: 'order-purchases',
+                title: 'Purchases',
+                href: '/order/purchases',
+                icon: 'receipt',
+                inertia: true,
+            },
+            {
+                id: 'order-analysis',
+                title: 'Order Analysis',
+                href: '/order/analysis',
                 icon: 'bar-chart',
+                inertia: true,
+            },
+            {
+                id: 'order-movements',
+                title: 'Product Movements',
+                href: '/order/movements',
+                icon: 'package',
                 inertia: true,
             },
             {
@@ -292,6 +320,13 @@ export const NAV_GROUPS = [
                 icon: 'list-tree',
                 can: 'manageOperationTitles',
                 inertia: false,
+            },
+            {
+                id: 'todo-rules',
+                title: 'Todo Rules',
+                href: '/todo/rules',
+                icon: 'git-branch',
+                inertia: true,
             },
             {
                 id: 'todo-config',

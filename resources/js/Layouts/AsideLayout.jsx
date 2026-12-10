@@ -99,7 +99,7 @@ export default function AsideLayout({
 
                             <Box
                                 component={Link}
-                                href="/order/dashboard"
+                                href="/order/list"
                                 sx={{
                                     display: 'flex',
                                     alignItems: 'center',

@@ -23,6 +23,7 @@
         "vite": "^4.0.0"
     },
     "dependencies": {
+        "@base-ui/react": "^1.9.0",
         "@emotion/react": "^11.14.0",
         "@emotion/styled": "^11.14.1",
         "@fontsource/roboto": "^5.3.0",
@@ -36,6 +37,7 @@
         "@mui/x-date-pickers": "^9.11.0",
         "@tailwindcss/aspect-ratio": "^0.4.2",
         "@tailwindcss/typography": "^0.5.10",
+        "@tanstack/react-table": "^8.21.3",
         "@tiptap/extension-color": "^3.30.0",
         "@tiptap/extension-image": "^3.30.0",
         "@tiptap/extension-link": "^3.30.0",
@@ -52,6 +54,7 @@
         "@tiptap/suggestion": "^3.30.0",
         "apexcharts": "^3.44.0",
         "axios": "^1.20.0",
+        "clsx": "^2.1.1",
         "dayjs": "^1.11.21",
         "flatpickr": "^4.6.13",
         "html-to-image": "^1.11.13",
@@ -61,6 +64,7 @@
         "quill": "^2.0.3",
         "quill-better-table": "^1.2.10",
         "react-hot-toast": "^2.6.0",
+        "tailwind-merge": "^3.7.3",
         "tippy.js": "^6.3.7"
     }
 }

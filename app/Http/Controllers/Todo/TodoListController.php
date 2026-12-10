@@ -51,19 +51,29 @@ class TodoListController extends Controller
             'kpiTaskInstances.user.department',
             'kpiTaskInstances.template',
             'kpiTaskInstances.group',
+            'references',
+            'creationRule',
         ];
+
+        $routeRegistry = app(\App\Services\Todo\TodoReferenceRouteRegistry::class);
 
         // Active tasks
         $todoLists = TodoList::with($withRelations)
             ->whereNull('deleted_at')
             ->orderBy('created_at', 'desc')
-            ->get();
+            ->get()
+            ->each(function (TodoList $t) use ($routeRegistry) {
+                $t->setAttribute('reference_detail_url', $routeRegistry->resolveDetailUrl($t));
+            });
 
         // Archived tasks
         $archivedTasks = TodoList::onlyTrashed()
             ->with($withRelations)
             ->orderBy('deleted_at', 'desc')
-            ->get();
+            ->get()
+            ->each(function (TodoList $t) use ($routeRegistry) {
+                $t->setAttribute('reference_detail_url', $routeRegistry->resolveDetailUrl($t));
+            });
 
         // Master datasets
         $dueTimes = TodoDueTime::with(['category', 'priority', 'kpiGroup', 'kpiTemplate'])->get();
@@ -228,6 +238,8 @@ class TodoListController extends Controller
                 'kpiTaskInstances.user.department',
                 'kpiTaskInstances.template',
                 'kpiTaskInstances.group',
+                'references',
+                'creationRule',
             ]);
 
         if ($filterBranchId) {
@@ -256,7 +268,11 @@ class TodoListController extends Controller
                 break;
         }
 
-        $todoLists = $activeQuery->get();
+        $routeRegistry = app(\App\Services\Todo\TodoReferenceRouteRegistry::class);
+
+        $todoLists = $activeQuery->get()->each(function (TodoList $t) use ($routeRegistry) {
+            $t->setAttribute('reference_detail_url', $routeRegistry->resolveDetailUrl($t));
+        });
 
         // Archived tasks
         $archivedTasks = TodoList::onlyTrashed()
@@ -1163,17 +1179,44 @@ class TodoListController extends Controller
         });
     }
 
-    public function closeTask($id)
+    public function closeTask(Request $request, $id)
     {
-        $task = TodoList::with(['createdByUser', 'assignedUser', 'status'])->findOrFail($id);
+        $task = TodoList::with(['createdByUser', 'assignedUser', 'status', 'creationRule', 'references'])->findOrFail($id);
 
         if ($task->isClosed()) {
-            return redirect()->back()->with('message', 'Task is already closed.');
+            return $request->wantsJson()
+                ? response()->json(['message' => 'Task is already closed.'])
+                : redirect()->back()->with('message', 'Task is already closed.');
         }
 
         $user = Auth::user();
         if (!$user) {
-            return redirect()->back()->with('error', 'Authentication required.');
+            return $request->wantsJson()
+                ? response()->json(['message' => 'Authentication required.'], 401)
+                : redirect()->back()->with('error', 'Authentication required.');
+        }
+
+        // Delegate rule-linked Todo tasks to TodoRuleCompletionService
+        if ($task->todo_creation_rule_id) {
+            $result = app(\App\Services\Todo\TodoRuleCompletionService::class)->submitClose($task, $user, [
+                'remark' => $request->input('remark'),
+                'skip_approval' => $request->has('skip_approval') ? $request->boolean('skip_approval') : null,
+                'proposed_changes' => $request->input('proposed_changes', []),
+                'generate_shortfall_order' => $request->has('generate_shortfall_order')
+                    ? $request->boolean('generate_shortfall_order')
+                    : null,
+                'shortfall_schedule_mode' => $request->input('shortfall_schedule_mode', 'now'),
+                'shortfall_scheduled_date' => $request->input('shortfall_scheduled_date'),
+                'approver_user_id' => $request->input('approver_user_id'),
+            ]);
+
+            $msg = $result['mode'] === 'closed'
+                ? 'Task closed successfully.'
+                : 'Close approval request sent to designated approver.';
+
+            return $request->wantsJson()
+                ? response()->json(array_merge(['message' => $msg], $result))
+                : redirect()->back()->with('message', $msg);
         }
 
         $pendingStatusComment = TaskComment::where('todo_list_id', $task->id)
@@ -1498,6 +1541,22 @@ class TodoListController extends Controller
         }
 
         if ($action === 'accept') {
+            // Delegate rule-linked close approval to TodoRuleCompletionService
+            if ($task->todo_creation_rule_id && $comment->isStatusChangeRequest()) {
+                $result = app(\App\Services\Todo\TodoRuleCompletionService::class)->approveClose($comment, $actor, [
+                    'remark' => $request->input('reason') ?? $request->input('remark'),
+                    'recreate_diff_after_weeks' => $request->boolean('recreate_diff_after_weeks', false),
+                    'schedule_days' => (int) $request->input('schedule_days', 14),
+                ]);
+
+                $msg = !empty($result['scheduled_order_id'])
+                    ? "Approved and scheduled reorder #{$result['scheduled_order_id']} for diff qty."
+                    : 'Request approved and task closed successfully.';
+
+                return $isJson
+                    ? response()->json(array_merge(['message' => $msg], $result))
+                    : redirect($fallback)->with('message', $msg);
+            }
             $comment->update(['action_status' => 'accepted']);
             $taskClosedByAction = false;
 

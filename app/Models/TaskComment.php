@@ -150,6 +150,24 @@ class TaskComment extends Model
         }
 
         if ($this->isDueDateChangeRequest() || $this->isStatusChangeRequest()) {
+            // If an explicit approver was selected when submitting the status change request, allow them to respond
+            $explicitApproverId = $this->action_data['approver_user_id'] ?? null;
+            if ($this->isStatusChangeRequest() && $explicitApproverId) {
+                if ((int) $explicitApproverId === (int) $userId) {
+                    return true;
+                }
+            }
+
+            // If linked to a TodoCreationRule with an explicit approver scope, check live rule approvers first
+            $rule = $task->creationRule;
+            if ($this->isStatusChangeRequest() && $rule && $rule->approver_scope_type && !empty($rule->approver_scope_ids)) {
+                return app(\App\Services\Todo\TodoScopeResolver::class)->userMatchesScope(
+                    $user,
+                    $rule->approver_scope_type,
+                    $rule->approver_scope_ids
+                );
+            }
+
             // Task creator / requester or requester's department (including requested_by_department_id) can approve
             if ($task->isRequester($user)) {
                 return true;

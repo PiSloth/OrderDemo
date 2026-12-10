@@ -19,6 +19,10 @@ class HandleInertiaRequests extends Middleware
      */
     public function version(Request $request): ?string
     {
+        if (file_exists(public_path('hot'))) {
+            return 'vite-hot';
+        }
+
         return parent::version($request);
     }
 

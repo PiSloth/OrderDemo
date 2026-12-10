@@ -45,11 +45,9 @@ use Illuminate\Support\Facades\Route;
 use App\Livewire\Orders\Dashboard;
 use App\Livewire\Orders\Help;
 use App\Livewire\Orders\Notification;
-use App\Livewire\Orders\OrderDashboard;
 use App\Livewire\Orders\Orderlists;
 use App\Livewire\Orders\PerOrder;
 use App\Livewire\Orders\PoolChat;
-use App\Livewire\Orders\Report;
 use App\Livewire\Orders\Supplier;
 use App\Livewire\SupplierDashboard;
 use App\Livewire\Jewelry\Purchasing\Dashboard as JewelryPurchasingDashboard;
@@ -173,8 +171,6 @@ Route::middleware(['auth'])->prefix('document')->name('document.')->group(functi
 Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::get('/detail/', PerOrder::class)->name('per_order');
     Route::get('/orders', BranchReport::class)->name('order-branch-report');
-    Route::get('/dashboard', OrderDashboard::class)->name('order-dashboard');
-    Route::get('/order/dashboard', Report::class)->name('order-report');
     Route::get('/manufacture/costing', ManufactureCost::class)->name('manufacture-costing');
     Route::get('/comment/history', CommentHistory::class)->name('comment-history');
     Route::get('/export', OrdersOrderHistory::class)->name('order-export');
@@ -182,10 +178,46 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::get('/add-order', [AddOrderController::class, 'index'])->name('add_order');
     Route::post('/add-order', [AddOrderController::class, 'store'])->name('add_order.store');
     Route::get('/add-order/similar', [AddOrderController::class, 'similar'])->name('add_order.similar');
+    Route::get('/products/search', [AddOrderController::class, 'searchProducts'])->name('orders.products.search');
+    Route::post('/products/{product}/details', [AddOrderController::class, 'addProductDetail'])->name('orders.products.add_detail');
+    Route::get('/products', [\App\Http\Controllers\Order\OrderProductController::class, 'index'])->name('orders.products.index');
+    Route::post('/products', [\App\Http\Controllers\Order\OrderProductController::class, 'store'])->name('orders.products.store');
+    Route::put('/products/{product}', [\App\Http\Controllers\Order\OrderProductController::class, 'update'])->name('orders.products.update');
+    Route::delete('/products/{product}', [\App\Http\Controllers\Order\OrderProductController::class, 'destroy'])->name('orders.products.destroy');
+
+    // Upgraded Inertia Order List, Detail, Movements & Analysis
+    Route::get('/list', [\App\Http\Controllers\Order\OrderListController::class, 'index'])->name('orders.list');
+    Route::get('/orders/{order}', [\App\Http\Controllers\Order\OrderDetailController::class, 'show'])->name('orders.show');
+    Route::post('/orders/{order}/close', [\App\Http\Controllers\Order\OrderDetailController::class, 'closeOrder'])->name('orders.close');
+    Route::post('/orders/{order}/advance', [\App\Http\Controllers\Order\OrderDetailController::class, 'advanceStatus'])->name('orders.advance');
+    Route::post('/orders/{order}/cancel', [\App\Http\Controllers\Order\OrderDetailController::class, 'cancelOrder'])->name('orders.cancel');
+    Route::post('/orders/{order}/activate-scheduled', [\App\Http\Controllers\Order\OrderDetailController::class, 'activateScheduled'])->name('orders.activate_scheduled');
+    Route::post('/orders/{order}/requested-suppliers', [\App\Http\Controllers\Order\OrderDetailController::class, 'attachRequestedSupplier'])->name('orders.requested_suppliers.store');
+    Route::delete('/orders/{order}/requested-suppliers/{requestedOrder}', [\App\Http\Controllers\Order\OrderDetailController::class, 'removeRequestedSupplier'])->name('orders.requested_suppliers.destroy');
+    Route::post('/orders/{order}/supplier-products', [\App\Http\Controllers\Order\OrderDetailController::class, 'createSupplierProduct'])->name('orders.supplier_products.store');
+    Route::post('/orders/{order}/approved-suppliers', [\App\Http\Controllers\Order\OrderDetailController::class, 'approveSupplier'])->name('orders.approved_suppliers.store');
+    Route::post('/orders/{order}/lines/{line}/supplier-mapping', [\App\Http\Controllers\Order\OrderDetailController::class, 'syncSupplierMapping'])->name('orders.lines.supplier_mapping.sync');
+
+    Route::get('/analysis', [\App\Http\Controllers\Order\OrderAnalysisController::class, 'index'])->name('orders.analysis');
+    Route::get('/approvals', [\App\Http\Controllers\Order\OrderApprovalController::class, 'index'])->name('orders.approvals.index');
+    Route::get('/approvals/product/{product}', [\App\Http\Controllers\Order\OrderApprovalController::class, 'showProduct'])->name('orders.approvals.product');
+    Route::post('/approvals/product/{product}/apply', [\App\Http\Controllers\Order\OrderApprovalController::class, 'applyApproval'])->name('orders.approvals.apply');
+    Route::get('/purchases', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'index'])->name('orders.purchases.index');
+    Route::get('/purchases/supplier/{supplier}', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'showSupplier'])->name('orders.purchases.supplier');
+    Route::post('/purchases/supplier/{supplier}/apply', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'applyOrder'])->name('orders.purchases.apply');
+    Route::get('/purchases/spo/{spo}', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'showSpo'])->name('orders.purchases.spo.show');
+    Route::post('/purchases/spo/{spo}/receive', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'receiveSpo'])->name('orders.purchases.spo.receive');
+    Route::get('/analysis/data', [\App\Http\Controllers\Order\OrderAnalysisController::class, 'data'])->name('orders.analysis.data');
+    Route::get('/movements', [\App\Http\Controllers\Order\ProductMovementController::class, 'index'])->name('orders.movements.index');
+    Route::post('/movements/direct-arrival', [\App\Http\Controllers\Order\ProductMovementController::class, 'storeDirectArrival'])->name('orders.movements.direct_arrival');
     Route::get('/chats', PoolChat::class)->name('chat');
     Route::get('/order/list', Orderlists::class)->name('ord_list');
     Route::get('/messages', Notification::class)->name('notification');
-    Route::get('/addsupplier', Supplier::class)->name('addsupplier');
+    Route::get('/addsupplier', [\App\Http\Controllers\Order\SupplierConfigController::class, 'index'])->name('addsupplier');
+    Route::post('/suppliers', [\App\Http\Controllers\Order\SupplierConfigController::class, 'storeSupplier'])->name('orders.suppliers.store');
+    Route::put('/suppliers/{supplier}', [\App\Http\Controllers\Order\SupplierConfigController::class, 'updateSupplier'])->name('orders.suppliers.update');
+    Route::post('/supplier-products', [\App\Http\Controllers\Order\SupplierConfigController::class, 'storeProduct'])->name('orders.supplier_config.products.store');
+    Route::put('/supplier-products/{supplierProduct}', [\App\Http\Controllers\Order\SupplierConfigController::class, 'updateProduct'])->name('orders.supplier_config.products.update');
     // Route::get('/order/dashboard', OrderDashboard::class)->name('order-dashboard');
     // Route::get('/supplier/dashboard', SupplierDashboard::class)->name('supplier-dashboard');
 });
@@ -200,7 +232,9 @@ Route::middleware(['auth'])->prefix('psi')->group(function () {
     Route::get('/product/detail/order', OrderDetail::class)->name('order_detail');
     Route::get('/product/shooting', PhotoShooting::class)->name('shooting');
     Route::get('/product/orders', PsiOrderHsitory::class)->name('orders');
-    Route::get('/product/daily-sale', DailySale::class)->name('daily_sale');
+    Route::get('/product/daily-sale', [\App\Http\Controllers\Psi\DailySaleController::class, 'index'])->name('daily_sale');
+    Route::post('/product/daily-sale', [\App\Http\Controllers\Psi\DailySaleController::class, 'store'])->name('daily_sale.store');
+    Route::get('/product/daily-sale/{stockId}/history', [\App\Http\Controllers\Psi\DailySaleController::class, 'history'])->name('daily_sale.history');
     Route::get('/psi/oos', OutOfStockAnalysis::class)->name('psi_oos');
     // Route::get('/psi/branch/stockupdate', StockUpdate::class)->name('stock-update');
     Route::get('/edit/product', ProductEdit::class)->name('edit_product');
@@ -233,6 +267,13 @@ Route::middleware(['auth'])->prefix('todo')->group(function () {
     Route::post('/task-comments/{commentId}/respond', [TodoListController::class, 'respondActionStep'])->name('todo.comments.respond');
     Route::post('/task-comments/{commentId}/delete', [TodoListController::class, 'destroyComment'])->name('todo.comments.delete_post');
     Route::delete('/task-comments/{commentId}', [TodoListController::class, 'destroyComment'])->name('todo.comments.destroy');
+
+    // Todo Creation Rules (Department Ordering Policy & Generic Rule Engine)
+    Route::get('/rules', [\App\Http\Controllers\Todo\TodoRuleController::class, 'index'])->name('todo.rules.index');
+    Route::post('/rules', [\App\Http\Controllers\Todo\TodoRuleController::class, 'store'])->name('todo.rules.store');
+    Route::put('/rules/{rule}', [\App\Http\Controllers\Todo\TodoRuleController::class, 'update'])->name('todo.rules.update');
+    Route::delete('/rules/{rule}', [\App\Http\Controllers\Todo\TodoRuleController::class, 'destroy'])->name('todo.rules.destroy');
+    Route::post('/rules/preview-scope', [\App\Http\Controllers\Todo\TodoRuleController::class, 'previewScope'])->name('todo.rules.preview_scope');
 
     // Inertia React Config & Category CRUD Routes
     Route::get('/config', [\App\Http\Controllers\Todo\TodoConfigController::class, 'index'])->name('todo_config');

@@ -15,6 +15,10 @@ class SupplierProduct extends Model
     {
         return $this->belongsTo(Supplier::class);
     }
+    public function product()
+    {
+        return $this->belongsTo(Product::class);
+    }
     public function quality()
     {
         return $this->belongsTo(Quality::class);

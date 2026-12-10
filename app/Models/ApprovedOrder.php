@@ -11,6 +11,21 @@ class ApprovedOrder extends Model
 
     protected $guarded = [];
 
+    protected $casts = [
+        'to_order_date' => 'date',
+        'expected_arrival_date' => 'date',
+    ];
+
+    public function order()
+    {
+        return $this->belongsTo(Order::class);
+    }
+
+    public function orderLine()
+    {
+        return $this->belongsTo(OrderLine::class);
+    }
+
     public function supplierProduct()
     {
         return $this->belongsTo(SupplierProduct::class);

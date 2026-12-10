@@ -35,6 +35,11 @@ class TodoList extends Model
 
     protected $fillable = [
         'todo_due_time_id',
+        'todo_creation_rule_id',
+        'rule_batch_uuid',
+        'skip_approval',
+        'proposed_changes',
+        'closing_remark',
         'todo_status_id',
         'todo_priority_id',
         'task',
@@ -59,11 +64,23 @@ class TodoList extends Model
         'estimated_minutes' => 'integer',
         'actual_minutes' => 'integer',
         'is_blocked' => 'boolean',
+        'skip_approval' => 'boolean',
+        'proposed_changes' => 'array',
     ];
 
     protected $appends = [
         'daily_dept_issue_no',
+        'reference_detail_url',
     ];
+
+    public function getReferenceDetailUrlAttribute(): ?string
+    {
+        if (array_key_exists('reference_detail_url', $this->attributes)) {
+            return $this->attributes['reference_detail_url'];
+        }
+
+        return app(\App\Services\Todo\TodoReferenceRouteRegistry::class)->resolveDetailUrl($this);
+    }
 
     public function getDailyDeptIssueNoAttribute(): int
     {
@@ -93,6 +110,11 @@ class TodoList extends Model
     public function dueTime()
     {
         return $this->belongsTo(TodoDueTime::class, 'todo_due_time_id');
+    }
+
+    public function creationRule()
+    {
+        return $this->belongsTo(TodoCreationRule::class, 'todo_creation_rule_id')->withTrashed();
     }
 
     public function status()
