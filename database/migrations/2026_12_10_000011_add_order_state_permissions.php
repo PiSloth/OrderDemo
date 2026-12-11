@@ -19,6 +19,10 @@ return new class extends Migration
             'order.arrive',
             'order.close',
             'order.cancel',
+            'user.create',
+            'user.edit',
+            'user.delete',
+            'user.view',
         ];
 
         foreach ($permissions as $name) {

@@ -110,6 +110,7 @@ class DatabaseSeeder extends Seeder
             ItIssueSeeder::class,
             UserDepartmentSeeder::class,
             DigitalAssetSeeder::class,
+            AdminNexgenUserPermissionSeeder::class,
         ]);
     }
 }

@@ -3,6 +3,11 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\UserResource\Pages;
+use App\Models\Branch;
+use App\Models\Department;
+use App\Models\Location;
+use App\Models\OfficePosition;
+use App\Models\Position;
 use App\Models\User;
 use BackedEnum;
 use Filament\Actions;
@@ -17,6 +22,8 @@ use Filament\Tables\Table;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 use UnitEnum;
 
 class UserResource extends Resource
@@ -103,11 +110,19 @@ class UserResource extends Resource
                             ->relationship(
                                 name: 'roles',
                                 titleAttribute: 'name',
-                                modifyQueryUsing: fn ($query) => $query->orderBy('name'),
+                                modifyQueryUsing: fn ($query) => $query
+                                    ->where('guard_name', 'web')
+                                    ->orderBy('name'),
                             )
                             ->multiple()
-                            ->preload()
+                            ->options(fn (): array => Role::query()
+                                ->where('guard_name', 'web')
+                                ->orderBy('name')
+                                ->pluck('name', 'id')
+                                ->all())
                             ->searchable()
+                            ->getSearchResultsUsing(null)
+                            ->dynamicOptions(false)
                             ->native(false)
                             ->optionsLimit(200),
                         Forms\Components\Select::make('permissions')
@@ -115,11 +130,19 @@ class UserResource extends Resource
                             ->relationship(
                                 name: 'permissions',
                                 titleAttribute: 'name',
-                                modifyQueryUsing: fn ($query) => $query->orderBy('name'),
+                                modifyQueryUsing: fn ($query) => $query
+                                    ->where('guard_name', 'web')
+                                    ->orderBy('name'),
                             )
                             ->multiple()
-                            ->preload()
+                            ->options(fn (): array => Permission::query()
+                                ->where('guard_name', 'web')
+                                ->orderBy('name')
+                                ->pluck('name', 'id')
+                                ->all())
                             ->searchable()
+                            ->getSearchResultsUsing(null)
+                            ->dynamicOptions(false)
                             ->native(false)
                             ->optionsLimit(500),
                     ]),
@@ -133,36 +156,46 @@ class UserResource extends Resource
                         Forms\Components\Select::make('department_id')
                             ->label('Department')
                             ->relationship('department', 'name', fn ($query) => $query->orderBy('name'))
+                            ->options(fn (): array => Department::query()->orderBy('name')->pluck('name', 'id')->all())
                             ->searchable()
-                            ->preload()
+                            ->getSearchResultsUsing(null)
+                            ->dynamicOptions(false)
                             ->native(false)
                             ->required(),
                         Forms\Components\Select::make('location_id')
                             ->label('Location')
                             ->relationship('location', 'name', fn ($query) => $query->orderBy('name'))
+                            ->options(fn (): array => Location::query()->orderBy('name')->pluck('name', 'id')->all())
                             ->searchable()
-                            ->preload()
+                            ->getSearchResultsUsing(null)
+                            ->dynamicOptions(false)
                             ->native(false)
                             ->required(),
                         Forms\Components\Select::make('branch_id')
                             ->label('Branch')
                             ->relationship('branch', 'name', fn ($query) => $query->orderBy('name'))
+                            ->options(fn (): array => Branch::query()->orderBy('name')->pluck('name', 'id')->all())
                             ->searchable()
-                            ->preload()
+                            ->getSearchResultsUsing(null)
+                            ->dynamicOptions(false)
                             ->native(false)
                             ->required(),
                         Forms\Components\Select::make('position_id')
                             ->label('Order Rule')
                             ->relationship('position', 'name', fn ($query) => $query->orderBy('name'))
+                            ->options(fn (): array => Position::query()->orderBy('name')->pluck('name', 'id')->all())
                             ->searchable()
-                            ->preload()
+                            ->getSearchResultsUsing(null)
+                            ->dynamicOptions(false)
                             ->native(false)
                             ->required(),
                         Forms\Components\Select::make('office_position_id')
                             ->label('Office Position')
                             ->relationship('officePosition', 'name', fn ($query) => $query->orderBy('name'))
+                            ->options(fn (): array => OfficePosition::query()->orderBy('name')->pluck('name', 'id')->all())
                             ->searchable()
-                            ->preload()
+                            ->getSearchResultsUsing(null)
+                            ->dynamicOptions(false)
                             ->native(false)
                             ->nullable(),
                         Forms\Components\DatePicker::make('employment_start_date')
