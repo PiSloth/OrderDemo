@@ -6,6 +6,7 @@ import { AppButton } from '../UI/AppButton';
 import { AppFilterPopover } from '../UI/AppFilterPopover';
 import { AppDataTable } from '../UI/AppDataTable';
 import { cn } from '../../lib/cn';
+import { Toaster } from 'react-hot-toast';
 
 /**
  * Mini_POS-aligned AppListPage shell:
@@ -37,6 +38,7 @@ export function AppListPage({
     pagination,
     onPageChange,
     beforeTable,
+    afterTable,
     summary,
     children,
 }) {
@@ -203,8 +205,8 @@ export function AppListPage({
                 ) : null
             }
         >
+            <Toaster position="top-right" toastOptions={{ duration: 4000 }} />
             {beforeTable}
-
             <AppDataTable
                 data={data}
                 columns={columns}
@@ -216,7 +218,7 @@ export function AppListPage({
                 onRowClick={onRowClick}
                 emptyMessage={emptyMessage}
             />
-
+            {afterTable}
             {children}
         </AppLayout>
     );

@@ -23,6 +23,14 @@ class KpiGroupController extends Controller
     public function index(Request $request, KpiGroupService $groupService): Response
     {
         $templateEmployeeFilter = $request->query('templateEmployeeFilter', '');
+        $groupStatusFilter = in_array($request->query('groupStatusFilter'), ['active', 'disabled'], true)
+            ? $request->query('groupStatusFilter')
+            : 'all';
+        $groupSearchTerm = trim((string) $request->query('groupSearchTerm', ''));
+        $templateStatusFilter = in_array($request->query('templateStatusFilter'), ['active', 'disabled'], true)
+            ? $request->query('templateStatusFilter')
+            : 'all';
+        $canAssignTemplates = Gate::allows('kpiManageAssignments');
 
         $departments = Department::orderBy('name')->get(['id', 'name']);
 
@@ -36,6 +44,14 @@ class KpiGroupController extends Controller
             ->orderBy('name')
             ->get(['id', 'name']);
 
+        $assignmentUsers = $canAssignTemplates
+            ? User::query()
+                ->with(['position', 'department', 'branch'])
+                ->where('suspended', false)
+                ->orderBy('name')
+                ->get()
+            : collect();
+
         $templates = KpiTaskTemplate::query()
             ->with([
                 'group.department',
@@ -46,6 +62,7 @@ class KpiGroupController extends Controller
                 'taskAssignments.user',
                 'taskAssignments.firstApprover',
                 'taskAssignments.finalApprover',
+                'taskAssignments.calendarControl',
             ])
             ->when($templateEmployeeFilter !== '', function ($query) use ($templateEmployeeFilter) {
                 $query->whereHas('taskAssignments', function ($assignmentQuery) use ($templateEmployeeFilter) {
@@ -54,17 +71,25 @@ class KpiGroupController extends Controller
                         ->where('is_active', true);
                 });
             })
+            ->when($templateStatusFilter !== 'all', function ($query) use ($templateStatusFilter) {
+                $query->where('is_active', $templateStatusFilter === 'active');
+            })
             ->orderByRaw("FIELD(frequency, 'daily', 'weekly', 'monthly')")
             ->get();
 
         return Inertia::render('Kpi/Templates', [
-            'groups' => $groupService->getPaginatedGroups(6),
+            'groups' => $groupService->getPaginatedGroups(6, $groupStatusFilter, $groupSearchTerm)->appends($request->query()),
             'allGroups' => $groupService->getAllGroups(),
             'departments' => $departments,
             'templateEmployees' => $templateEmployees,
+            'users' => $assignmentUsers,
+            'canAssignTemplates' => $canAssignTemplates,
             'templates' => $templates,
             'filters' => [
                 'templateEmployeeFilter' => $templateEmployeeFilter,
+                'groupStatusFilter' => $groupStatusFilter,
+                'groupSearchTerm' => $groupSearchTerm,
+                'templateStatusFilter' => $templateStatusFilter,
             ],
         ]);
     }
@@ -158,6 +183,7 @@ class KpiGroupController extends Controller
 
             if (!empty($assignmentIds)) {
                 $assignments = \App\Models\Kpi\KpiTaskAssignment::query()
+                    ->where('task_template_id', $template->id)
                     ->whereIn('id', $assignmentIds)
                     ->get();
 

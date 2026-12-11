@@ -87,16 +87,16 @@ function Ring({ direction, size, top, left, right, blur, visible }) {
         top,
         background: 'linear-gradient(140deg, #c7d2fe 0%, #818cf8 18%, #e0e7ff 36%, #a5b4fc 50%, #6366f1 68%, #c7d2fe 100%)',
         WebkitMask: 'radial-gradient(farthest-side, transparent calc(100% - 29px), #000 calc(100% - 28px))',
-        mask:        'radial-gradient(farthest-side, transparent calc(100% - 29px), #000 calc(100% - 28px))',
+        mask: 'radial-gradient(farthest-side, transparent calc(100% - 29px), #000 calc(100% - 28px))',
         boxShadow: '0 0 30px rgba(99,102,241,0.10), 0 18px 28px rgba(0,0,0,0.04)',
         filter: blur ? `saturate(1.08) blur(${blur})` : 'saturate(1.08)',
         transition: 'transform 1s ease, opacity 1s ease, filter 1s ease',
-        opacity:   visible ? 1 : 0,
+        opacity: visible ? 1 : 0,
         transform: visible
             ? 'translateX(0)'
             : direction === 'left' ? 'translateX(-140vw)' : 'translateX(140vw)',
     };
-    if (left  !== undefined) style.left  = left;
+    if (left !== undefined) style.left = left;
     if (right !== undefined) style.right = right;
     return <div style={style} aria-hidden="true" />;
 }
@@ -178,7 +178,7 @@ function SceneDecor({ side, decorVisible, children }) {
             ? (side === 'left' ? 'decorSlideLeft 1s ease forwards' : 'decorSlideRight 1s ease forwards')
             : 'none',
         /* start off-screen when not yet visible */
-        opacity:   decorVisible ? undefined : 0,
+        opacity: decorVisible ? undefined : 0,
         transform: decorVisible ? undefined : (side === 'left' ? 'translate(-400px, 400px)' : 'translate(400px, 400px)'),
     };
     return <div style={style} aria-hidden="true">{children}</div>;
@@ -188,12 +188,12 @@ function SceneDecor({ side, decorVisible, children }) {
    Nav cards data
 ───────────────────────────────────────────────────────────── */
 const NAV_CARDS = [
-    { href: '#', icon: '✅', iconBg: 'linear-gradient(135deg,#e0e7ff,#c7d2fe)', title: 'Tasks & To-Do',         desc: 'Organize daily assignments, checklists, and team task progress.' },
-    { href: '#', icon: '📊', iconBg: 'linear-gradient(135deg,#d1fae5,#a7f3d0)', title: 'KPIs & Performance',    desc: 'Track targets, branch scorecards, and employee performance metrics.' },
-    { href: '#', icon: '🖥️', iconBg: 'linear-gradient(135deg,#e0f2fe,#bae6fd)', title: 'IT Operations',         desc: 'Manage IT support issues, digital accounts, and hardware assets.' },
-    { href: '#', icon: '🎓', iconBg: 'linear-gradient(135deg,#fef3c7,#fde68a)', title: 'Training & Skills',     desc: 'Coordinate staff trainings, assessments, and skill matrices.' },
-    { href: '#', icon: '📄', iconBg: 'linear-gradient(135deg,#fce7f3,#fbcfe8)', title: 'Documents & Reports',   desc: 'Access company document libraries, analytic boards, and reports.' },
-    { href: '#', icon: '🔄', iconBg: 'linear-gradient(135deg,#f3e8ff,#e9d5ff)', title: 'Daily Team Workflows',  desc: 'Streamline orders, calendars, approvals, and branch operations.' },
+    { href: '#', icon: '✅', iconBg: 'linear-gradient(135deg,#e0e7ff,#c7d2fe)', title: 'Tasks & To-Do', desc: 'Organize daily assignments, checklists, and team task progress.' },
+    { href: '#', icon: '📊', iconBg: 'linear-gradient(135deg,#d1fae5,#a7f3d0)', title: 'KPIs & Performance', desc: 'Track targets, branch scorecards, and employee performance metrics.' },
+    { href: '#', icon: '🖥️', iconBg: 'linear-gradient(135deg,#e0f2fe,#bae6fd)', title: 'IT Operations', desc: 'Manage IT support issues, digital accounts, and hardware assets.' },
+    { href: '#', icon: '🎓', iconBg: 'linear-gradient(135deg,#fef3c7,#fde68a)', title: 'Training & Skills', desc: 'Coordinate staff trainings, assessments, and skill matrices.' },
+    { href: '#', icon: '📄', iconBg: 'linear-gradient(135deg,#fce7f3,#fbcfe8)', title: 'Documents & Reports', desc: 'Access company document libraries, analytic boards, and reports.' },
+    { href: '#', icon: '🔄', iconBg: 'linear-gradient(135deg,#f3e8ff,#e9d5ff)', title: 'Daily Team Workflows', desc: 'Streamline orders, calendars, approvals, and branch operations.' },
 ];
 
 function NavCard({ card }) {
@@ -225,7 +225,7 @@ function NavCard({ card }) {
                 {card.icon}
             </div>
             <h2 style={{ fontSize: '0.97rem', fontWeight: 700, color: '#1e293b', margin: '0 0 6px 0' }}>{card.title}</h2>
-            <p  style={{ fontSize: '0.82rem', color: '#64748b', lineHeight: 1.55, margin: 0 }}>{card.desc}</p>
+            <p style={{ fontSize: '0.82rem', color: '#64748b', lineHeight: 1.55, margin: 0 }}>{card.desc}</p>
         </a>
     );
 }
@@ -271,13 +271,12 @@ function LoginCard({ canResetPassword, status, onBack, isClosing, reduceMotion }
         boxSizing: 'border-box',
         padding: field === 'password' ? '12px 44px 12px 14px' : '12px 14px',
         borderRadius: 12,
-        border: `1.5px solid ${
-            hasError
+        border: `1.5px solid ${hasError
                 ? '#ef4444'
                 : focusedField === field
                     ? '#6366f1'
                     : 'rgba(148, 163, 184, 0.45)'
-        }`,
+            }`,
         background: 'rgba(255, 255, 255, 0.92)',
         color: '#0f172a',
         fontSize: '0.95rem',
@@ -554,15 +553,15 @@ export default function Welcome({ initialShowLogin = false, canResetPassword = t
         typeof window !== 'undefined' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const [ringsVisible,  setRingsVisible]  = useState(reduceMotion);
-    const [decorVisible,  setDecorVisible]  = useState(reduceMotion);
-    const [loginHovered,  setLoginHovered]  = useState(false);
-    const [showLogin,     setShowLogin]     = useState(initialShowLogin);
-    const [isClosing,     setIsClosing]     = useState(false);
+    const [ringsVisible, setRingsVisible] = useState(reduceMotion);
+    const [decorVisible, setDecorVisible] = useState(reduceMotion);
+    const [loginHovered, setLoginHovered] = useState(false);
+    const [showLogin, setShowLogin] = useState(initialShowLogin);
+    const [isClosing, setIsClosing] = useState(false);
 
     useEffect(() => {
         if (reduceMotion) return;
-        const t1 = setTimeout(() => setRingsVisible(true),  100);   // mirrors original
+        const t1 = setTimeout(() => setRingsVisible(true), 100);   // mirrors original
         const t2 = setTimeout(() => setDecorVisible(true), 1500);   // mirrors original
         return () => { clearTimeout(t1); clearTimeout(t2); };
     }, []);
@@ -640,47 +639,47 @@ export default function Welcome({ initialShowLogin = false, canResetPassword = t
             {/* ── Layer 1: Rings (circles) — enter from left / right ── */}
 
             {/* top-left large */}
-            <Ring direction="left"  size="400px" top="-132px" left="-140px" blur="3px" visible={ringsVisible} />
+            <Ring direction="left" size="400px" top="-132px" left="-140px" blur="3px" visible={ringsVisible} />
             {/* top-left small */}
-            <Ring direction="left"  size="240px" top="74px"   left="70px"   blur="2px" visible={ringsVisible} />
+            <Ring direction="left" size="240px" top="74px" left="70px" blur="2px" visible={ringsVisible} />
             {/* right */}
-            <Ring direction="right" size="220px" top="100px"  right="-110px"           visible={ringsVisible} />
+            <Ring direction="right" size="220px" top="100px" right="-110px" visible={ringsVisible} />
             {/* mid-left */}
-            <Ring direction="left"  size="220px" top="300px"  left="-66px"             visible={ringsVisible} />
+            <Ring direction="left" size="220px" top="300px" left="-66px" visible={ringsVisible} />
 
             {/* ── Layer 2: Scene decor — squares + circles from bottom corners ── */}
             <SceneDecor side="left" decorVisible={decorVisible}>
                 {/* squares */}
-                <Shape type="square" variant="solid"   active={decorVisible} finalTransform="rotate(-12deg)" style={{ width: 98, height: 98, left: 10,  bottom: 12  }} />
-                <Shape type="square" variant="outline" active={decorVisible} finalTransform="rotate(11deg)"  style={{ width: 76, height: 76, left: 92,  bottom: 56  }} />
-                <Shape type="square" variant="solid"   active={decorVisible} finalTransform="rotate(23deg)"  style={{ width: 58, height: 58, left: 58,  bottom: 138 }} />
-                <Shape type="square" variant="outline" active={decorVisible} finalTransform="rotate(-8deg)"  style={{ width: 88, height: 88, left: 160, bottom: 22  }} />
-                <Shape type="square" variant="solid"   active={decorVisible} finalTransform="rotate(17deg)"  style={{ width: 52, height: 52, left: 212, bottom: 118 }} />
+                <Shape type="square" variant="solid" active={decorVisible} finalTransform="rotate(-12deg)" style={{ width: 98, height: 98, left: 10, bottom: 12 }} />
+                <Shape type="square" variant="outline" active={decorVisible} finalTransform="rotate(11deg)" style={{ width: 76, height: 76, left: 92, bottom: 56 }} />
+                <Shape type="square" variant="solid" active={decorVisible} finalTransform="rotate(23deg)" style={{ width: 58, height: 58, left: 58, bottom: 138 }} />
+                <Shape type="square" variant="outline" active={decorVisible} finalTransform="rotate(-8deg)" style={{ width: 88, height: 88, left: 160, bottom: 22 }} />
+                <Shape type="square" variant="solid" active={decorVisible} finalTransform="rotate(17deg)" style={{ width: 52, height: 52, left: 212, bottom: 118 }} />
                 {/* circles */}
-                <Shape type="circle" variant="solid"   active={decorVisible} finalTransform="rotate(18deg) scale(1.05)"  style={{ width: 32, height: 32, left: 26,  bottom: 124 }} />
+                <Shape type="circle" variant="solid" active={decorVisible} finalTransform="rotate(18deg) scale(1.05)" style={{ width: 32, height: 32, left: 26, bottom: 124 }} />
                 <Shape type="circle" variant="outline" active={decorVisible} finalTransform="rotate(-24deg) scale(0.72)" style={{ width: 28, height: 28, left: 138, bottom: 126 }} />
-                <Shape type="circle" variant="solid"   active={decorVisible} finalTransform="rotate(32deg) scale(0.85)"  style={{ width: 24, height: 24, left: 108, bottom: 192 }} />
-                <Shape type="circle" variant="outline" active={decorVisible} finalTransform="rotate(12deg) scale(1.1)"   style={{ width: 30, height: 30, left: 186, bottom: 82  }} />
-                <Shape type="circle" variant="solid"   active={decorVisible} finalTransform="rotate(-14deg) scale(0.68)" style={{ width: 20, height: 20, left: 222, bottom: 166 }} />
-                <Shape type="circle" variant="outline" active={decorVisible} finalTransform="rotate(42deg) scale(0.9)"   style={{ width: 26, height: 26, left: 78,  bottom: 24  }} />
-                <Shape type="circle" variant="solid"   active={decorVisible} finalTransform="rotate(8deg) scale(0.78)"   style={{ width: 22, height: 22, left: 250, bottom: 60  }} />
+                <Shape type="circle" variant="solid" active={decorVisible} finalTransform="rotate(32deg) scale(0.85)" style={{ width: 24, height: 24, left: 108, bottom: 192 }} />
+                <Shape type="circle" variant="outline" active={decorVisible} finalTransform="rotate(12deg) scale(1.1)" style={{ width: 30, height: 30, left: 186, bottom: 82 }} />
+                <Shape type="circle" variant="solid" active={decorVisible} finalTransform="rotate(-14deg) scale(0.68)" style={{ width: 20, height: 20, left: 222, bottom: 166 }} />
+                <Shape type="circle" variant="outline" active={decorVisible} finalTransform="rotate(42deg) scale(0.9)" style={{ width: 26, height: 26, left: 78, bottom: 24 }} />
+                <Shape type="circle" variant="solid" active={decorVisible} finalTransform="rotate(8deg) scale(0.78)" style={{ width: 22, height: 22, left: 250, bottom: 60 }} />
             </SceneDecor>
 
             <SceneDecor side="right" decorVisible={decorVisible}>
                 {/* squares */}
-                <Shape type="square" variant="outline" active={decorVisible} finalTransform="rotate(9deg)"   style={{ width: 94, height: 94, right: 12,  bottom: 18  }} />
-                <Shape type="square" variant="solid"   active={decorVisible} finalTransform="rotate(-14deg)" style={{ width: 74, height: 74, right: 112, bottom: 72  }} />
-                <Shape type="square" variant="outline" active={decorVisible} finalTransform="rotate(22deg)"  style={{ width: 56, height: 56, right: 78,  bottom: 162 }} />
-                <Shape type="square" variant="solid"   active={decorVisible} finalTransform="rotate(13deg)"  style={{ width: 84, height: 84, right: 180, bottom: 24  }} />
+                <Shape type="square" variant="outline" active={decorVisible} finalTransform="rotate(9deg)" style={{ width: 94, height: 94, right: 12, bottom: 18 }} />
+                <Shape type="square" variant="solid" active={decorVisible} finalTransform="rotate(-14deg)" style={{ width: 74, height: 74, right: 112, bottom: 72 }} />
+                <Shape type="square" variant="outline" active={decorVisible} finalTransform="rotate(22deg)" style={{ width: 56, height: 56, right: 78, bottom: 162 }} />
+                <Shape type="square" variant="solid" active={decorVisible} finalTransform="rotate(13deg)" style={{ width: 84, height: 84, right: 180, bottom: 24 }} />
                 <Shape type="square" variant="outline" active={decorVisible} finalTransform="rotate(-18deg)" style={{ width: 64, height: 64, right: 222, bottom: 112 }} />
                 {/* circles */}
-                <Shape type="circle" variant="outline" active={decorVisible} finalTransform="rotate(-16deg) scale(0.92)" style={{ width: 30, height: 30, right: 32,  bottom: 126 }} />
-                <Shape type="circle" variant="solid"   active={decorVisible} finalTransform="rotate(28deg) scale(0.76)"  style={{ width: 24, height: 24, right: 126, bottom: 140 }} />
-                <Shape type="circle" variant="outline" active={decorVisible} finalTransform="rotate(-34deg) scale(0.7)"  style={{ width: 22, height: 22, right: 98,  bottom: 204 }} />
-                <Shape type="circle" variant="solid"   active={decorVisible} finalTransform="rotate(14deg) scale(1.08)"  style={{ width: 32, height: 32, right: 196, bottom: 92  }} />
-                <Shape type="circle" variant="outline" active={decorVisible} finalTransform="rotate(38deg) scale(0.74)"  style={{ width: 26, height: 26, right: 230, bottom: 154 }} />
-                <Shape type="circle" variant="solid"   active={decorVisible} finalTransform="rotate(-10deg) scale(0.88)" style={{ width: 20, height: 20, right: 70,  bottom: 34  }} />
-                <Shape type="circle" variant="outline" active={decorVisible} finalTransform="rotate(21deg) scale(0.84)"  style={{ width: 28, height: 28, right: 176, bottom: 14  }} />
+                <Shape type="circle" variant="outline" active={decorVisible} finalTransform="rotate(-16deg) scale(0.92)" style={{ width: 30, height: 30, right: 32, bottom: 126 }} />
+                <Shape type="circle" variant="solid" active={decorVisible} finalTransform="rotate(28deg) scale(0.76)" style={{ width: 24, height: 24, right: 126, bottom: 140 }} />
+                <Shape type="circle" variant="outline" active={decorVisible} finalTransform="rotate(-34deg) scale(0.7)" style={{ width: 22, height: 22, right: 98, bottom: 204 }} />
+                <Shape type="circle" variant="solid" active={decorVisible} finalTransform="rotate(14deg) scale(1.08)" style={{ width: 32, height: 32, right: 196, bottom: 92 }} />
+                <Shape type="circle" variant="outline" active={decorVisible} finalTransform="rotate(38deg) scale(0.74)" style={{ width: 26, height: 26, right: 230, bottom: 154 }} />
+                <Shape type="circle" variant="solid" active={decorVisible} finalTransform="rotate(-10deg) scale(0.88)" style={{ width: 20, height: 20, right: 70, bottom: 34 }} />
+                <Shape type="circle" variant="outline" active={decorVisible} finalTransform="rotate(21deg) scale(0.84)" style={{ width: 28, height: 28, right: 176, bottom: 14 }} />
             </SceneDecor>
 
             {/* ── Layer 3: Page content (transparent background) ── */}
@@ -761,7 +760,7 @@ export default function Welcome({ initialShowLogin = false, canResetPassword = t
                                     margin: 0,
                                 }}
                             >
-                                ShweTatar Workspace
+                                Excellent Workspace
                             </h1>
                         </div>
                     </div>

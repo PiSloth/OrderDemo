@@ -1,408 +1,491 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { Head, usePage, router } from '@inertiajs/react';
-import KpiLayout from '../../Layouts/KpiLayout';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { router, usePage } from '@inertiajs/react';
+import toast from 'react-hot-toast';
+import { AppListPage } from '../../components/Business/AppListPage';
 import GroupModal from './Components/GroupModal';
-import GroupTable from './Components/GroupTable';
 import TemplateModal from './Components/TemplateModal';
+import AssignmentModal from './Components/AssignmentModal';
+import TemplateAssignmentDetailsModal from './Components/TemplateAssignmentDetailsModal';
 
-export default function Templates({ groups, allGroups = [], departments = [], templates = [], templateEmployees = [], filters = {} }) {
+function StatusFilter({ label, value, onChange }) {
+    const options = [
+        { value: 'all', label: 'All' },
+        { value: 'active', label: 'Active' },
+        { value: 'disabled', label: 'Disabled' },
+    ];
+
+    return (
+        <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex rounded-full border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-800" role="group" aria-label={label}>
+                {options.map((option) => (
+                    <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={value === option.value}
+                        onClick={() => onChange(option.value)}
+                        className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${value === option.value
+                            ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white'
+                            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                            }`}
+                    >
+                        {option.label}
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+export default function Templates({
+    groups,
+    allGroups = [],
+    departments = [],
+    templates = [],
+    templateEmployees = [],
+    users = [],
+    canAssignTemplates = false,
+    filters = {},
+}) {
     const { auth = {}, flash = {}, errors = {} } = usePage().props;
     const canManage = auth?.can?.kpiManageTemplates ?? false;
+    const pageError = errors?.groupDelete || errors?.groupRuleType;
+
+    useEffect(() => {
+        if (flash?.message) toast.success(flash.message, { id: 'kpi-templates-success' });
+    }, [flash?.message]);
+
+    useEffect(() => {
+        if (pageError) toast.error(String(pageError), { id: 'kpi-templates-error' });
+    }, [pageError]);
 
     const [activeTab, setActiveTab] = useState('groups');
     const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
     const [editingGroup, setEditingGroup] = useState(null);
-
     const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
     const [editingTemplate, setEditingTemplate] = useState(null);
+    const [assigningTemplate, setAssigningTemplate] = useState(null);
+    const [editingAssignment, setEditingAssignment] = useState(null);
+    const [assignmentDetails, setAssignmentDetails] = useState(null);
     const [employeeFilter, setEmployeeFilter] = useState(filters.templateEmployeeFilter || '');
+    const [groupSearchTerm, setGroupSearchTerm] = useState(filters.groupSearchTerm || '');
     const [templateSearchTerm, setTemplateSearchTerm] = useState('');
-
-    // Pagination per page 6
-    const [currentPage, setCurrentPage] = useState(1);
+    const [currentTemplatePage, setCurrentTemplatePage] = useState(1);
+    const groupSearchDebounce = useRef(null);
     const PAGE_SIZE = 6;
+    const groupStatusFilter = filters.groupStatusFilter || 'all';
+    const templateStatusFilter = filters.templateStatusFilter || 'all';
 
-    // Reset pagination when search or employee filter changes
+    useEffect(() => () => window.clearTimeout(groupSearchDebounce.current), []);
+
     useEffect(() => {
-        setCurrentPage(1);
-    }, [templateSearchTerm, employeeFilter]);
+        setCurrentTemplatePage(1);
+    }, [templateSearchTerm, employeeFilter, templateStatusFilter]);
 
     const resolveUrl = (name, id = null) => {
         if (typeof window !== 'undefined' && typeof window.route === 'function') {
             return id ? window.route(name, id) : window.route(name);
         }
+        if (name === 'kpi.groups.destroy') return `/kpi/groups/${id}`;
         if (name === 'kpi.templates.destroy') return `/kpi/templates/${id}`;
         return '/kpi/templates';
     };
 
-    const handleOpenCreateGroup = () => {
-        setEditingGroup(null);
-        setIsGroupModalOpen(true);
+    const navigateWithFilters = (nextFilters = {}) => {
+        router.get(
+            resolveUrl('kpi.templates'),
+            {
+                templateEmployeeFilter: employeeFilter,
+                groupSearchTerm,
+                groupStatusFilter,
+                templateStatusFilter,
+                groupsPage: 1,
+                ...nextFilters,
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
     };
 
-    const handleOpenEditGroup = (group) => {
-        setEditingGroup(group);
-        setIsGroupModalOpen(true);
+    const handleSearchChange = (value) => {
+        if (activeTab === 'templates') {
+            setCurrentTemplatePage(1);
+            setTemplateSearchTerm(value);
+            return;
+        }
+
+        setGroupSearchTerm(value);
+        window.clearTimeout(groupSearchDebounce.current);
+        groupSearchDebounce.current = window.setTimeout(() => {
+            navigateWithFilters({ groupSearchTerm: value });
+        }, 300);
     };
 
-    const handleOpenCreateTemplate = () => {
-        setEditingTemplate(null);
-        setIsTemplateModalOpen(true);
+    const handleFilterChange = (event) => {
+        const value = event.target.value;
+        setEmployeeFilter(value);
+        navigateWithFilters({ templateEmployeeFilter: value });
     };
 
-    const handleOpenEditTemplate = (template) => {
-        setEditingTemplate(template);
-        setIsTemplateModalOpen(true);
+    const handleDeleteGroup = (group) => {
+        if (confirm(`Delete KPI group "${group.name}"?`)) {
+            router.delete(resolveUrl('kpi.groups.destroy', group.id), { preserveScroll: true });
+        }
     };
 
     const handleDeleteTemplate = (template) => {
         if (confirm(`Delete task template "${template.title}"?`)) {
-            router.delete(resolveUrl('kpi.templates.destroy', template.id), {
-                preserveScroll: true,
-            });
+            router.delete(resolveUrl('kpi.templates.destroy', template.id), { preserveScroll: true });
         }
     };
 
-    const handleFilterChange = (e) => {
-        const value = e.target.value;
-        setEmployeeFilter(value);
-        router.get(
-            resolveUrl('kpi.templates'),
-            { templateEmployeeFilter: value },
-            { preserveState: true, preserveScroll: true, replace: true }
-        );
+    const openCreateGroup = () => {
+        setEditingGroup(null);
+        setIsGroupModalOpen(true);
     };
 
-    // Real-time search filter for group name and template name/title
+    const openCreateTemplate = () => {
+        setEditingTemplate(null);
+        setIsTemplateModalOpen(true);
+    };
+
+    const openAssignmentDetails = (template, assignment) => {
+        setAssignmentDetails({ template, assignment });
+    };
+
+    const editAssignmentFromDetails = () => {
+        if (!assignmentDetails) return;
+
+        setEditingAssignment({
+            ...assignmentDetails.assignment,
+            template: assignmentDetails.template,
+            calendar_control: assignmentDetails.assignment.calendar_control || null,
+        });
+        setAssigningTemplate(null);
+        setAssignmentDetails(null);
+    };
+
     const filteredTemplates = useMemo(() => {
-        let list = templates;
+        const term = templateSearchTerm.trim().toLowerCase();
+        if (!term) return templates;
 
-        if (templateSearchTerm.trim()) {
-            const term = templateSearchTerm.toLowerCase();
-            list = list.filter((tpl) => {
-                const title = (tpl.title || '').toLowerCase();
-                const groupName = (tpl.group?.name || '').toLowerCase();
-                const desc = (tpl.description || '').toLowerCase();
-                return title.includes(term) || groupName.includes(term) || desc.includes(term);
-            });
-        }
-
-        return list;
+        return templates.filter((template) => (
+            (template.title || '').toLowerCase().includes(term)
+            || (template.group?.name || '').toLowerCase().includes(term)
+            || (template.description || '').toLowerCase().includes(term)
+        ));
     }, [templates, templateSearchTerm]);
 
-    // Pagination calculations
-    const totalPages = Math.max(1, Math.ceil(filteredTemplates.length / PAGE_SIZE));
+    const totalTemplatePages = Math.max(1, Math.ceil(filteredTemplates.length / PAGE_SIZE));
     const paginatedTemplates = useMemo(() => {
-        const start = (currentPage - 1) * PAGE_SIZE;
+        const start = (currentTemplatePage - 1) * PAGE_SIZE;
         return filteredTemplates.slice(start, start + PAGE_SIZE);
-    }, [filteredTemplates, currentPage]);
+    }, [filteredTemplates, currentTemplatePage]);
 
-    return (
-        <KpiLayout>
-            <Head title="KPI Task Templates & Groups" />
-
-            <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-                {/* Header section */}
-                <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                            <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                                Configuration
-                            </span>
-                            <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-3xl">
-                                Task Templates &amp; Groups
-                            </h1>
-                            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                                Organize KPI task templates into groups and set target performance rules.
-                            </p>
+    const groupColumns = useMemo(() => {
+        const columns = [
+            {
+                accessorKey: 'name',
+                header: 'Group',
+                cell: ({ row }) => (
+                    <div className="min-w-[180px] max-w-sm">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">{row.original.name}</div>
+                        <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{row.original.code || 'No code'}</div>
+                        <div className="mt-2 whitespace-normal text-xs text-slate-600 dark:text-slate-300">{row.original.description || 'No description'}</div>
+                    </div>
+                ),
+            },
+            {
+                accessorFn: (group) => group.department?.name || 'All departments',
+                id: 'department',
+                header: 'Department',
+                cell: ({ getValue }) => getValue(),
+            },
+            {
+                accessorKey: 'task_templates_count',
+                header: 'Templates',
+                cell: ({ getValue }) => <span className="tabular-nums">{getValue() ?? 0}</span>,
+            },
+            {
+                accessorKey: 'rule_type',
+                header: 'Rule',
+                cell: ({ row }) => {
+                    const group = row.original;
+                    return (
+                        <div className="min-w-[130px] capitalize">
+                            <div>{group.rule_type?.replace(/_/g, ' ') || 'Not set'}</div>
+                            {group.rule_type === 'pass_percentage' && <div className="mt-1 text-xs text-slate-500">Target {group.target_percentage !== null ? `${Number(group.target_percentage).toFixed(2)}%` : '—'}</div>}
+                            {group.rule_type === 'fail_count' && <div className="mt-1 text-xs text-slate-500">Max {group.max_fail_count ?? '—'} fail(s)</div>}
+                            {group.rule_type === 'spend_cost_lte' && <div className="mt-1 text-xs text-slate-500">Max {group.max_cost_amount !== null ? Number(group.max_cost_amount).toFixed(2) : '—'}</div>}
                         </div>
+                    );
+                },
+            },
+            {
+                accessorKey: 'is_active',
+                header: 'Status',
+                cell: ({ getValue }) => {
+                    const isActive = Boolean(getValue());
+                    return <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${isActive ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300'}`}>{isActive ? 'Active' : 'Inactive'}</span>;
+                },
+            },
+        ];
 
-                        {canManage && (
-                            <div className="flex flex-wrap items-center gap-3">
+        if (canManage) {
+            columns.push({
+                id: 'actions',
+                header: 'Actions',
+                enableSorting: false,
+                cell: ({ row }) => (
+                    <div className="flex justify-end gap-2 whitespace-nowrap">
+                        <button type="button" onClick={() => { setEditingGroup(row.original); setIsGroupModalOpen(true); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">Edit</button>
+                        <button type="button" onClick={() => handleDeleteGroup(row.original)} className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-700 dark:text-rose-300 dark:hover:bg-slate-800">Delete</button>
+                    </div>
+                ),
+            });
+        }
+
+        return columns;
+    }, [canManage]);
+
+    const templateColumns = useMemo(() => {
+        const columns = [
+            {
+                accessorKey: 'title',
+                header: 'Template',
+                cell: ({ row }) => (
+                    <div className="min-w-[180px] max-w-sm whitespace-normal">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">{row.original.title}</div>
+                        <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{row.original.description || 'No description'}</div>
+                    </div>
+                ),
+            },
+            {
+                accessorFn: (template) => template.group?.name || '—',
+                id: 'group',
+                header: 'Group',
+                cell: ({ getValue }) => getValue(),
+            },
+            {
+                accessorFn: (template) => (template.task_assignments || []).map((assignment) => assignment.user?.name || 'Unknown user').join(', '),
+                id: 'assigned_users',
+                header: 'Assigned User',
+                enableSorting: false,
+                cell: ({ row }) => {
+                    const template = row.original;
+                    if (!template.task_assignments?.length) return <span className="text-slate-400">Unassigned</span>;
+                    return (
+                        <div className="flex max-w-sm flex-wrap gap-1.5">
+                            {template.task_assignments.map((assignment) => (
                                 <button
+                                    key={assignment.id}
                                     type="button"
-                                    onClick={handleOpenCreateGroup}
-                                    className="inline-flex items-center gap-2 rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                                    onClick={() => openAssignmentDetails(template, assignment)}
+                                    aria-haspopup="dialog"
+                                    title={`View assignment details for ${assignment.user?.name || 'this user'}`}
+                                    className="inline-flex rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-left text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300"
                                 >
-                                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-                                    </svg>
-                                    + Create Group
+                                    {assignment.user?.name || 'Unknown user'}
                                 </button>
-                                <button
-                                    type="button"
-                                    onClick={handleOpenCreateTemplate}
-                                    className="inline-flex items-center gap-2 rounded-2xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200"
-                                >
-                                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-                                    </svg>
-                                    + Create Template
-                                </button>
-                            </div>
-                        )}
-                    </div>
-                </div>
-
-                {/* Flash Messages / Errors */}
-                {flash?.message && (
-                    <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
-                        {flash.message}
-                    </div>
-                )}
-                {errors?.groupDelete && (
-                    <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
-                        {errors.groupDelete}
-                    </div>
-                )}
-                {errors?.groupRuleType && (
-                    <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
-                        {errors.groupRuleType}
-                    </div>
-                )}
-
-                {/* Tab selector */}
-                <div className="mt-6 flex justify-start">
-                    <div className="inline-flex rounded-full border border-slate-200 bg-slate-200/60 p-1 dark:border-slate-800 dark:bg-slate-800/80 sm:w-80">
-                        <button
-                            type="button"
-                            onClick={() => setActiveTab('groups')}
-                            className={`flex-1 rounded-full px-4 py-2 text-sm font-medium transition ${
-                                activeTab === 'groups'
-                                    ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-slate-100'
-                                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-                            }`}
-                        >
-                            Created Groups
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setActiveTab('templates')}
-                            className={`flex-1 rounded-full px-4 py-2 text-sm font-medium transition ${
-                                activeTab === 'templates'
-                                    ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-slate-100'
-                                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-                            }`}
-                        >
-                            Created Templates
-                        </button>
-                    </div>
-                </div>
-
-                {/* Tab content */}
-                <div className="mt-6">
-                    {activeTab === 'groups' && groups && (
-                        <GroupTable groups={groups} onEditGroup={handleOpenEditGroup} canManage={canManage} />
-                    )}
-
-                    {activeTab === 'templates' && (
-                        <div className="space-y-4">
-                            {/* Search & Filter Controls */}
-                            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                {/* Real-time Search by Group Name or Template Name */}
-                                <div className="relative w-full sm:w-80">
-                                    <input
-                                        type="text"
-                                        value={templateSearchTerm}
-                                        onChange={(e) => setTemplateSearchTerm(e.target.value)}
-                                        placeholder="🔍 Search template title or group..."
-                                        className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 pl-9 text-xs text-slate-800 shadow-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                                    />
-                                    <svg className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                                    </svg>
-                                    {templateSearchTerm && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setTemplateSearchTerm('')}
-                                            className="absolute right-2.5 top-2 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                                        >
-                                            ✕
-                                        </button>
-                                    )}
-                                </div>
-
-                                {/* Assigned User Filter */}
-                                <div className="w-full sm:w-64">
-                                    <select
-                                        value={employeeFilter}
-                                        onChange={handleFilterChange}
-                                        className="w-full rounded-xl border-slate-300 text-xs shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                                    >
-                                        <option value="">All Assigned Users</option>
-                                        {templateEmployees.map((emp) => (
-                                            <option key={emp.id} value={emp.id}>
-                                                {emp.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                            </div>
-
-                            {/* Templates Table */}
-                            <div className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700">
-                                <div className="overflow-x-auto">
-                                    <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-700">
-                                        <thead className="bg-slate-50 dark:bg-slate-800/80">
-                                            <tr className="text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">
-                                                <th className="px-4 py-3">Template</th>
-                                                <th className="px-4 py-3">Group</th>
-                                                <th className="px-4 py-3">Assigned User</th>
-                                                <th className="px-4 py-3">Frequency</th>
-                                                <th className="px-4 py-3">Status</th>
-                                                {canManage && <th className="px-4 py-3 text-right">Actions</th>}
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-slate-200 bg-white text-sm dark:divide-slate-800 dark:bg-slate-900">
-                                            {paginatedTemplates.length > 0 ? (
-                                                paginatedTemplates.map((tpl) => (
-                                                    <tr key={tpl.id} className="align-top">
-                                                        <td className="px-4 py-4">
-                                                            <div className="font-semibold text-slate-900 dark:text-slate-100">
-                                                                {tpl.title}
-                                                            </div>
-                                                            <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                                                                {tpl.description || 'No description'}
-                                                            </div>
-                                                        </td>
-                                                        <td className="px-4 py-4 text-slate-600 dark:text-slate-300">
-                                                            {tpl.group?.name || '-'}
-                                                        </td>
-                                                        <td className="px-4 py-4 text-slate-600 dark:text-slate-300">
-                                                            {tpl.task_assignments && tpl.task_assignments.length > 0 ? (
-                                                                tpl.task_assignments.map((asg) => (
-                                                                    <div key={asg.id}>{asg.user?.name || '-'}</div>
-                                                                ))
-                                                            ) : (
-                                                                <span className="text-slate-400">Unassigned</span>
-                                                            )}
-                                                        </td>
-                                                        <td className="px-4 py-4 capitalize text-slate-600 dark:text-slate-300">
-                                                            {tpl.frequency === 'on_demand' ? (
-                                                                <span className="inline-flex items-center rounded-lg bg-purple-50 px-2 py-0.5 text-xs font-bold text-purple-700 dark:bg-purple-950 dark:text-purple-300 border border-purple-200 dark:border-purple-800">
-                                                                    ⚡ On-Demand
-                                                                </span>
-                                                            ) : (
-                                                                tpl.frequency
-                                                            )}
-                                                        </td>
-                                                        <td className="px-4 py-4">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleOpenEditTemplate(tpl)}
-                                                                title="Click to edit status"
-                                                                className={`rounded-full px-2.5 py-1 text-xs font-bold transition shadow-sm border ${
-                                                                    tpl.is_active
-                                                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
-                                                                        : 'bg-rose-100 text-rose-800 border-rose-300 hover:bg-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800'
-                                                                }`}
-                                                            >
-                                                                {tpl.is_active ? '● Active' : '○ Inactive'}
-                                                            </button>
-                                                        </td>
-                                                        {canManage && (
-                                                            <td className="px-4 py-4">
-                                                                <div className="flex justify-end gap-2">
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => handleOpenEditTemplate(tpl)}
-                                                                        className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
-                                                                    >
-                                                                        Edit
-                                                                    </button>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => handleDeleteTemplate(tpl)}
-                                                                        className="rounded-lg border border-rose-300 px-3 py-1.5 text-sm font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-700 dark:text-rose-300 dark:hover:bg-slate-800"
-                                                                    >
-                                                                        Delete
-                                                                    </button>
-                                                                </div>
-                                                            </td>
-                                                        )}
-                                                    </tr>
-                                                ))
-                                            ) : (
-                                                <tr>
-                                                    <td
-                                                        colSpan={canManage ? 6 : 5}
-                                                        className="px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400"
-                                                    >
-                                                        No task templates found matching search.
-                                                    </td>
-                                                </tr>
-                                            )}
-                                        </tbody>
-                                    </table>
-                                </div>
-
-                                {/* Pagination Footer (6 items per page) */}
-                                {filteredTemplates.length > 0 && (
-                                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40">
-                                        <div className="text-xs text-slate-500 dark:text-slate-400">
-                                            Showing <span className="font-semibold text-slate-800 dark:text-white">{Math.min((currentPage - 1) * PAGE_SIZE + 1, filteredTemplates.length)}</span> to{' '}
-                                            <span className="font-semibold text-slate-800 dark:text-white">{Math.min(currentPage * PAGE_SIZE, filteredTemplates.length)}</span> of{' '}
-                                            <span className="font-semibold text-slate-800 dark:text-white">{filteredTemplates.length}</span> templates
-                                        </div>
-
-                                        {totalPages > 1 && (
-                                            <div className="flex items-center gap-1.5">
-                                                <button
-                                                    type="button"
-                                                    disabled={currentPage === 1}
-                                                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                                                    className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 transition"
-                                                >
-                                                    ← Prev
-                                                </button>
-
-                                                {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pNum) => (
-                                                    <button
-                                                        key={pNum}
-                                                        type="button"
-                                                        onClick={() => setCurrentPage(pNum)}
-                                                        className={`min-w-[32px] h-8 rounded-lg text-xs font-bold transition ${
-                                                            currentPage === pNum
-                                                                ? 'bg-indigo-600 text-white shadow-sm'
-                                                                : 'text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800'
-                                                        }`}
-                                                    >
-                                                        {pNum}
-                                                    </button>
-                                                ))}
-
-                                                <button
-                                                    type="button"
-                                                    disabled={currentPage === totalPages}
-                                                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                                                    className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 transition"
-                                                >
-                                                    Next →
-                                                </button>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
+                            ))}
                         </div>
-                    )}
+                    );
+                },
+            },
+            {
+                accessorKey: 'frequency',
+                header: 'Frequency',
+                cell: ({ getValue }) => getValue() === 'on_demand'
+                    ? <span className="inline-flex rounded-lg border border-purple-200 bg-purple-50 px-2 py-0.5 text-xs font-bold text-purple-700 dark:border-purple-800 dark:bg-purple-950 dark:text-purple-300">⚡ On-Demand</span>
+                    : <span className="capitalize">{String(getValue() || '—').replace(/_/g, ' ')}</span>,
+            },
+            {
+                accessorKey: 'is_active',
+                header: 'Status',
+                cell: ({ row }) => {
+                    const template = row.original;
+                    const isActive = Boolean(template.is_active);
+                    const className = `rounded-full border px-2.5 py-1 text-xs font-bold shadow-sm ${isActive ? 'border-emerald-300 bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300' : 'border-rose-300 bg-rose-100 text-rose-800 hover:bg-rose-200 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300'}`;
+                    return canManage
+                        ? <button type="button" onClick={() => { setEditingTemplate(template); setIsTemplateModalOpen(true); }} title="Click to edit status" className={className}>{isActive ? '● Active' : '○ Inactive'}</button>
+                        : <span className={className}>{isActive ? '● Active' : '○ Inactive'}</span>;
+                },
+            },
+        ];
+
+        if (canManage || canAssignTemplates) {
+            columns.push({
+                id: 'actions',
+                header: 'Actions',
+                enableSorting: false,
+                cell: ({ row }) => {
+                    const template = row.original;
+                    return (
+                        <div className="flex justify-end gap-2 whitespace-nowrap">
+                            {canAssignTemplates && (
+                                <button type="button" onClick={() => setAssigningTemplate(template)} disabled={!template.is_active} title={template.is_active ? 'Assign this template to an employee' : 'Enable this template before assigning it'} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-indigo-500 dark:hover:bg-indigo-400">Assign</button>
+                            )}
+                            {canManage && (
+                                <>
+                                    <button type="button" onClick={() => { setEditingTemplate(template); setIsTemplateModalOpen(true); }} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">Edit</button>
+                                    <button type="button" onClick={() => handleDeleteTemplate(template)} className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-700 dark:text-rose-300 dark:hover:bg-slate-800">Delete</button>
+                                </>
+                            )}
+                        </div>
+                    );
+                },
+            });
+        }
+
+        return columns;
+    }, [canManage, canAssignTemplates]);
+
+    const activeFilterChips = [];
+    if (activeTab === 'groups' && groupStatusFilter !== 'all') {
+        activeFilterChips.push({
+            key: 'group-status',
+            label: `Group status: ${groupStatusFilter === 'disabled' ? 'Disabled' : 'Active'}`,
+            onRemove: () => navigateWithFilters({ groupStatusFilter: 'all' }),
+        });
+    }
+    if (activeTab === 'groups' && groupSearchTerm.trim()) {
+        activeFilterChips.push({
+            key: 'group-search',
+            label: `Group search: ${groupSearchTerm.trim()}`,
+            onRemove: () => {
+                setGroupSearchTerm('');
+                navigateWithFilters({ groupSearchTerm: '' });
+            },
+        });
+    }
+    if (activeTab === 'templates') {
+        if (templateStatusFilter !== 'all') {
+            activeFilterChips.push({
+                key: 'template-status',
+                label: `Template status: ${templateStatusFilter === 'disabled' ? 'Disabled' : 'Active'}`,
+                onRemove: () => navigateWithFilters({ templateStatusFilter: 'all' }),
+            });
+        }
+        if (employeeFilter) {
+            const employee = templateEmployees.find((item) => String(item.id) === String(employeeFilter));
+            activeFilterChips.push({
+                key: 'assigned-employee',
+                label: `Assigned to: ${employee?.name || 'Selected employee'}`,
+                onRemove: () => {
+                    setEmployeeFilter('');
+                    navigateWithFilters({ templateEmployeeFilter: '' });
+                },
+            });
+        }
+    }
+
+    const filterContent = (
+        <>
+            {activeTab === 'templates' && (
+                <div>
+                    <label htmlFor="template-employee-filter" className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">Assigned employee</label>
+                    <select id="template-employee-filter" value={employeeFilter} onChange={handleFilterChange} className="w-full rounded-lg border-slate-300 bg-white text-sm shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+                        <option value="">All assigned employees</option>
+                        {templateEmployees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
+                    </select>
                 </div>
-
-                {/* Modals */}
-                <GroupModal
-                    isOpen={isGroupModalOpen}
-                    onClose={() => setIsGroupModalOpen(false)}
-                    editingGroup={editingGroup}
-                    departments={departments}
-                />
-
-                <TemplateModal
-                    isOpen={isTemplateModalOpen}
-                    onClose={() => setIsTemplateModalOpen(false)}
-                    editingTemplate={editingTemplate}
-                    allGroups={allGroups}
+            )}
+            <div>
+                <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">{activeTab === 'groups' ? 'Group status' : 'Template status'}</p>
+                <StatusFilter
+                    label={activeTab === 'groups' ? 'Group status' : 'Template status'}
+                    value={activeTab === 'groups' ? groupStatusFilter : templateStatusFilter}
+                    onChange={(value) => navigateWithFilters(activeTab === 'groups' ? { groupStatusFilter: value } : { templateStatusFilter: value })}
                 />
             </div>
-        </KpiLayout>
+        </>
+    );
+
+    const clearActiveFilters = () => {
+        if (activeTab === 'groups') {
+            setGroupSearchTerm('');
+            navigateWithFilters({ groupStatusFilter: 'all', groupSearchTerm: '' });
+            return;
+        }
+        setEmployeeFilter('');
+        navigateWithFilters({ templateEmployeeFilter: '', templateStatusFilter: 'all' });
+    };
+
+    const tableData = activeTab === 'groups' ? (groups?.data || []) : paginatedTemplates;
+    const tableColumns = activeTab === 'groups' ? groupColumns : templateColumns;
+    const pagination = activeTab === 'groups'
+        ? (groups?.total > groups?.per_page ? { currentPage: groups.current_page, perPage: groups.per_page, total: groups.total } : undefined)
+        : (filteredTemplates.length > PAGE_SIZE ? { currentPage: currentTemplatePage, perPage: PAGE_SIZE, total: filteredTemplates.length } : undefined);
+
+    const handlePageChange = (page) => {
+        if (activeTab === 'groups') {
+            navigateWithFilters({ groupsPage: page });
+            return;
+        }
+        setCurrentTemplatePage(Math.min(totalTemplatePages, Math.max(1, page)));
+    };
+
+    return (
+        <AppListPage
+            title="Task Templates & Groups"
+            pageTitle="KPI Task Templates & Groups"
+            subtitle="Organize KPI task templates into groups and set target performance rules."
+            showRefresh={false}
+            headerActions={canManage ? (
+                <>
+                    <button type="button" onClick={() => { setEditingGroup(null); setIsGroupModalOpen(true); }} className="inline-flex items-center gap-2 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-stone-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+                        <span aria-hidden="true">+</span> Create Group
+                    </button>
+                    <button type="button" onClick={openCreateTemplate} className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200">
+                        <span aria-hidden="true">+</span> Create Template
+                    </button>
+                </>
+            ) : null}
+            filterContent={filterContent}
+            activeFilterChips={activeFilterChips}
+            onClearAllFilters={clearActiveFilters}
+            data={tableData}
+            columns={tableColumns}
+            searchValue={activeTab === 'groups' ? groupSearchTerm : templateSearchTerm}
+            onSearchChange={handleSearchChange}
+            searchPlaceholder={activeTab === 'groups' ? 'Search groups by name, code, or department...' : 'Search templates by title, group, or description...'}
+            emptyMessage={activeTab === 'groups'
+                ? (groupSearchTerm.trim() ? 'No groups match your search.' : 'No KPI groups yet.')
+                : 'No task templates match your search.'}
+            pagination={pagination}
+            onPageChange={handlePageChange}
+            beforeTable={(
+                <div className="mb-4 flex justify-start">
+                    <div className="inline-flex rounded-full border border-stone-200 bg-stone-200/70 p-1 dark:border-slate-800 dark:bg-slate-800/80" role="tablist" aria-label="KPI configuration lists">
+                        <button type="button" role="tab" aria-selected={activeTab === 'groups'} onClick={() => setActiveTab('groups')} className={`rounded-full px-4 py-2 text-sm font-medium transition ${activeTab === 'groups' ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-slate-100' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'}`}>
+                            KPI Groups
+                        </button>
+                        <button type="button" role="tab" aria-selected={activeTab === 'templates'} onClick={() => setActiveTab('templates')} className={`rounded-full px-4 py-2 text-sm font-medium transition ${activeTab === 'templates' ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-slate-100' : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'}`}>
+                            Task Templates
+                        </button>
+                    </div>
+                </div>
+            )}
+            afterTable={(
+                <>
+                    <GroupModal isOpen={isGroupModalOpen} onClose={() => setIsGroupModalOpen(false)} editingGroup={editingGroup} departments={departments} />
+                    <TemplateModal isOpen={isTemplateModalOpen} onClose={() => setIsTemplateModalOpen(false)} editingTemplate={editingTemplate} allGroups={allGroups} />
+                    <TemplateAssignmentDetailsModal
+                        template={assignmentDetails?.template}
+                        assignment={assignmentDetails?.assignment}
+                        canEdit={canAssignTemplates}
+                        onClose={() => setAssignmentDetails(null)}
+                        onEdit={editAssignmentFromDetails}
+                    />
+                    <AssignmentModal
+                        isOpen={Boolean(assigningTemplate || editingAssignment)}
+                        onClose={() => { setAssigningTemplate(null); setEditingAssignment(null); }}
+                        editingAssignment={editingAssignment}
+                        fixedTemplate={assigningTemplate}
+                        templates={templates}
+                        users={users}
+                        departments={departments}
+                    />
+                </>
+            )}
+        />
     );
 }

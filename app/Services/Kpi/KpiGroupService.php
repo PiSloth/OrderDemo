@@ -26,9 +26,22 @@ class KpiGroupService
     /**
      * Retrieve paginated KPI groups with department relationship and task template counts.
      */
-    public function getPaginatedGroups(int $perPage = 6)
+    public function getPaginatedGroups(int $perPage = 6, string $status = 'all', string $search = '')
     {
         return KpiGroup::query()
+            ->when(in_array($status, ['active', 'disabled'], true), function ($query) use ($status) {
+                $query->where('is_active', $status === 'active');
+            })
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($query) use ($search) {
+                    $query->where('name', 'like', "%{$search}%")
+                        ->orWhere('code', 'like', "%{$search}%")
+                        ->orWhere('description', 'like', "%{$search}%")
+                        ->orWhereHas('department', function ($departmentQuery) use ($search) {
+                            $departmentQuery->where('name', 'like', "%{$search}%");
+                        });
+                });
+            })
             ->with('department')
             ->withCount('taskTemplates')
             ->orderByRaw('CAST(name AS UNSIGNED) ASC')

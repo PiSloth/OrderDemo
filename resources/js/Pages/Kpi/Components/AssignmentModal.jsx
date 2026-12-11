@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useForm, usePage } from '@inertiajs/react';
 import UserSelectModal from '@/components/IT/UserSelectModal';
+import RightDrawer from '@/components/UI/RightDrawer';
 import TemplateSelectModal from './TemplateSelectModal';
 
 export default function AssignmentModal({
@@ -10,6 +11,7 @@ export default function AssignmentModal({
     templates = [],
     users = [],
     departments = [],
+    fixedTemplate = null,
 }) {
     const pageProps = usePage()?.props || {};
     const { auth = {} } = pageProps;
@@ -88,31 +90,18 @@ export default function AssignmentModal({
                     assignmentIsActive: Boolean(editingAssignment.is_active ?? true),
                 });
             } else {
-                setChosenTemplate(null);
+                setChosenTemplate(fixedTemplate || null);
                 setChosenEmployee(null);
                 setChosenFirstApprover(null);
                 setChosenFinalApprover(null);
                 reset();
+                if (fixedTemplate) {
+                    setData('assignmentTemplateId', String(fixedTemplate.id));
+                }
             }
         }
         prevOpenRef.current = isOpen;
     }, [isOpen, editingAssignment]);
-
-    // Handle Escape key and body scroll lock
-    useEffect(() => {
-        if (!isOpen) return;
-        document.body.style.overflow = 'hidden';
-        const handleKeyDown = (e) => {
-            if (e.key === 'Escape' && !isTemplateModalOpen && !userModalType) {
-                onClose();
-            }
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => {
-            document.body.style.overflow = 'unset';
-            window.removeEventListener('keydown', handleKeyDown);
-        };
-    }, [isOpen, isTemplateModalOpen, userModalType, onClose]);
 
     // Selected objects resolution
     const selectedTemplate = useMemo(() => {
@@ -179,43 +168,84 @@ export default function AssignmentModal({
         }
     };
 
-    const handleBackdropClick = (e) => {
-        if (e.target === e.currentTarget && !isTemplateModalOpen && !userModalType) {
-            onClose();
-        }
-    };
-
     return (
         <>
-            <div
-                onClick={handleBackdropClick}
-                className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 px-4 py-6"
-            >
-                <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto overflow-x-hidden rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900 no-scrollbar">
-                    {/* Header */}
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-slate-800">
-                        <div>
-                            <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                                {editingAssignment ? 'Edit Employee Assignment' : 'Create Employee Assignment'}
-                            </h3>
-                            <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                                Assign a KPI task template to an employee with approvers and automated schedule rules.
-                            </p>
-                        </div>
+            <RightDrawer
+                open={isOpen}
+                onClose={onClose}
+                closeOnEscape={!isTemplateModalOpen && !userModalType}
+                title={editingAssignment ? 'Edit Employee Assignment' : fixedTemplate ? 'Assign Template' : 'Create Employee Assignment'}
+                description="Choose an employee and approvers, then configure the assignment schedule."
+                footer={(
+                    <div className="flex items-center justify-end gap-3">
                         <button
                             type="button"
                             onClick={onClose}
-                            className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                            disabled={processing}
+                            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                         >
-                            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-                            </svg>
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            form="kpi-assignment-form"
+                            disabled={processing}
+                            className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900"
+                        >
+                            {processing && (
+                                <svg className="h-4 w-4 animate-spin text-current" fill="none" viewBox="0 0 24 24">
+                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l-2.647z" />
+                                </svg>
+                            )}
+                            {editingAssignment ? 'Update Assignment' : 'Save Assignment'}
                         </button>
                     </div>
+                )}
+            >
+                <form id="kpi-assignment-form" onSubmit={handleSubmit} className="space-y-4">
+                    <div className="space-y-4">
+                        <section className={`flex items-center justify-between gap-4 rounded-2xl border p-4 ${data.assignmentIsActive ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/70 dark:bg-emerald-950/20' : 'border-amber-200 bg-amber-50/70 dark:border-amber-900/70 dark:bg-amber-950/20'}`}>
+                            <div>
+                                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Automatic instance generation</h3>
+                                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                                    {data.assignmentIsActive
+                                        ? 'Enabled — future task instances will be generated for this assignment.'
+                                        : 'Disabled — no new task instances will be generated for this assignment.'}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                role="switch"
+                                aria-checked={data.assignmentIsActive}
+                                aria-label="Automatic instance generation"
+                                onClick={() => setData('assignmentIsActive', !data.assignmentIsActive)}
+                                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:focus:ring-offset-slate-900 ${data.assignmentIsActive ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-600'}`}
+                            >
+                                <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${data.assignmentIsActive ? 'translate-x-5' : 'translate-x-0.5'}`} />
+                            </button>
+                        </section>
 
-                    <form onSubmit={handleSubmit} className="mt-6 space-y-4">
                         {/* 1. KPI Task Template Input-Style Chooser */}
                         <div>
+                            {fixedTemplate ? (
+                                <>
+                                    <label className="text-sm font-medium text-slate-700 dark:text-slate-200">KPI Task Template</label>
+                                    <div className="mt-1 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 dark:border-indigo-900 dark:bg-indigo-950/30">
+                                        <div className="font-semibold text-slate-900 dark:text-slate-100">{fixedTemplate.title}</div>
+                                        <div className="mt-1 flex flex-wrap gap-2 text-xs text-slate-600 dark:text-slate-300">
+                                            <span>{fixedTemplate.group?.name || 'No Group'}</span>
+                                            <span>·</span>
+                                            <span className="capitalize">{fixedTemplate.frequency?.replace('_', ' ')}</span>
+                                            {fixedTemplate.group?.department?.name && <><span>·</span><span>{fixedTemplate.group.department.name}</span></>}
+                                        </div>
+                                    </div>
+                                    {errors.assignmentTemplateId && (
+                                        <p className="mt-1 text-xs text-rose-600">{errors.assignmentTemplateId}</p>
+                                    )}
+                                </>
+                            ) : (
+                                <>
                             <label className="text-sm font-medium text-slate-700 dark:text-slate-200">
                                 KPI Task Template <span className="text-rose-500">*</span>
                             </label>
@@ -265,6 +295,8 @@ export default function AssignmentModal({
                             )}
                             {errors.assignmentTemplateId && (
                                 <p className="mt-1 text-xs text-rose-600">{errors.assignmentTemplateId}</p>
+                            )}
+                                </>
                             )}
                         </div>
 
@@ -543,15 +575,6 @@ export default function AssignmentModal({
                                     Push Until Finalized
                                 </label>
 
-                                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
-                                    <input
-                                        type="checkbox"
-                                        checked={data.assignmentIsActive}
-                                        onChange={(e) => setData('assignmentIsActive', e.target.checked)}
-                                        className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-500 dark:border-slate-600 dark:bg-slate-700"
-                                    />
-                                    Assignment Active
-                                </label>
                             </div>
                         </div>
 
@@ -562,33 +585,10 @@ export default function AssignmentModal({
                             </div>
                         )}
 
-                        {/* Footer Actions */}
-                        <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-                            <button
-                                type="button"
-                                onClick={onClose}
-                                disabled={processing}
-                                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                type="submit"
-                                disabled={processing}
-                                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900"
-                            >
-                                {processing && (
-                                    <svg className="h-4 w-4 animate-spin text-current" fill="none" viewBox="0 0 24 24">
-                                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                                    </svg>
-                                )}
-                                {editingAssignment ? 'Update Assignment' : 'Save Assignment'}
-                            </button>
                         </div>
-                    </form>
-                </div>
-            </div>
+
+                </form>
+            </RightDrawer>
 
             {/* Template Select Sub-Modal */}
             <TemplateSelectModal

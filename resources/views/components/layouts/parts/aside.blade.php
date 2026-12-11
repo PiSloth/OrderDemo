@@ -334,7 +334,8 @@
                         class="w-full flex items-center justify-between p-2 text-sm font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                         x-bind:class="openGroup === 'kpi' ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'">
                         <span class="flex items-center">
-                            <x-icon name="clipboard-document-check" class="w-5 h-5 text-slate-400" />
+                            <img src="{{ asset('images/kpi-speedometer.png') }}" alt="" aria-hidden="true"
+                                class="h-6 w-6 shrink-0 object-contain opacity-60 dark:invert dark:opacity-75" />
                             <span class="ml-3">KPI Tasks</span>
                         </span>
                         <div class="flex items-center gap-1.5">

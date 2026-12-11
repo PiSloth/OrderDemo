@@ -110,6 +110,19 @@ const ICON_MAP = {
 };
 
 function NavIcon({ name, className = '' }) {
+    if (name === 'kpi-speedometer') {
+        const isOnColoredSurface = className.includes('text-white');
+
+        return (
+            <img
+                src="/images/kpi-speedometer.png"
+                alt=""
+                aria-hidden="true"
+                className={`h-4 w-4 shrink-0 object-contain ${isOnColoredSurface ? 'brightness-0 invert' : 'opacity-70 dark:invert'} ${className}`}
+            />
+        );
+    }
+
     const Icon = ICON_MAP[name] || LayoutDashboard;
     return <Icon className={`h-4 w-4 shrink-0 ${className}`} />;
 }

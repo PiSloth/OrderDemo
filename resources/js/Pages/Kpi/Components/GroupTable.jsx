@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, router } from '@inertiajs/react';
 
-export default function GroupTable({ groups, onEditGroup, canManage = false }) {
+export default function GroupTable({ groups, onEditGroup, canManage = false, emptyMessage = 'No KPI groups yet.' }) {
     const resolveUrl = (name, id = null) => {
         if (typeof window !== 'undefined' && typeof window.route === 'function') {
             return id ? window.route(name, id) : window.route(name);
@@ -105,7 +105,7 @@ export default function GroupTable({ groups, onEditGroup, canManage = false }) {
                                     colSpan={canManage ? 6 : 5}
                                     className="px-4 py-6 text-center text-sm text-slate-500 dark:text-slate-400"
                                 >
-                                    No KPI groups yet.
+                                    {emptyMessage}
                                 </td>
                             </tr>
                         )}

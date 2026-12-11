@@ -199,7 +199,7 @@ export const NAV_GROUPS = [
     {
         id: 'kpi',
         title: 'KPI Tasks',
-        icon: 'check-square',
+        icon: 'kpi-speedometer',
         color: '#10b981',
         items: [
             {
