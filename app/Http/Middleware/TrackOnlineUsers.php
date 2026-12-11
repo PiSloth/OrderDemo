@@ -13,7 +13,9 @@ class TrackOnlineUsers
     {
         try {
             if ($request->user()) {
-                OnlineUserTracker::record($request->user());
+                $source = $request->is('api/v1/mobile/*') ? 'mobile' : 'web';
+
+                OnlineUserTracker::record($request->user(), $source);
             }
         } catch (\Throwable $e) {
             // Never block a user request if cache storage fails

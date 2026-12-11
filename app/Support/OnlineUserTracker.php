@@ -17,11 +17,13 @@ class OnlineUserTracker
     /**
      * Record an authenticated user's activity in Cache without touching the DB per request.
      */
-    public static function record(?User $user): void
+    public static function record(?User $user, string $source = 'web'): void
     {
         if (! $user) {
             return;
         }
+
+        $source = $source === 'mobile' ? 'mobile' : 'web';
 
         $now = Carbon::now();
         $nowTs = $now->timestamp;
@@ -47,21 +49,25 @@ class OnlineUserTracker
             'email' => $user->email,
             'department' => $deptName,
             'last_seen' => $nowTs,
+            'source' => $source,
         ];
 
         Cache::put(self::REGISTRY_KEY, $registry, now()->addMinutes(self::RECENT_WINDOW_MINUTES + 5));
 
-        // Count each user once per day, grouped under their assigned department.
-        $tickKey = 'online_users:department_visit:' . $now->format('Y-m-d') . ':' . $user->id;
-        if (Cache::add($tickKey, true, $now->copy()->endOfDay()->addHours(2))) {
-            $todayKey = self::departmentUsersKey($now);
-            $visits = Cache::get($todayKey, []);
-            if (! is_array($visits)) {
-                $visits = [];
-            }
+        // Overall unique users count once per day, even if they use web and mobile.
+        $expiresAt = $now->copy()->endOfDay()->addHours(2);
+        $day = $now->format('Y-m-d');
+        $overallTickKey = 'online_users:department_user:' . $day . ':' . $user->id;
 
-            $visits[$deptName] = ($visits[$deptName] ?? 0) + 1;
-            Cache::put($todayKey, $visits, now()->endOfDay()->addHours(2));
+        if (Cache::add($overallTickKey, true, $expiresAt)) {
+            self::incrementDepartmentUsers(self::departmentUsersKey($now), $deptName, $expiresAt);
+        }
+
+        // Per-channel counts allow one user to appear once in web and once in mobile.
+        $sourceTickKey = 'online_users:department_user:' . $source . ':' . $day . ':' . $user->id;
+
+        if (Cache::add($sourceTickKey, true, $expiresAt)) {
+            self::incrementDepartmentUsers(self::departmentUsersKey($now, $source), $deptName, $expiresAt);
         }
     }
 
@@ -122,7 +128,11 @@ class OnlineUserTracker
      */
     public static function getDepartmentUserCountsToday(): array
     {
-        $departmentUsers = Cache::get(self::departmentUsersKey(Carbon::now()), []);
+        $now = Carbon::now();
+        $departmentUsers = Cache::get(self::departmentUsersKey($now), []);
+        $webUsers = Cache::get(self::departmentUsersKey($now, 'web'), []);
+        $mobileUsers = Cache::get(self::departmentUsersKey($now, 'mobile'), []);
+
         if (! is_array($departmentUsers) || empty($departmentUsers)) {
             return [];
         }
@@ -134,6 +144,8 @@ class OnlineUserTracker
             $result[] = [
                 'department' => (string) $department,
                 'users' => (int) $count,
+                'web_users' => (int) ($webUsers[$department] ?? 0),
+                'mobile_users' => (int) ($mobileUsers[$department] ?? 0),
             ];
         }
 
@@ -152,6 +164,24 @@ class OnlineUserTracker
         return $list[0] ?? null;
     }
 
+    public static function getMobileActiveUserCountToday(): int
+    {
+        $mobileUsers = Cache::get(self::departmentUsersKey(Carbon::now(), 'mobile'), []);
+
+        return is_array($mobileUsers) ? array_sum($mobileUsers) : 0;
+    }
+
+    private static function incrementDepartmentUsers(string $key, string $department, Carbon $expiresAt): void
+    {
+        $departmentUsers = Cache::get($key, []);
+        if (! is_array($departmentUsers)) {
+            $departmentUsers = [];
+        }
+
+        $departmentUsers[$department] = ($departmentUsers[$department] ?? 0) + 1;
+        Cache::put($key, $departmentUsers, $expiresAt);
+    }
+
     private static function resolveDepartmentName(?int $departmentId): string
     {
         if (! $departmentId) {
@@ -165,8 +195,10 @@ class OnlineUserTracker
         return (string) ($map[$departmentId] ?? 'Unassigned');
     }
 
-    private static function departmentUsersKey(Carbon $date): string
+    private static function departmentUsersKey(Carbon $date, ?string $source = null): string
     {
-        return 'online_users:dept_users:' . $date->format('Y-m-d');
+        $prefix = $source === null ? 'online_users:dept_users' : 'online_users:dept_users:' . $source;
+
+        return $prefix . ':' . $date->format('Y-m-d');
     }
 }

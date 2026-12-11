@@ -10,6 +10,7 @@ use App\Http\Controllers\Operation\IT\IssueAssignmentController;
 use App\Http\Controllers\Operation\IT\IssueMessageController;
 use App\Http\Controllers\Operation\IT\IssueStatusController;
 use App\Http\Controllers\Psi\Api\ShapeController;
+use App\Http\Middleware\TrackOnlineUsers;
 use App\Models\Design;
 use App\IssueTracking\Models\Issue;
 use Illuminate\Http\Request;
@@ -54,7 +55,7 @@ Route::prefix('v1/mobile')->group(function () {
     Route::post('/login', [\App\Http\Controllers\Api\Mobile\MobileAuthController::class, 'login']);
 
     // Authenticated Mobile Submitter Routes
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', TrackOnlineUsers::class])->group(function () {
         Route::get('/auth/user', [\App\Http\Controllers\Api\Mobile\MobileAuthController::class, 'profile']);
         Route::put('/auth/profile', [\App\Http\Controllers\Api\Mobile\MobileAuthController::class, 'updateProfile']);
         Route::post('/auth/photo', [\App\Http\Controllers\Api\Mobile\MobileAuthController::class, 'uploadPhoto']);
