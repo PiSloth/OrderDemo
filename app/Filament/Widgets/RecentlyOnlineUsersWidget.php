@@ -17,7 +17,7 @@ class RecentlyOnlineUsersWidget extends Widget
     {
         return [
             'recentUsers' => OnlineUserTracker::getRecentlyOnline(),
-            'departmentVisits' => OnlineUserTracker::getDepartmentVisitsToday(),
+            'departmentUsers' => OnlineUserTracker::getDepartmentUserCountsToday(),
         ];
     }
 }

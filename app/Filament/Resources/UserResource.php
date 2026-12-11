@@ -15,13 +15,16 @@ use Filament\Forms;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Image;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use UnitEnum;
@@ -48,17 +51,50 @@ class UserResource extends Resource
                     ->schema([
                         Grid::make(['default' => 1, 'lg' => 4])
                             ->schema([
-                                Forms\Components\FileUpload::make('profile_photo_path')
-                                    ->label('Profile Photo')
-                                    ->image()
-                                    ->avatar()
-                                    ->disk('public')
-                                    ->visibility('public')
-                                    ->directory('profile-photos')
-                                    ->fetchFileInformation(false)
-                                    ->maxSize(2048)
-                                    ->alignCenter()
-                                    ->columnSpan(['default' => 1, 'lg' => 1]),
+                                Grid::make(1)
+                                    ->columnSpan(['default' => 1, 'lg' => 1])
+                                    ->schema([
+                                        Image::make(
+                                            url: function (Get $get, ?User $record): string {
+                                                $photo = $get('profile_photo_path');
+
+                                                if (is_array($photo)) {
+                                                    $photo = reset($photo);
+                                                }
+
+                                                if ($photo instanceof TemporaryUploadedFile && $photo->isPreviewable()) {
+                                                    return $photo->temporaryUrl();
+                                                }
+
+                                                if (is_string($photo) && filled($photo)) {
+                                                    return self::getProfilePhotoUrlForPath($photo);
+                                                }
+
+                                                return self::getCurrentProfilePhotoUrl($record);
+                                            },
+                                            alt: fn (?User $record): string => 'Profile photo of ' . ($record?->name ?? 'user'),
+                                        )
+                                            ->imageSize(104)
+                                            ->alignCenter()
+                                            ->extraAttributes([
+                                                'class' => 'rounded-full object-cover ring-4 ring-primary-100 shadow-md dark:ring-primary-900',
+                                            ]),
+                                        Forms\Components\FileUpload::make('profile_photo_path')
+                                            ->label('Change photo')
+                                            ->helperText('Upload an image up to 2 MB.')
+                                            ->image()
+                                            ->disk('public')
+                                            ->visibility('public')
+                                            ->directory('profile-photos')
+                                            ->fetchFileInformation(false)
+                                            ->getUploadedFileUsing(fn (): ?array => null)
+                                            ->panelLayout('compact')
+                                            ->uploadButtonPosition('center')
+                                            ->imagePreviewHeight('96px')
+                                            ->maxSize(2048)
+                                            ->alignCenter()
+                                            ->live(),
+                                    ]),
                                 Grid::make(['default' => 1, 'md' => 2])
                                     ->columnSpan(['default' => 1, 'lg' => 3])
                                     ->schema([
@@ -75,6 +111,7 @@ class UserResource extends Resource
                                         Forms\Components\TextInput::make('password')
                                             ->label('Password')
                                             ->password()
+                                            ->autocomplete('new-password')
                                             ->revealable()
                                             ->suffixAction(
                                                 Actions\Action::make('generatePassword')
@@ -170,7 +207,9 @@ class UserResource extends Resource
                             ->getSearchResultsUsing(null)
                             ->dynamicOptions(false)
                             ->native(false)
-                            ->required(),
+                            ->required(fn (string $operation, ?User $record): bool =>
+                                $operation === 'create' || filled($record?->location_id)
+                            ),
                         Forms\Components\Select::make('branch_id')
                             ->label('Branch')
                             ->relationship('branch', 'name', fn ($query) => $query->orderBy('name'))
@@ -205,6 +244,34 @@ class UserResource extends Resource
                             ->nullable(),
                     ]),
             ]);
+    }
+
+    private static function getCurrentProfilePhotoUrl(?User $record): string
+    {
+        $path = trim((string) $record?->profile_photo_path);
+
+        if ($path === '') {
+            return asset('images/admin-icon.png');
+        }
+
+        return self::getProfilePhotoUrlForPath($path);
+    }
+
+    private static function getProfilePhotoUrlForPath(string $path): string
+    {
+        $path = trim($path);
+
+        if ($path === '') {
+            return asset('images/admin-icon.png');
+        }
+
+        if (Str::startsWith($path, ['http://', 'https://'])) {
+            return $path;
+        }
+
+        $path = preg_replace('#^(public/|storage/)#', '', ltrim($path, '/'));
+
+        return url('storage/' . ltrim($path, '/'));
     }
 
     public static function table(Table $table): Table

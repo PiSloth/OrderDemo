@@ -28,7 +28,7 @@ class UserStatsOverview extends StatsOverviewWidget
 
         $onlineNow = OnlineUserTracker::getOnlineCount();
         $recentCount = count(OnlineUserTracker::getRecentlyOnline());
-        $topDept = OnlineUserTracker::getTopVisitorDepartment();
+        $topDept = OnlineUserTracker::getTopDepartmentByActiveUsersToday();
 
         return [
             Stat::make('Total Users', number_format($totalUsers))
@@ -56,8 +56,8 @@ class UserStatsOverview extends StatsOverviewWidget
                 ->descriptionIcon('heroicon-m-signal')
                 ->color($onlineNow > 0 ? 'success' : 'gray'),
 
-            Stat::make('Top Visitor Dept (Today)', $topDept ? $topDept['department'] : 'No visits yet')
-                ->description($topDept ? number_format($topDept['visits']) . ' active visits today' : 'Tracked via cache')
+            Stat::make('Top Active Department (Today)', $topDept ? $topDept['department'] : 'No activity yet')
+                ->description($topDept ? number_format($topDept['users']) . ' unique users today' : 'Tracked via cache')
                 ->descriptionIcon('heroicon-m-building-office-2')
                 ->color('warning'),
         ];

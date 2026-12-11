@@ -50,7 +50,7 @@
     "src": "node_modules/dompurify/dist/purify.es.mjs"
   },
   "resources/css/app.css": {
-    "file": "assets/app-647a344c.css",
+    "file": "assets/app-e3e85b93.css",
     "isEntry": true,
     "src": "resources/css/app.css"
   },

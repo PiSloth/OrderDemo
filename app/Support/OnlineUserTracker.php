@@ -51,10 +51,10 @@ class OnlineUserTracker
 
         Cache::put(self::REGISTRY_KEY, $registry, now()->addMinutes(self::RECENT_WINDOW_MINUTES + 5));
 
-        // Count a department visit at most once per 5 minutes per user (prevents refresh skew)
-        $tickKey = 'online_users:visit_tick:' . $user->id;
-        if (Cache::add($tickKey, true, now()->addMinutes(self::ONLINE_WINDOW_MINUTES))) {
-            $todayKey = self::deptVisitsKey($now);
+        // Count each user once per day, grouped under their assigned department.
+        $tickKey = 'online_users:department_visit:' . $now->format('Y-m-d') . ':' . $user->id;
+        if (Cache::add($tickKey, true, $now->copy()->endOfDay()->addHours(2))) {
+            $todayKey = self::departmentUsersKey($now);
             $visits = Cache::get($todayKey, []);
             if (! is_array($visits)) {
                 $visits = [];
@@ -116,24 +116,24 @@ class OnlineUserTracker
     }
 
     /**
-     * Get department visit leaderboard for today (sorted descending).
+     * Get today's unique active users by assigned department (sorted descending).
      *
-     * @return array<int, array{department: string, visits: int}>
+     * @return array<int, array{department: string, users: int}>
      */
-    public static function getDepartmentVisitsToday(): array
+    public static function getDepartmentUserCountsToday(): array
     {
-        $visits = Cache::get(self::deptVisitsKey(Carbon::now()), []);
-        if (! is_array($visits) || empty($visits)) {
+        $departmentUsers = Cache::get(self::departmentUsersKey(Carbon::now()), []);
+        if (! is_array($departmentUsers) || empty($departmentUsers)) {
             return [];
         }
 
-        arsort($visits);
+        arsort($departmentUsers);
 
         $result = [];
-        foreach ($visits as $department => $count) {
+        foreach ($departmentUsers as $department => $count) {
             $result[] = [
                 'department' => (string) $department,
-                'visits' => (int) $count,
+                'users' => (int) $count,
             ];
         }
 
@@ -141,13 +141,13 @@ class OnlineUserTracker
     }
 
     /**
-     * Get today's #1 most visiting department.
+     * Get today's department with the most unique active users.
      *
-     * @return array{department: string, visits: int}|null
+     * @return array{department: string, users: int}|null
      */
-    public static function getTopVisitorDepartment(): ?array
+    public static function getTopDepartmentByActiveUsersToday(): ?array
     {
-        $list = self::getDepartmentVisitsToday();
+        $list = self::getDepartmentUserCountsToday();
 
         return $list[0] ?? null;
     }
@@ -165,8 +165,8 @@ class OnlineUserTracker
         return (string) ($map[$departmentId] ?? 'Unassigned');
     }
 
-    private static function deptVisitsKey(Carbon $date): string
+    private static function departmentUsersKey(Carbon $date): string
     {
-        return 'online_users:dept_visits:' . $date->format('Y-m-d');
+        return 'online_users:dept_users:' . $date->format('Y-m-d');
     }
 }
