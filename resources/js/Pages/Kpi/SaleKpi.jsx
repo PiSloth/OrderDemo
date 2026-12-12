@@ -780,7 +780,11 @@ export default function SaleKpi({ branches = [], departments = [], defaultFrom, 
     }, [dashboardData, selectedRewardsColumn]);
 
     return (
-        <AsideLayout title="Sale KPI Report Dashboard" hideTopNav={true}>
+        <AsideLayout
+            title="Sale KPI Report Dashboard"
+            hideTopNav={true}
+            backgroundClassName="bg-[#FAF8F5] dark:bg-slate-950"
+        >
             <Head title="Sale KPI Report Dashboard" />
 
             <div className="space-y-5 text-slate-800 dark:text-slate-100">

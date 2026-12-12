@@ -26,6 +26,7 @@ export default function AsideLayout({
     hideTopNav = false,
     hideFloatingTrigger = false,
     noPadding = false,
+    backgroundClassName = 'bg-slate-50 dark:bg-slate-950',
     sidebarOpen: externalSidebarOpen,
     onToggleSidebar: externalOnToggleSidebar,
 }) {
@@ -39,7 +40,7 @@ export default function AsideLayout({
     return (
         <Box
             sx={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}
-            className="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 font-sans lg:pl-[92px]"
+            className={`${backgroundClassName} text-slate-800 dark:text-slate-100 font-sans lg:pl-[92px]`}
         >
             {/* Floating Left Icon Rail + Click-to-Expand Sub-links Panel & Mobile Drawer */}
             <AppAsideBar

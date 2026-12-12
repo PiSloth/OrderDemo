@@ -36,6 +36,17 @@ function StatusFilter({ label, value, onChange }) {
     );
 }
 
+function getAppTodayDate() {
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Rangoon',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).formatToParts(new Date());
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    return `${values.year}-${values.month}-${values.day}`;
+}
+
 export default function Templates({
     groups,
     allGroups = [],
@@ -272,20 +283,33 @@ export default function Templates({
                 cell: ({ row }) => {
                     const template = row.original;
                     if (!template.task_assignments?.length) return <span className="text-slate-400">Unassigned</span>;
+                    const today = getAppTodayDate();
                     return (
                         <div className="flex max-w-sm flex-wrap gap-1.5">
-                            {template.task_assignments.map((assignment) => (
-                                <button
-                                    key={assignment.id}
-                                    type="button"
-                                    onClick={() => openAssignmentDetails(template, assignment)}
-                                    aria-haspopup="dialog"
-                                    title={`View assignment details for ${assignment.user?.name || 'this user'}`}
-                                    className="inline-flex rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-left text-xs font-medium text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300"
-                                >
-                                    {assignment.user?.name || 'Unknown user'}
-                                </button>
-                            ))}
+                            {template.task_assignments.map((assignment) => {
+                                const endDate = assignment.ends_on ? String(assignment.ends_on).slice(0, 10) : '';
+                                const expiresTodayOrEarlier = Boolean(endDate && endDate <= today);
+                                const isExpired = Boolean(endDate && endDate < today);
+                                const title = expiresTodayOrEarlier
+                                    ? `${isExpired ? 'Assignment expired' : 'Assignment expires today'}${endDate ? ` (${endDate})` : ''}. View assignment details.`
+                                    : `View assignment details for ${assignment.user?.name || 'this user'}`;
+
+                                return (
+                                    <button
+                                        key={assignment.id}
+                                        type="button"
+                                        onClick={() => openAssignmentDetails(template, assignment)}
+                                        aria-haspopup="dialog"
+                                        title={title}
+                                        className={`inline-flex rounded-lg border px-2.5 py-1 text-left text-xs font-medium transition ${expiresTodayOrEarlier
+                                            ? 'border-rose-400 bg-rose-50 text-rose-800 hover:border-rose-500 hover:bg-rose-100 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-950/70'
+                                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300'
+                                            }`}
+                                    >
+                                        {assignment.user?.name || 'Unknown user'}
+                                    </button>
+                                );
+                            })}
                         </div>
                     );
                 },
@@ -452,6 +476,12 @@ export default function Templates({
                 : 'No task templates match your search.'}
             pagination={pagination}
             onPageChange={handlePageChange}
+            summary={{
+                leftLabel: activeTab === 'groups' ? 'Groups shown' : 'Templates shown',
+                leftValue: tableData.length,
+                centerLabel: activeTab === 'groups' ? 'Total matching groups' : 'Total matching templates',
+                centerValue: activeTab === 'groups' ? (groups?.total || 0) : filteredTemplates.length,
+            }}
             beforeTable={(
                 <div className="mb-4 flex justify-start">
                     <div className="inline-flex rounded-full border border-stone-200 bg-stone-200/70 p-1 dark:border-slate-800 dark:bg-slate-800/80" role="tablist" aria-label="KPI configuration lists">
