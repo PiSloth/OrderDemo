@@ -1,8 +1,10 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { router } from '@inertiajs/react';
 import { CalendarClock, Plus } from 'lucide-react';
 import { AppListPage } from '../../Components/Business/AppListPage';
 import { AppButton } from '../../Components/UI/AppButton';
+
+const ORDER_LIST_STATE_KEY = 'order_list_return_state';
 
 const STATUS_BADGE = {
     1: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200',
@@ -26,7 +28,53 @@ export default function OrderList({
 }) {
     const [search, setSearch] = useState(filters.search || '');
 
+    // Restore previous scroll position when returning from an Order Detail page (via Back button or Orders button)
+    useEffect(() => {
+        try {
+            const raw = sessionStorage.getItem(ORDER_LIST_STATE_KEY);
+            if (!raw) return;
+            const saved = JSON.parse(raw);
+            const currentUrl = window.location.pathname + window.location.search;
+            if (saved?.restorePending && saved.url === currentUrl) {
+                const targetY = Number(saved.scrollY) || 0;
+                sessionStorage.setItem(
+                    ORDER_LIST_STATE_KEY,
+                    JSON.stringify({ ...saved, restorePending: false })
+                );
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                        window.scrollTo({ top: targetY, behavior: 'auto' });
+                    });
+                });
+            }
+        } catch {
+            // ignore storage errors
+        }
+    }, [meta.current_page, orders.length]);
+
+    const handleOpenOrder = (row) => {
+        try {
+            sessionStorage.setItem(
+                ORDER_LIST_STATE_KEY,
+                JSON.stringify({
+                    url: window.location.pathname + window.location.search,
+                    scrollY: window.scrollY || document.documentElement.scrollTop || 0,
+                    orderIds: orders.map((o) => o.id),
+                    restorePending: true,
+                })
+            );
+        } catch {
+            // ignore storage errors
+        }
+        router.visit(`/order/orders/${row.id}`);
+    };
+
     const visitWithFilters = (patch, resetPage = true) => {
+        try {
+            sessionStorage.removeItem(ORDER_LIST_STATE_KEY);
+        } catch {
+            // ignore
+        }
         const next = {
             ...filters,
             ...patch,
@@ -317,7 +365,7 @@ export default function OrderList({
             searchValue={search}
             onSearchChange={handleSearchChange}
             searchPlaceholder="Search Order #, Odoo ref, product, remark..."
-            onRowClick={(row) => router.visit(`/order/orders/${row.id}`)}
+            onRowClick={handleOpenOrder}
             emptyMessage="No orders match the selected filters."
             pagination={{
                 currentPage: meta.current_page,

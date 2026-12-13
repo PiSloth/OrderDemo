@@ -8,6 +8,7 @@ import GlobalTodoModal from '../../Components/Todo/GlobalTodoModal';
 import SupplierMappingDrawer from '../../Components/Orders/SupplierMappingDrawer';
 import {
     ArrowLeft,
+    ArrowRight,
     Award,
     Building2,
     Calendar,
@@ -55,6 +56,7 @@ function getPriorityFlagStyle(priority) {
 
 export default function OrderDetail({
     order,
+    nextOrderId = null,
     statuses = [],
     activeTodo = null,
     activeTodoTask = null,
@@ -593,6 +595,24 @@ export default function OrderDetail({
         );
     };
 
+    const resolvedNextOrderId = useMemo(() => {
+        try {
+            const raw = sessionStorage.getItem('order_list_return_state');
+            if (raw) {
+                const saved = JSON.parse(raw);
+                if (Array.isArray(saved?.orderIds)) {
+                    const idx = saved.orderIds.findIndex((id) => String(id) === String(order.id));
+                    if (idx !== -1 && idx + 1 < saved.orderIds.length) {
+                        return saved.orderIds[idx + 1];
+                    }
+                }
+            }
+        } catch {
+            // fallback to backend nextOrderId
+        }
+        return nextOrderId;
+    }, [order.id, nextOrderId]);
+
     return (
         <AppLayout
             title={order.order_number || `Order #${order.id}`}
@@ -606,9 +626,39 @@ export default function OrderDetail({
                         title="Orders"
                         aria-label="Orders"
                         leftIcon={<ArrowLeft className="w-3.5 h-3.5" />}
-                        onClick={() => router.visit('/order/list')}
+                        onClick={() => {
+                            try {
+                                const raw = sessionStorage.getItem('order_list_return_state');
+                                if (raw) {
+                                    const saved = JSON.parse(raw);
+                                    if (saved?.url && saved.url.startsWith('/order/list')) {
+                                        sessionStorage.setItem(
+                                            'order_list_return_state',
+                                            JSON.stringify({ ...saved, restorePending: true })
+                                        );
+                                        router.visit(saved.url);
+                                        return;
+                                    }
+                                }
+                            } catch {
+                                // fallback below
+                            }
+                            router.visit('/order/list');
+                        }}
                     >
                         Orders
+                    </AppButton>
+                    <AppButton
+                        variant="outline"
+                        size="sm"
+                        iconOnlyOnMobile
+                        disabled={!resolvedNextOrderId}
+                        title={resolvedNextOrderId ? 'Open Next Order' : 'No next order'}
+                        aria-label="Next Order"
+                        rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
+                        onClick={() => resolvedNextOrderId && router.visit(`/order/orders/${resolvedNextOrderId}`)}
+                    >
+                        Next
                     </AppButton>
                     <div className="min-w-0">
                         <div className="flex items-center gap-2">

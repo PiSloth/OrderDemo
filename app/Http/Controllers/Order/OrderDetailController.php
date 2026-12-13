@@ -157,8 +157,16 @@ class OrderDetailController extends Controller
         $directEditableFields = $this->resolveDirectEditableFields($order, $user, $hasOpenTodo);
         $canMapSupplier = $canViewSupplierInfo && $this->canUserMapSupplier($order, $user, $hasOpenTodo, $todoContext['activeTodo'] ?? null);
 
+        // Next order in default list sort order (id DESC) as fallback when opened directly
+        $nextOrderId = Order::query()
+            ->when(!$order->is_scheduled, fn ($q) => $q->activeOrders())
+            ->where('id', '<', $order->id)
+            ->orderByDesc('id')
+            ->value('id');
+
         return Inertia::render('Orders/OrderDetail', [
             'order' => $order,
+            'nextOrderId' => $nextOrderId ? (int) $nextOrderId : null,
             'statuses' => Status::orderBy('id')->get(['id', 'name']),
             'activeTodo' => $todoContext['activeTodo'],
             'activeTodoTask' => $todoContext['activeTodoTask'],
