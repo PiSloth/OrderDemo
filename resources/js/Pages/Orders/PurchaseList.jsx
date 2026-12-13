@@ -4,6 +4,7 @@ import { AppLayout } from '../../Layouts/AppLayout';
 import { AppButton } from '../../Components/UI/AppButton';
 import {
     ArrowRight,
+    CalendarClock,
     FileCheck2,
     Package,
     RefreshCw,
@@ -16,10 +17,23 @@ import {
 export default function PurchaseList({
     supplierQueue = [],
     issuedSpos = [],
+    orderedSummary = { spo_count: 0, total_qty: 0, total_grams: 0 },
+    estimatedArrivalsByDate = [],
     filters = {},
 }) {
     const [activeTab, setActiveTab] = useState(filters.tab === 'issued' ? 'issued' : 'pending'); // 'pending' | 'issued'
     const [search, setSearch] = useState(filters.search || '');
+    const [selectedEtaDateKey, setSelectedEtaDateKey] = useState(null);
+
+    const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+
+    const filteredIssuedSpos = useMemo(() => {
+        if (!selectedEtaDateKey) return issuedSpos;
+        return issuedSpos.filter((spo) => {
+            const key = spo.resolved_eta_date || (spo.expected_arrival_date ? String(spo.expected_arrival_date).slice(0, 10) : 'unscheduled');
+            return key === selectedEtaDateKey;
+        });
+    }, [issuedSpos, selectedEtaDateKey]);
 
     useEffect(() => {
         if (search === (filters.search || '')) return;
@@ -93,7 +107,7 @@ export default function PurchaseList({
         >
             <div className="space-y-5">
                 {/* Summary Strip */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
                         <div className="text-xs text-slate-500 flex items-center gap-1.5">
                             <Truck className="w-4 h-4 text-indigo-500" />
@@ -117,11 +131,99 @@ export default function PurchaseList({
                             <Scale className="w-4 h-4 text-amber-500" />
                             Total Grams to Order
                         </div>
-                        <div className="mt-1.5 text-2xl font-bold text-amber-600">
+                        <div className="mt-1.5 text-2xl font-bold text-amber-600 tabular-nums">
                             {Number(totalPendingGrams).toLocaleString()} g
                         </div>
                     </div>
+                    <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-white dark:bg-slate-900 p-4">
+                        <div className="text-xs text-slate-500 flex items-center gap-1.5">
+                            <FileCheck2 className="w-4 h-4 text-emerald-600" />
+                            Ordered Total Grams
+                        </div>
+                        <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                            <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                                {Number(orderedSummary.total_grams || 0).toLocaleString()} g
+                            </span>
+                            <span className="text-[11px] font-medium text-slate-400">
+                                {orderedSummary.spo_count} SPO · {orderedSummary.total_qty} pcs
+                            </span>
+                        </div>
+                    </div>
                 </div>
+
+                {/* Estimated Arrival Schedule by Date */}
+                {estimatedArrivalsByDate.length > 0 && (
+                    <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                                <CalendarClock className="w-4 h-4 text-indigo-500" />
+                                <span>Estimated Arrival Dates &amp; Total Grams</span>
+                            </div>
+                            {selectedEtaDateKey && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedEtaDateKey(null)}
+                                    className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                                >
+                                    Show All Dates ({issuedSpos.length})
+                                </button>
+                            )}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+                            {estimatedArrivalsByDate.map((bucket) => {
+                                const isActive = selectedEtaDateKey === bucket.date_key;
+                                const isOverdue = bucket.date && bucket.date < todayStr;
+                                return (
+                                    <button
+                                        key={bucket.date_key}
+                                        type="button"
+                                        onClick={() => {
+                                            setActiveTab('issued');
+                                            setSelectedEtaDateKey((prev) =>
+                                                prev === bucket.date_key ? null : bucket.date_key
+                                            );
+                                        }}
+                                        className={`text-left rounded-xl border p-3 transition ${
+                                            isActive
+                                                ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40 ring-2 ring-indigo-500/20'
+                                                : isOverdue
+                                                  ? 'border-rose-200 dark:border-rose-900/60 bg-rose-50/40 dark:bg-rose-950/20 hover:border-rose-300'
+                                                  : 'border-stone-200 dark:border-slate-800 bg-stone-50/50 dark:bg-slate-800/40 hover:border-indigo-300'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span
+                                                className={`text-xs font-bold tabular-nums ${
+                                                    isOverdue
+                                                        ? 'text-rose-700 dark:text-rose-300'
+                                                        : bucket.date
+                                                          ? 'text-slate-900 dark:text-white'
+                                                          : 'text-slate-500'
+                                                }`}
+                                            >
+                                                {bucket.date || 'No ETA Set'}
+                                            </span>
+                                            {isOverdue && (
+                                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-300">
+                                                    Late
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="mt-1 text-base font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">
+                                            {Number(bucket.total_grams || 0).toLocaleString()} g
+                                        </div>
+                                        <div className="mt-0.5 text-[11px] text-slate-500 truncate">
+                                            {bucket.spo_count} SPO · {bucket.total_qty} pcs
+                                            {bucket.suppliers?.length > 0
+                                                ? ` · ${bucket.suppliers.slice(0, 2).join(', ')}${bucket.suppliers.length > 2 ? ` +${bucket.suppliers.length - 2}` : ''}`
+                                                : ''}
+                                        </div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
 
                 {/* Tabs */}
                 <div className="flex items-center gap-2 border-b border-stone-200 dark:border-slate-800">
@@ -227,7 +329,13 @@ export default function PurchaseList({
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-stone-100 dark:divide-slate-800">
-                                    {issuedSpos.map((spo) => (
+                                    {filteredIssuedSpos.map((spo) => {
+                                        const displayEta =
+                                            spo.resolved_eta_date ||
+                                            (spo.expected_arrival_date
+                                                ? String(spo.expected_arrival_date).slice(0, 10)
+                                                : null);
+                                        return (
                                         <tr key={spo.id} className="hover:bg-stone-50/70 dark:hover:bg-slate-800/40">
                                             <td className="px-4 py-3 font-bold text-indigo-700 dark:text-indigo-300 whitespace-nowrap">
                                                 <Link
@@ -250,9 +358,7 @@ export default function PurchaseList({
                                                 {spo.ordered_at ? new Date(spo.ordered_at).toLocaleDateString() : '-'}
                                             </td>
                                             <td className="px-3 py-3 whitespace-nowrap text-emerald-700 dark:text-emerald-400 font-medium">
-                                                {spo.expected_arrival_date
-                                                    ? String(spo.expected_arrival_date).slice(0, 10)
-                                                    : '—'}
+                                                {displayEta || '—'}
                                             </td>
                                             <td className="px-3 py-3 text-slate-600 dark:text-slate-300">
                                                 {spo.created_by?.name || '-'}
@@ -280,8 +386,9 @@ export default function PurchaseList({
                                                 </Link>
                                             </td>
                                         </tr>
-                                    ))}
-                                    {issuedSpos.length === 0 && (
+                                        );
+                                    })}
+                                    {filteredIssuedSpos.length === 0 && (
                                         <tr>
                                             <td colSpan={10} className="py-10 text-center text-slate-400">
                                                 No Supplier Purchase Orders issued yet.

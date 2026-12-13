@@ -31,9 +31,6 @@ export default function ApprovalProductDetail({
     const resolvedApplyUrl = applyUrl || `/order/approvals/product/${product.id}/apply`;
     const currentUser = usePage().props.auth?.user ?? null;
 
-    // Selected line IDs (all checked by default)
-    const [selectedIds, setSelectedIds] = useState(() => new Set(lines.map((l) => l.id)));
-
     // Per-line chosen supplier_product_id (preselect existing approved supplier or sole requested quote)
     const [supplierMap, setSupplierMap] = useState(() => {
         const init = {};
@@ -59,7 +56,7 @@ export default function ApprovalProductDetail({
     });
 
     const [approveNote, setApproveNote] = useState('');
-    const [submitting, setSubmitting] = useState(false);
+    const [approvingLineId, setApprovingLineId] = useState(null);
 
     // Inline Assign Product for legacy null-product lines
     const [assigningLineId, setAssigningLineId] = useState(null);
@@ -93,32 +90,12 @@ export default function ApprovalProductDetail({
     const [headerTodoOpen, setHeaderTodoOpen] = useState(false);
     const currentReadyTodo = readyTodoQueue[activeQueueIndex] || null;
 
-    const toggleSelect = (lineId) => {
-        setSelectedIds((prev) => {
-            const next = new Set(prev);
-            if (next.has(lineId)) next.delete(lineId);
-            else next.add(lineId);
-            return next;
-        });
-    };
-
-    const toggleAll = () => {
-        if (selectedIds.size === lines.length) {
-            setSelectedIds(new Set());
-        } else {
-            setSelectedIds(new Set(lines.map((l) => l.id)));
-        }
-    };
-
-    const summary = useMemo(() => {
-        let selectedCount = 0;
+    const pageTotals = useMemo(() => {
         let missingSupplierCount = 0;
         let totalQty = 0;
         let totalGrams = 0;
 
         lines.forEach((l) => {
-            if (!selectedIds.has(l.id)) return;
-            selectedCount++;
             if (!supplierMap[l.id]) missingSupplierCount++;
             const q = Math.max(0, Number(qtyMap[l.id] || 0));
             totalQty += q;
@@ -127,39 +104,39 @@ export default function ApprovalProductDetail({
         });
 
         return {
-            selectedCount,
+            lineCount: lines.length,
             missingSupplierCount,
             totalQty,
             totalGrams: Math.round(totalGrams * 1000) / 1000,
-            canApply: selectedCount > 0 && missingSupplierCount === 0 && totalQty > 0,
         };
-    }, [lines, selectedIds, supplierMap, qtyMap]);
+    }, [lines, supplierMap, qtyMap]);
 
-    const handleApplyApproval = async () => {
-        const payloadLines = lines
-            .filter((l) => selectedIds.has(l.id))
-            .map((l) => ({
-                order_line_id: l.id,
-                supplier_product_id: Number(supplierMap[l.id]),
-                approved_qty: Number(qtyMap[l.id] || 0),
-            }));
+    const handleApproveLine = async (line) => {
+        const supplierProductId = Number(supplierMap[line.id] || 0);
+        const approvedQty = Number(qtyMap[line.id] || 0);
 
-        if (payloadLines.length === 0) {
-            toast.error('Select at least one order line.');
+        if (!supplierProductId) {
+            toast.error('Please select a supplier for this line first.');
             return;
         }
-        if (payloadLines.some((p) => !p.supplier_product_id || p.approved_qty <= 0)) {
-            toast.error('Select a supplier and enter Approved Qty > 0 for every selected line.');
+        if (approvedQty <= 0) {
+            toast.error('Approved Qty must be greater than 0.');
             return;
         }
 
-        setSubmitting(true);
+        setApprovingLineId(line.id);
         try {
             const res = await axios.post(resolvedApplyUrl, {
-                lines: payloadLines,
+                lines: [
+                    {
+                        order_line_id: line.id,
+                        supplier_product_id: supplierProductId,
+                        approved_qty: approvedQty,
+                    },
+                ],
                 approve_note: approveNote,
             });
-            toast.success(res.data?.message || 'Approval applied.');
+            toast.success(res.data?.message || 'Line approved.');
 
             const readyTodos = res.data?.ready_todos || [];
             if (readyTodos.length > 0) {
@@ -168,10 +145,7 @@ export default function ApprovalProductDetail({
             } else {
                 const partialCount = (res.data?.partially_approved_order_ids || []).length;
                 if (partialCount > 0) {
-                    toast(
-                        `${partialCount} PO(s) still have other product lines waiting approval.`,
-                        { icon: 'ℹ️' }
-                    );
+                    toast(`${line.order_number} still has other line(s) waiting approval.`, { icon: 'ℹ️' });
                 }
                 router.reload();
             }
@@ -179,10 +153,10 @@ export default function ApprovalProductDetail({
             const msg =
                 err.response?.data?.message ||
                 Object.values(err.response?.data?.errors || {}).flat()[0] ||
-                'Failed to apply approval.';
+                'Failed to approve line.';
             toast.error(msg);
         } finally {
-            setSubmitting(false);
+            setApprovingLineId(null);
         }
     };
 
@@ -226,55 +200,53 @@ export default function ApprovalProductDetail({
                                 {displayOdooRef ? `[${displayOdooRef}] ` : ''}
                                 {displayTitle}
                             </h1>
-                            <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 shrink-0">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 shrink-0">
                                 <Scale className="w-3 h-3" />
-                                {summary.totalGrams.toLocaleString()} g
+                                {pageTotals.totalGrams.toLocaleString()} g
                             </span>
                         </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                            {summary.selectedCount} of {lines.length} line(s) selected · {summary.totalQty} pcs
-                            {summary.missingSupplierCount > 0
-                                ? ` · ${summary.missingSupplierCount} line(s) need supplier selection`
+                            {pageTotals.lineCount} pending line(s) · {pageTotals.totalQty} pcs · Total{' '}
+                            {pageTotals.totalGrams.toLocaleString()} g
+                            {pageTotals.missingSupplierCount > 0
+                                ? ` · ${pageTotals.missingSupplierCount} need supplier`
                                 : ''}
                         </p>
                     </div>
                 </div>
             }
             actions={
-                <div className="flex items-center gap-2">
-                    {activeTodo && !activeTodo.is_closed && activeTodoTask && (
-                        <AppButton
-                            variant="outline"
-                            size="sm"
-                            iconOnlyOnMobile
-                            title={`Todo #${activeTodo.id}: ${activeTodo.task}`}
-                            aria-label={`Todo #${activeTodo.id}`}
-                            leftIcon={<ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />}
-                            onClick={() => setHeaderTodoOpen(true)}
-                        >
-                            Todo #{activeTodo.id}
-                        </AppButton>
-                    )}
+                activeTodo && !activeTodo.is_closed && activeTodoTask ? (
                     <AppButton
-                        variant="primary"
+                        variant="outline"
                         size="sm"
                         iconOnlyOnMobile
-                        disabled={submitting || !summary.canApply}
-                        title={
-                            summary.missingSupplierCount > 0
-                                ? `Select a supplier for all ${summary.selectedCount} selected line(s)`
-                                : 'Apply (Requested → Approved)'
-                        }
-                        aria-label="Apply (Requested → Approved)"
-                        leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
-                        onClick={handleApplyApproval}
+                        title={`Todo #${activeTodo.id}: ${activeTodo.task}`}
+                        aria-label={`Todo #${activeTodo.id}`}
+                        leftIcon={<ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />}
+                        onClick={() => setHeaderTodoOpen(true)}
                     >
-                        {submitting
-                            ? 'Applying...'
-                            : summary.missingSupplierCount > 0
-                              ? `Select Supplier (${summary.selectedCount - summary.missingSupplierCount}/${summary.selectedCount})`
-                              : 'Apply (Requested → Approved)'}
+                        Todo #{activeTodo.id}
                     </AppButton>
+                ) : null
+            }
+            footer={
+                <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-300">
+                    <div className="flex flex-wrap items-center gap-4">
+                        <span>
+                            Pending Lines:{' '}
+                            <strong className="text-slate-900 dark:text-white">{pageTotals.lineCount}</strong>
+                        </span>
+                        <span>
+                            Total Qty:{' '}
+                            <strong className="text-slate-900 dark:text-white">{pageTotals.totalQty} pcs</strong>
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-sm font-bold text-amber-700 dark:text-amber-300">
+                        <Scale className="w-4 h-4 text-amber-500" />
+                        <span>Active Page Total:</span>
+                        <span className="tabular-nums">{pageTotals.totalGrams.toLocaleString()} g</span>
+                    </div>
                 </div>
             }
         >
@@ -310,15 +282,7 @@ export default function ApprovalProductDetail({
                             <table className="min-w-full divide-y divide-stone-200 dark:divide-slate-800 text-xs">
                                 <thead className="bg-stone-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300">
                                     <tr>
-                                        <th className="px-4 py-3 text-left w-10">
-                                            <input
-                                                type="checkbox"
-                                                checked={lines.length > 0 && selectedIds.size === lines.length}
-                                                onChange={toggleAll}
-                                                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                                            />
-                                        </th>
-                                        <th className="px-3 py-3 text-left font-semibold">Branch PO</th>
+                                        <th className="px-4 py-3 text-left font-semibold">Branch PO</th>
                                         <th className="px-3 py-3 text-left font-semibold">Detail &amp; Weight</th>
                                         <th className="px-3 py-3 text-center font-semibold">Stock / Sale</th>
                                         <th className="px-3 py-3 text-left font-semibold min-w-[260px]">
@@ -326,34 +290,24 @@ export default function ApprovalProductDetail({
                                         </th>
                                         <th className="px-3 py-3 text-center font-semibold">Conf Qty</th>
                                         <th className="px-3 py-3 text-center font-semibold">Appr Qty</th>
-                                        <th className="px-4 py-3 text-right font-semibold">Est. Grams</th>
+                                        <th className="px-3 py-3 text-right font-semibold">Est. Grams</th>
+                                        <th className="px-4 py-3 text-right font-semibold">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-stone-100 dark:divide-slate-800">
                                     {lines.map((line) => {
-                                        const isChecked = selectedIds.has(line.id);
                                         const apprQty = qtyMap[line.id] ?? '';
                                         const avgWeight = (Number(line.weight_min || 0) + Number(line.weight_max || 0)) / 2;
                                         const estGrams = Math.round(avgWeight * Math.max(0, Number(apprQty || 0)) * 1000) / 1000;
+                                        const hasSupplier = Boolean(supplierMap[line.id]);
+                                        const isApprovingThis = approvingLineId === line.id;
 
                                         return (
                                             <tr
                                                 key={line.id}
-                                                className={`transition ${
-                                                    isChecked
-                                                        ? 'bg-indigo-50/20 dark:bg-indigo-950/15'
-                                                        : 'opacity-55 hover:opacity-100'
-                                                }`}
+                                                className="hover:bg-stone-50/70 dark:hover:bg-slate-800/40 transition"
                                             >
-                                                <td className="px-4 py-3">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={isChecked}
-                                                        onChange={() => toggleSelect(line.id)}
-                                                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                                                    />
-                                                </td>
-                                                <td className="px-3 py-3 whitespace-nowrap">
+                                                <td className="px-4 py-3 whitespace-nowrap">
                                                     <Link
                                                         href={`/order/orders/${line.order_id}`}
                                                         className="font-bold text-indigo-600 hover:underline"
@@ -469,7 +423,6 @@ export default function ApprovalProductDetail({
                                                         </Link>
                                                     ) : (
                                                         <select
-                                                            disabled={!isChecked}
                                                             value={supplierMap[line.id] || ''}
                                                             onChange={(e) =>
                                                                 setSupplierMap((prev) => ({
@@ -477,8 +430,8 @@ export default function ApprovalProductDetail({
                                                                     [line.id]: e.target.value,
                                                                 }))
                                                             }
-                                                            className={`w-full rounded-lg border px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 disabled:opacity-40 ${
-                                                                isChecked && !supplierMap[line.id]
+                                                            className={`w-full rounded-lg border px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 ${
+                                                                !hasSupplier
                                                                     ? 'border-amber-400 ring-1 ring-amber-400/40'
                                                                     : 'border-stone-300 dark:border-slate-700'
                                                             }`}
@@ -502,8 +455,7 @@ export default function ApprovalProductDetail({
                                                 <td className="px-3 py-3 text-center">
                                                     <input
                                                         type="number"
-                                                        min={0}
-                                                        disabled={!isChecked}
+                                                        min={1}
                                                         value={apprQty}
                                                         onChange={(e) =>
                                                             setQtyMap((prev) => ({
@@ -511,11 +463,33 @@ export default function ApprovalProductDetail({
                                                                 [line.id]: e.target.value,
                                                             }))
                                                         }
-                                                        className="no-spinner w-20 rounded-lg border-2 border-indigo-400 bg-indigo-50/50 dark:bg-indigo-950/40 px-2 py-1 text-center font-bold text-indigo-900 dark:text-indigo-200 disabled:opacity-40"
+                                                        className="no-spinner w-20 rounded-lg border-2 border-indigo-400 bg-indigo-50/50 dark:bg-indigo-950/40 px-2 py-1 text-center font-bold text-indigo-900 dark:text-indigo-200"
                                                     />
                                                 </td>
-                                                <td className="px-4 py-3 text-right font-bold text-amber-600 dark:text-amber-400 whitespace-nowrap">
+                                                <td className="px-3 py-3 text-right font-bold text-amber-600 dark:text-amber-400 whitespace-nowrap tabular-nums">
                                                     {estGrams.toLocaleString()} g
+                                                </td>
+                                                <td className="px-4 py-3 text-right whitespace-nowrap">
+                                                    <AppButton
+                                                        variant="primary"
+                                                        size="sm"
+                                                        disabled={
+                                                            !hasSupplier ||
+                                                            Number(apprQty || 0) <= 0 ||
+                                                            approvingLineId !== null
+                                                        }
+                                                        title={
+                                                            !hasSupplier
+                                                                ? 'Select a supplier quote first'
+                                                                : Number(apprQty || 0) <= 0
+                                                                  ? 'Enter Approved Qty > 0'
+                                                                  : 'Approve this line'
+                                                        }
+                                                        leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                                                        onClick={() => handleApproveLine(line)}
+                                                    >
+                                                        {isApprovingThis ? 'Approving...' : 'Approve'}
+                                                    </AppButton>
                                                 </td>
                                             </tr>
                                         );
