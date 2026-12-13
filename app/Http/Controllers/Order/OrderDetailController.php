@@ -28,6 +28,7 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -54,8 +55,9 @@ class OrderDetailController extends Controller
     public function show(Request $request, Order $order): Response
     {
         $user = $request->user();
+        $canViewSupplierInfo = $this->canUserViewSupplierInfo($user);
 
-        $order->load([
+        $relations = [
             'user:id,name',
             'branch:id,name',
             'department:id,name',
@@ -71,11 +73,6 @@ class OrderDetailController extends Controller
             'lines.product:id,odoo_reference,product_name,image_path,details,category,gold_type',
             'lines.qtyHistories.changedBy:id,name',
             'lines.qtyHistories.approvedBy:id,name',
-            'lines.requestedOrders.supplierProduct.supplier:id,name',
-            'lines.approvedOrder.supplierProduct.supplier:id,name',
-            'lines.supplierPurchaseOrder:id,spo_number,status,expected_arrival_date',
-            'requestedOrder.supplierProduct.supplier:id,name',
-            'approvedOrders.supplierProduct.supplier:id,name',
             'histories.user:id,name',
             'histories.status:id,name',
             'histories.todoList:id,task',
@@ -86,7 +83,20 @@ class OrderDetailController extends Controller
                 fn (string $rel) => "todoReferences.todo.{$rel}",
                 TodoModuleContextService::modalRelations()
             ),
-        ]);
+        ];
+
+        if ($canViewSupplierInfo) {
+            array_push(
+                $relations,
+                'lines.requestedOrders.supplierProduct.supplier:id,name',
+                'lines.approvedOrder.supplierProduct.supplier:id,name',
+                'lines.supplierPurchaseOrder:id,spo_number,status,expected_arrival_date',
+                'requestedOrder.supplierProduct.supplier:id,name',
+                'approvedOrders.supplierProduct.supplier:id,name',
+            );
+        }
+
+        $order->load($relations);
 
         // Resolve global Todo context (full TaskDetailModal payload + rule metadata)
         $todoId = $request->query('todo_id');
@@ -96,19 +106,25 @@ class OrderDetailController extends Controller
             $todoId ? (int) $todoId : null
         );
 
-        // Supplier catalog options for mapping on Order Detail page
-        $productIds = $order->lines->pluck('product_id')->filter()->unique()->values()->all();
-        $supplierProducts = SupplierProduct::query()
-            ->where(fn ($q) => $q->whereNull('is_reject')->orWhere('is_reject', false))
-            ->when(!empty($productIds), function ($q) use ($productIds) {
-                $q->where(function ($sub) use ($productIds) {
-                    $sub->whereIn('product_id', $productIds)->orWhereNull('product_id');
-                });
-            })
-            ->with(['supplier:id,name', 'product:id,odoo_reference,product_name'])
-            ->latest()
-            ->limit(100)
-            ->get();
+        // Only retrieve supplier & supplier product catalog when user has permission to view supplier info
+        $supplierProducts = [];
+        $suppliers = [];
+        if ($canViewSupplierInfo) {
+            $productIds = $order->lines->pluck('product_id')->filter()->unique()->values()->all();
+            $supplierProducts = SupplierProduct::query()
+                ->where(fn ($q) => $q->whereNull('is_reject')->orWhere('is_reject', false))
+                ->when(!empty($productIds), function ($q) use ($productIds) {
+                    $q->where(function ($sub) use ($productIds) {
+                        $sub->whereIn('product_id', $productIds)->orWhereNull('product_id');
+                    });
+                })
+                ->with(['supplier:id,name', 'product:id,odoo_reference,product_name'])
+                ->latest()
+                ->limit(100)
+                ->get();
+
+            $suppliers = Supplier::orderBy('name')->get(['id', 'name']);
+        }
 
         $users = User::query()
             ->with(['department:id,name', 'officePosition:id,name'])
@@ -123,7 +139,6 @@ class OrderDetailController extends Controller
             ])
             ->values();
 
-        $isSuperUser = (bool) ($user && method_exists($user, 'isSuperUser') && $user->isSuperUser());
         $hasOpenTodo = $order->todoReferences
             ->pluck('todo')
             ->contains(fn ($t) => $t && !$t->isClosed());
@@ -136,8 +151,11 @@ class OrderDetailController extends Controller
             !$order->is_scheduled &&
             $nextStatusId !== null &&
             $user &&
-            ($isSuperUser || ($nextStatusPermission && $user->can($nextStatusPermission)))
+            $nextStatusPermission &&
+            $user->can($nextStatusPermission)
         );
+        $directEditableFields = $this->resolveDirectEditableFields($order, $user, $hasOpenTodo);
+        $canMapSupplier = $canViewSupplierInfo && $this->canUserMapSupplier($order, $user, $hasOpenTodo, $todoContext['activeTodo'] ?? null);
 
         return Inertia::render('Orders/OrderDetail', [
             'order' => $order,
@@ -149,10 +167,13 @@ class OrderDetailController extends Controller
             'nextStatusId' => $nextStatusId,
             'nextStatusPermission' => $nextStatusPermission,
             'canAdvanceDirectly' => $canAdvanceDirectly,
-            'canCancelOrder' => (bool) ($user && ($user->can('order.cancel') || $isSuperUser)),
-            'suppliers' => Supplier::orderBy('name')->get(['id', 'name']),
-            'qualities' => Quality::orderBy('name')->get(['id', 'name']),
-            'designs' => Design::orderBy('name')->get(['id', 'name']),
+            'directEditableFields' => $directEditableFields,
+            'canViewSupplierInfo' => $canViewSupplierInfo,
+            'canMapSupplier' => $canMapSupplier,
+            'canCancelOrder' => (bool) ($user && $user->can('order.cancel')),
+            'suppliers' => $suppliers,
+            'qualities' => $canViewSupplierInfo ? Quality::orderBy('name')->get(['id', 'name']) : [],
+            'designs' => $canViewSupplierInfo ? Design::orderBy('name')->get(['id', 'name']) : [],
             'supplierProducts' => $supplierProducts,
             'users' => $users,
         ]);
@@ -185,9 +206,8 @@ class OrderDetailController extends Controller
 
         $targetStatusId = $oldStatusId + 1;
         $requiredPerm = self::STATE_PERMISSIONS[$targetStatusId] ?? null;
-        $isSuperUser = (bool) ($user && method_exists($user, 'isSuperUser') && $user->isSuperUser());
 
-        if (!$user || (!$isSuperUser && (!$requiredPerm || !$user->can($requiredPerm)))) {
+        if (!$user || !$requiredPerm || !$user->can($requiredPerm)) {
             abort(403, "Permission '{$requiredPerm}' is required to advance to this state.");
         }
 
@@ -214,10 +234,19 @@ class OrderDetailController extends Controller
 
         $validated = $request->validate([
             'remark' => ['nullable', 'string', 'max:2000'],
+            'proposed_changes' => ['nullable', 'array'],
+            'proposed_changes.header' => ['nullable', 'array'],
+            'proposed_changes.lines' => ['nullable', 'array'],
         ]);
         $remark = trim((string) ($validated['remark'] ?? ''));
+        $proposedChanges = is_array($validated['proposed_changes'] ?? null) ? $validated['proposed_changes'] : [];
+        $allowedFields = $this->resolveDirectEditableFields($order, $user, false);
 
-        DB::transaction(function () use ($order, $oldStatusId, $targetStatusId, $user, $remark) {
+        DB::transaction(function () use ($order, $oldStatusId, $targetStatusId, $user, $remark, $proposedChanges, $allowedFields) {
+            if (!empty($proposedChanges)) {
+                $this->applyDirectChanges($order, $proposedChanges, $allowedFields, $user, $remark !== '' ? $remark : null);
+            }
+
             $order->update([
                 'status_id' => $targetStatusId,
                 'validator_remark' => $remark !== '' ? $remark : $order->validator_remark,
@@ -278,12 +307,208 @@ class OrderDetailController extends Controller
     }
 
     /**
+     * Save inline value changes directly when NO open Todo exists, governed by user permissions.
+     */
+    public function updateValues(Request $request, Order $order): JsonResponse
+    {
+        $user = $request->user();
+        $order->load(['lines', 'todoReferences.todo.status']);
+
+        $hasOpenTodo = $order->todoReferences
+            ->pluck('todo')
+            ->contains(fn ($t) => $t && !$t->isClosed());
+
+        if ($hasOpenTodo) {
+            return response()->json([
+                'message' => 'This order has an active Todo task. Please submit changes through the assigned Todo.',
+            ], 422);
+        }
+
+        $allowedFields = $this->resolveDirectEditableFields($order, $user, false);
+        if (empty($allowedFields)) {
+            abort(403, 'You do not have permission to edit values for this order at its current stage.');
+        }
+
+        $validated = $request->validate([
+            'proposed_changes' => ['required', 'array'],
+            'proposed_changes.header' => ['nullable', 'array'],
+            'proposed_changes.lines' => ['nullable', 'array'],
+            'remark' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $remark = trim((string) ($validated['remark'] ?? ''));
+
+        DB::transaction(function () use ($order, $validated, $allowedFields, $user, $remark) {
+            $this->applyDirectChanges($order, $validated['proposed_changes'], $allowedFields, $user, $remark !== '' ? $remark : null);
+
+            OrderHistory::create([
+                'order_id' => $order->id,
+                'user_id' => $user->id,
+                'status_id' => (int) $order->status_id,
+                'content' => "Order values updated by {$user->name}.",
+                'validator_remark' => $remark !== '' ? $remark : null,
+            ]);
+        });
+
+        return response()->json([
+            'message' => 'Order values updated.',
+        ]);
+    }
+
+    /**
+     * Determine which fields a user may directly edit when NO open Todo exists, based on user permissions.
+     *
+     * @return array<int, string>
+     */
+    protected function resolveDirectEditableFields(Order $order, ?User $user, bool $hasOpenTodo): array
+    {
+        if ($hasOpenTodo || $order->is_scheduled || !$user) {
+            return [];
+        }
+
+        $statusId = (int) $order->status_id;
+        if ($statusId < 1 || $statusId >= 7) {
+            return [];
+        }
+
+        return match ($statusId) {
+            1 => $user->can('order.confirm')
+                ? ['counter_stock', 'sell_rate', 'confirmed_qty', 'note']
+                : ($user->can('order.draft') ? ['counter_stock', 'sell_rate', 'note'] : []),
+            2 => $user->can('order.request')
+                ? ['counter_stock', 'sell_rate', 'confirmed_qty', 'note']
+                : [],
+            3 => $user->can('order.approve')
+                ? ['approved_qty', 'note']
+                : [],
+            4 => $user->can('order.ordered')
+                ? ['note']
+                : [],
+            5 => $user->can('order.arrive')
+                ? ['arrived_qty', 'return_qty', 'note']
+                : [],
+            6 => $user->can('order.close')
+                ? ['closed_qty', 'note']
+                : [],
+            default => [],
+        };
+    }
+
+    /**
+     * Validate and apply direct header/line value changes with OrderLineQtyHistory audit trail.
+     */
+    protected function applyDirectChanges(
+        Order $order,
+        array $proposedChanges,
+        array $allowedFields,
+        User $user,
+        ?string $remark = null
+    ): void {
+        foreach (array_keys($proposedChanges['header'] ?? []) as $field) {
+            if (!in_array($field, $allowedFields, true)) {
+                throw ValidationException::withMessages([
+                    "proposed_changes.header.{$field}" => "You do not have permission to edit '{$field}' at this stage.",
+                ]);
+            }
+        }
+
+        foreach (($proposedChanges['lines'] ?? []) as $lineId => $fields) {
+            if (!is_array($fields)) {
+                continue;
+            }
+            foreach (array_keys($fields) as $field) {
+                if (!in_array($field, $allowedFields, true)) {
+                    throw ValidationException::withMessages([
+                        "proposed_changes.lines.{$lineId}.{$field}" => "You do not have permission to edit '{$field}' at this stage.",
+                    ]);
+                }
+            }
+        }
+
+        if (!empty($proposedChanges['header']) && is_array($proposedChanges['header'])) {
+            $allowedHeader = array_intersect_key($proposedChanges['header'], array_flip(['note']));
+            if (!empty($allowedHeader)) {
+                $order->update($allowedHeader);
+            }
+        }
+
+        if (!empty($proposedChanges['lines']) && is_array($proposedChanges['lines'])) {
+            $lines = $order->lines()->get()->keyBy('id');
+            $qtyStageMap = [
+                'confirmed_qty' => 'confirmed',
+                'approved_qty' => 'approved',
+                'arrived_qty' => 'arrived',
+                'return_qty' => 'returned',
+                'closed_qty' => 'closed',
+            ];
+
+            foreach ($proposedChanges['lines'] as $lineId => $fields) {
+                /** @var OrderLine|null $line */
+                $line = $lines->get((int) $lineId);
+                if (!$line || !is_array($fields)) {
+                    continue;
+                }
+
+                foreach ($fields as $field => $value) {
+                    if ($value === '' && in_array($field, ['size_min', 'size_max', 'product_detail', 'note'], true)) {
+                        $value = null;
+                    }
+
+                    if (isset($qtyStageMap[$field])) {
+                        $oldVal = $line->{$field};
+                        $newVal = (int) $value;
+                        if ($oldVal !== $newVal) {
+                            $line->{$field} = $newVal;
+                            OrderLineQtyHistory::create([
+                                'order_line_id' => $line->id,
+                                'stage' => $qtyStageMap[$field],
+                                'old_qty' => $oldVal,
+                                'new_qty' => $newVal,
+                                'diff_qty' => $newVal - (int) ($oldVal ?? 0),
+                                'changed_by_user_id' => $user->id,
+                                'approved_by_user_id' => $user->id,
+                                'remark' => $remark ?: "Updated directly by {$user->name}",
+                            ]);
+                        }
+                    } else {
+                        $line->{$field} = $value;
+                    }
+                }
+
+                $line->syncEffectiveQty();
+                $line->save();
+            }
+
+            $order->update([
+                'qty' => (int) $order->lines()->sum('qty'),
+            ]);
+        }
+    }
+
+    /**
      * Close an order directly (Status 7) with arrival shortfall choice:
      * generate_shortfall_order = true -> auto-generates new Draft backorder for diff qty
      * generate_shortfall_order = false -> closes without generating
      */
     public function closeOrder(Request $request, Order $order): JsonResponse
     {
+        $user = $request->user();
+        $order->load(['todoReferences.todo.status']);
+
+        $hasOpenTodo = $order->todoReferences
+            ->pluck('todo')
+            ->contains(fn ($t) => $t && !$t->isClosed());
+
+        if ($hasOpenTodo) {
+            return response()->json([
+                'message' => 'This order has an active Todo task. Please complete the assigned Todo to close this order.',
+            ], 422);
+        }
+
+        if (!$user || !$user->can('order.close')) {
+            abort(403, "Permission 'order.close' is required to close this order.");
+        }
+
         if ((int) $order->status_id !== 6) {
             return response()->json([
                 'message' => 'Order can only be closed after it has arrived.',
@@ -298,19 +523,26 @@ class OrderDetailController extends Controller
             'line_ids.*' => ['integer'],
             'remark' => ['nullable', 'string', 'max:2000'],
             'closed_qtys' => ['nullable', 'array'],
+            'proposed_changes' => ['nullable', 'array'],
         ]);
 
-        $user = $request->user();
         $remark = trim((string) ($validated['remark'] ?? ''));
 
         $result = DB::transaction(function () use ($order, $validated, $user, $remark) {
+            if (!empty($validated['proposed_changes']['header']['note'])) {
+                $order->update(['note' => $validated['proposed_changes']['header']['note']]);
+            }
+
             $order->load('lines');
             $shortfalls = [];
 
             foreach ($order->lines as $line) {
+                $proposedClosed = $validated['proposed_changes']['lines'][$line->id]['closed_qty'] ?? null;
                 $closedQty = isset($validated['closed_qtys'][$line->id])
                     ? (int) $validated['closed_qtys'][$line->id]
-                    : (int) ($line->arrived_qty > 0 ? $line->arrived_qty : $line->effectiveQty());
+                    : ($proposedClosed !== null && $proposedClosed !== ''
+                        ? (int) $proposedClosed
+                        : (int) ($line->arrived_qty > 0 ? $line->arrived_qty : $line->effectiveQty()));
 
                 if ($line->closed_qty !== $closedQty) {
                     $old = $line->closed_qty;
@@ -408,7 +640,7 @@ class OrderDetailController extends Controller
     public function cancelOrder(Request $request, Order $order): JsonResponse
     {
         $user = $request->user();
-        $canCancel = $user && ($user->can('order.cancel') || (method_exists($user, 'isSuperUser') && $user->isSuperUser()));
+        $canCancel = $user && $user->can('order.cancel');
         if (!$canCancel) {
             return response()->json(['message' => 'You do not have permission (order.cancel) to cancel this order.'], 403);
         }
@@ -485,10 +717,77 @@ class OrderDetailController extends Controller
     }
 
     /**
+     * Only users with order.request, order.approve, order.ordered, or order.arrive
+     * may retrieve or view supplier information on orders (strictly via Spatie permissions, never positions table).
+     */
+    protected function canUserViewSupplierInfo(?User $user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        return $user->can('order.request')
+            || $user->can('order.approve')
+            || $user->can('order.ordered')
+            || $user->can('order.arrive');
+    }
+
+    /**
+     * Check whether the user is allowed to map suppliers to order lines.
+     * Allowed for: `order.request` permission, `order.approve` (at Status 3),
+     * or the active Todo's resolver/approver when an open Todo exists (and user can view supplier info).
+     */
+    protected function canUserMapSupplier(Order $order, ?User $user, bool $hasOpenTodo, ?array $activeTodo = null): bool
+    {
+        if (!$user || $order->is_scheduled || (int) $order->status_id >= 5) {
+            return false;
+        }
+
+        if (!$this->canUserViewSupplierInfo($user)) {
+            return false;
+        }
+
+        if ($user->can('order.request')) {
+            return true;
+        }
+
+        if ((int) $order->status_id === 3 && $user->can('order.approve')) {
+            return true;
+        }
+
+        if ($hasOpenTodo && $activeTodo && empty($activeTodo['is_closed'])) {
+            if (!empty($activeTodo['is_resolver']) || !empty($activeTodo['can_approve'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    protected function authorizeSupplierMapping(Request $request, Order $order): void
+    {
+        $user = $request->user();
+        $order->loadMissing('todoReferences.todo.status');
+        $hasOpenTodo = $order->todoReferences
+            ->pluck('todo')
+            ->contains(fn ($t) => $t && !$t->isClosed());
+
+        $activeTodo = $hasOpenTodo
+            ? ($this->todoModuleContext->resolveForModel($order, $user)['activeTodo'] ?? null)
+            : null;
+
+        if (!$this->canUserMapSupplier($order, $user, $hasOpenTodo, $activeTodo)) {
+            abort(403, "Permission 'order.request' is required to map suppliers to order lines.");
+        }
+    }
+
+    /**
      * Attach an existing SupplierProduct to an Order / OrderLine (RequestedOrder).
      */
     public function attachRequestedSupplier(Request $request, Order $order): JsonResponse
     {
+        $this->authorizeSupplierMapping($request, $order);
+
         $validated = $request->validate([
             'supplier_product_id' => ['required', 'exists:supplier_products,id'],
             'order_line_id' => ['nullable', 'exists:order_lines,id'],
@@ -509,8 +808,10 @@ class OrderDetailController extends Controller
     /**
      * Remove an attached RequestedOrder quote from the order/line.
      */
-    public function removeRequestedSupplier(Order $order, RequestedOrder $requestedOrder): JsonResponse
+    public function removeRequestedSupplier(Request $request, Order $order, RequestedOrder $requestedOrder): JsonResponse
     {
+        $this->authorizeSupplierMapping($request, $order);
+
         if ((int) $requestedOrder->order_id !== (int) $order->id) {
             abort(404);
         }
@@ -527,6 +828,8 @@ class OrderDetailController extends Controller
      */
     public function createSupplierProduct(Request $request, Order $order): JsonResponse
     {
+        $this->authorizeSupplierMapping($request, $order);
+
         $validated = $request->validate([
             'supplier_id' => ['required', 'exists:suppliers,id'],
             'product_id' => ['nullable', 'exists:products,id'],
@@ -601,6 +904,8 @@ class OrderDetailController extends Controller
      */
     public function approveSupplier(Request $request, Order $order): JsonResponse
     {
+        $this->authorizeSupplierMapping($request, $order);
+
         $validated = $request->validate([
             'supplier_product_id' => ['required', 'exists:supplier_products,id'],
             'order_line_id' => ['nullable', 'exists:order_lines,id'],
@@ -657,6 +962,8 @@ class OrderDetailController extends Controller
      */
     public function syncSupplierMapping(Request $request, Order $order, OrderLine $line): JsonResponse
     {
+        $this->authorizeSupplierMapping($request, $order);
+
         if ((int) $line->order_id !== (int) $order->id) {
             abort(404);
         }

@@ -390,7 +390,14 @@ class OrderUpgradeFlowTest extends TestCase
             'actual_weight_g' => 12.0,
         ], $user);
 
-        // Close with auto-generate shortfall backorder (7 - 5 = 2)
+        // Without order.close permission, closing directly must be forbidden (legacy position does not bypass)
+        $this->actingAs($user)->postJson("/order/orders/{$order->id}/close", [
+            'generate_shortfall_order' => true,
+            'remark' => 'Should be forbidden',
+        ])->assertForbidden();
+
+        // Grant Spatie order.close permission and close with auto-generate shortfall backorder (7 - 5 = 2)
+        $user->givePermissionTo('order.close');
         $closeRes = $this->actingAs($user)->postJson("/order/orders/{$order->id}/close", [
             'generate_shortfall_order' => true,
             'remark' => 'Shortfall 2 auto-reordered',

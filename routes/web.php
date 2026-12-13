@@ -190,6 +190,7 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::get('/orders/{order}', [\App\Http\Controllers\Order\OrderDetailController::class, 'show'])->name('orders.show');
     Route::post('/orders/{order}/close', [\App\Http\Controllers\Order\OrderDetailController::class, 'closeOrder'])->name('orders.close');
     Route::post('/orders/{order}/advance', [\App\Http\Controllers\Order\OrderDetailController::class, 'advanceStatus'])->name('orders.advance');
+    Route::post('/orders/{order}/update-values', [\App\Http\Controllers\Order\OrderDetailController::class, 'updateValues'])->name('orders.update_values');
     Route::post('/orders/{order}/cancel', [\App\Http\Controllers\Order\OrderDetailController::class, 'cancelOrder'])->name('orders.cancel');
     Route::post('/orders/{order}/activate-scheduled', [\App\Http\Controllers\Order\OrderDetailController::class, 'activateScheduled'])->name('orders.activate_scheduled');
     Route::post('/orders/{order}/requested-suppliers', [\App\Http\Controllers\Order\OrderDetailController::class, 'attachRequestedSupplier'])->name('orders.requested_suppliers.store');

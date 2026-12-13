@@ -27,22 +27,10 @@ class User extends Authenticatable implements FilamentUser
         }
 
         if ($panel->getId() === 'admin') {
-            $hasLegacyAdminRole = in_array(
-                strtolower(trim((string) $this->role)),
-                ['admin', 'super_admin', 'super admin'],
-                true
-            );
-
             try {
-                return $hasLegacyAdminRole
-                    || $this->hasRole(['admin', 'Admin', 'super_admin', 'Super Admin'])
-                    || $this->can('admin.access');
+                return $this->hasRole('super_admin') || $this->can('admin.access');
             } catch (\Throwable $e) {
-                try {
-                    return $hasLegacyAdminRole || $this->hasRole(['admin', 'Admin', 'super_admin', 'Super Admin']);
-                } catch (\Throwable $roleException) {
-                    return $hasLegacyAdminRole;
-                }
+                return $this->hasRole('super_admin');
             }
         }
 
@@ -315,17 +303,12 @@ class User extends Authenticatable implements FilamentUser
 
     public function isAdmin(): bool
     {
-        return $this->role === 'admin';
+        return $this->hasRole('super_admin');
     }
 
     public function isSuperUser(): bool
     {
-        $role = strtolower($this->role ?? '');
-        $posName = strtolower((string) ($this->position?->name ?? ''));
-        return $this->isAdmin()
-            || str_contains($role, 'super')
-            || str_contains($role, 'admin')
-            || $posName === 'super admin';
+        return $this->hasRole('super_admin');
     }
 
     public function softwareAccountPics(): HasMany

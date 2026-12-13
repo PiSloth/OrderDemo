@@ -270,13 +270,24 @@ class PurchaseOrderController extends Controller
             ->whereNull('supplier_purchase_order_id')
             ->whereHas('order', fn ($q) => $q->where('status_id', 4))
             ->whereHas('approvedOrder.supplierProduct', fn ($q) => $q->where('supplier_id', $supplier->id))
-            ->with(['order', 'approvedOrder.supplierProduct'])
+            ->with(['order.todoReferences.todo.status', 'approvedOrder.supplierProduct'])
             ->get();
 
         if ($lines->isEmpty()) {
             return response()->json([
                 'message' => 'No eligible Approved order lines found for this supplier.',
             ], 422);
+        }
+
+        // If any target order has NO open Todo, enforce the user's own `order.ordered` permission.
+        $canOrderPerm = (bool) ($user && $user->can('order.ordered'));
+        foreach ($lines->pluck('order')->filter()->unique('id') as $targetOrder) {
+            $hasOpenTodo = $targetOrder->todoReferences
+                ->pluck('todo')
+                ->contains(fn ($t) => $t && !$t->isClosed());
+            if (!$hasOpenTodo && !$canOrderPerm) {
+                abort(403, "Permission 'order.ordered' is required to place supplier orders without an assigned Todo.");
+            }
         }
 
         $result = DB::transaction(function () use ($supplier, $lines, $lineInputs, $user, $orderedAt, $orderedDate, $note) {
@@ -663,13 +674,24 @@ class PurchaseOrderController extends Controller
         $lines = OrderLine::query()
             ->where('supplier_purchase_order_id', $spo->id)
             ->whereIn('id', $lineInputs->keys()->map(fn ($id) => (int) $id)->all())
-            ->with('order')
+            ->with(['order.todoReferences.todo.status'])
             ->get();
 
         if ($lines->isEmpty()) {
             return response()->json([
                 'message' => 'No matching order lines found on this Supplier PO.',
             ], 422);
+        }
+
+        // If any target order has NO open Todo, enforce the user's own `order.arrive` permission.
+        $canArrivePerm = (bool) ($user && $user->can('order.arrive'));
+        foreach ($lines->pluck('order')->filter()->unique('id') as $targetOrder) {
+            $hasOpenTodo = $targetOrder->todoReferences
+                ->pluck('todo')
+                ->contains(fn ($t) => $t && !$t->isClosed());
+            if (!$hasOpenTodo && !$canArrivePerm) {
+                abort(403, "Permission 'order.arrive' is required to record arrivals without an assigned Todo.");
+            }
         }
 
         if ($lines->contains(fn (OrderLine $l) => $l->line_status === 'pending_approval')) {

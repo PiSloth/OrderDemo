@@ -250,13 +250,24 @@ class OrderApprovalController extends Controller
             ->where('product_id', $product->id)
             ->whereIn('id', $lineIds)
             ->whereHas('order', fn ($q) => $q->where('status_id', 3))
-            ->with('order')
+            ->with(['order.todoReferences.todo.status'])
             ->get();
 
         if ($lines->isEmpty()) {
             return response()->json([
                 'message' => 'No eligible Requested order lines found for this product.',
             ], 422);
+        }
+
+        // If any target order has NO open Todo, enforce the user's own `order.approve` permission.
+        $canApprovePerm = (bool) ($user && $user->can('order.approve'));
+        foreach ($lines->pluck('order')->filter()->unique('id') as $targetOrder) {
+            $hasOpenTodo = $targetOrder->todoReferences
+                ->pluck('todo')
+                ->contains(fn ($t) => $t && !$t->isClosed());
+            if (!$hasOpenTodo && !$canApprovePerm) {
+                abort(403, "Permission 'order.approve' is required to approve orders without an assigned Todo.");
+            }
         }
 
         $result = DB::transaction(function () use ($lines, $lineInputs, $user, $approveNote, $today) {
