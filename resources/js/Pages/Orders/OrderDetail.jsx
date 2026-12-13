@@ -8,18 +8,50 @@ import GlobalTodoModal from '../../Components/Todo/GlobalTodoModal';
 import SupplierMappingDrawer from '../../Components/Orders/SupplierMappingDrawer';
 import {
     ArrowLeft,
+    Award,
+    Building2,
+    Calendar,
     CalendarClock,
     CheckCircle2,
     Clock,
+    Flag,
     GitBranch,
     History,
     Package,
     Play,
+    Quote,
     Save,
     Send,
     ShieldCheck,
+    User,
     XCircle,
 } from 'lucide-react';
+
+function getPriorityFlagStyle(priority) {
+    const raw = `${priority?.color || ''} ${priority?.name || ''}`.toLowerCase();
+    if (raw.includes('red') || raw.includes('rose') || raw.includes('urgent') || raw.includes('high') || raw.includes('အရေးကြီး')) {
+        return {
+            icon: 'text-rose-500 fill-rose-500/20',
+            badge: 'bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-300',
+        };
+    }
+    if (raw.includes('amber') || raw.includes('orange') || raw.includes('yellow') || raw.includes('medium') || raw.includes('အမြန်')) {
+        return {
+            icon: 'text-amber-500 fill-amber-500/20',
+            badge: 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-300',
+        };
+    }
+    if (raw.includes('green') || raw.includes('emerald') || raw.includes('low')) {
+        return {
+            icon: 'text-emerald-500 fill-emerald-500/20',
+            badge: 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300',
+        };
+    }
+    return {
+        icon: 'text-indigo-500 fill-indigo-500/20',
+        badge: 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/40 dark:border-indigo-800 dark:text-indigo-300',
+    };
+}
 
 export default function OrderDetail({
     order,
@@ -620,6 +652,126 @@ export default function OrderDetail({
             }
         >
             <div className="space-y-6">
+                {/* Order Requester Info, Grade Badge & Priority Flag Card */}
+                <div className="rounded-2xl border border-stone-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+                    <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 flex-1">
+                            <div className="flex items-start gap-2.5">
+                                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400">
+                                    <User className="h-4 w-4" />
+                                </div>
+                                <div className="min-w-0">
+                                    <div className="text-[11px] font-medium text-slate-400">Requested By</div>
+                                    <div className="text-sm font-semibold text-slate-900 dark:text-white truncate mt-0.5">
+                                        {order.user?.name || 'Unknown'}
+                                    </div>
+                                    {order.department?.name && (
+                                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                            {order.department.name}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="flex items-start gap-2.5">
+                                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-stone-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                    <Building2 className="h-4 w-4" />
+                                </div>
+                                <div className="min-w-0">
+                                    <div className="text-[11px] font-medium text-slate-400">Branch</div>
+                                    <div className="text-sm font-semibold text-slate-900 dark:text-white truncate mt-0.5">
+                                        {order.branch?.name || 'Unassigned'}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="flex items-start gap-2.5">
+                                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-stone-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                    <Calendar className="h-4 w-4" />
+                                </div>
+                                <div className="min-w-0">
+                                    <div className="text-[11px] font-medium text-slate-400">Order Date</div>
+                                    <div className="text-sm font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                                        {order.created_at
+                                            ? new Date(order.created_at).toLocaleDateString(undefined, {
+                                                  year: 'numeric',
+                                                  month: 'short',
+                                                  day: '2-digit',
+                                              })
+                                            : '—'}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Grade Badge & Priority Flag */}
+                        <div className="flex flex-wrap items-center gap-2.5 lg:pl-4 lg:border-l lg:border-stone-200/80 dark:lg:border-slate-800 shrink-0">
+                            {order.grade?.name && (
+                                <span
+                                    title={`Order Grade: ${order.grade.name}`}
+                                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border border-violet-200/90 dark:border-violet-800/70 bg-violet-50/80 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 text-xs font-semibold shadow-2xs"
+                                >
+                                    <Award className="h-3.5 w-3.5 text-violet-500 dark:text-violet-400" />
+                                    <span className="text-[10px] uppercase tracking-wider text-violet-500/90 dark:text-violet-400 font-bold">
+                                        Grade
+                                    </span>
+                                    <span className="font-bold">{order.grade.name}</span>
+                                </span>
+                            )}
+                            {order.priority?.name &&
+                                (() => {
+                                    const pStyle = getPriorityFlagStyle(order.priority);
+                                    return (
+                                        <span
+                                            title={`Priority: ${order.priority.name}`}
+                                            className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl border text-xs font-semibold shadow-2xs ${pStyle.badge}`}
+                                        >
+                                            <Flag className={`h-3.5 w-3.5 ${pStyle.icon}`} />
+                                            <span>{order.priority.name}</span>
+                                        </span>
+                                    );
+                                })()}
+                        </div>
+                    </div>
+                </div>
+
+                {/* Quote-Style Order Creator Note */}
+                {(order.note || canEditField('note')) && (
+                    <div className="rounded-2xl border border-stone-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs">
+                        <div className="flex items-start gap-3 border-l-4 border-amber-400/90 dark:border-amber-500/80 pl-4">
+                            <Quote className="h-5 w-5 text-amber-500/80 shrink-0 mt-0.5" />
+                            <div className="flex-1 min-w-0">
+                                <div className="flex items-center justify-between gap-2 mb-1.5">
+                                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                        Order Note {order.user?.name ? `· ${order.user.name}` : ''}
+                                    </span>
+                                    {canEditField('note') && (
+                                        <span className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
+                                            Editable
+                                        </span>
+                                    )}
+                                </div>
+                                {canEditField('note') ? (
+                                    <textarea
+                                        rows={2}
+                                        value={headerNote}
+                                        onChange={(e) => {
+                                            setHeaderNote(e.target.value);
+                                            setHeaderNoteDirty(true);
+                                        }}
+                                        placeholder="Write any special instructions or remarks for this order..."
+                                        className="w-full resize-none border-0 bg-transparent p-0 text-sm italic text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:ring-0 focus:outline-none"
+                                    />
+                                ) : (
+                                    <p className="text-sm italic leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-line">
+                                        {order.note}
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                )}
+
                 {/* Validator Remark Callout */}
                 {order.validator_remark && (
                     <div className="mb-6 rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-4 flex items-start gap-3">
@@ -725,20 +877,6 @@ export default function OrderDetail({
                             })()}
                         </div>
                         <div className="flex items-center gap-2.5 flex-wrap">
-                            {canEditField('note') && (
-                                <div className="flex items-center gap-2">
-                                    <span className="text-xs font-semibold text-indigo-600">Order Note:</span>
-                                    <input
-                                        type="text"
-                                        value={headerNote}
-                                        onChange={(e) => {
-                                            setHeaderNote(e.target.value);
-                                            setHeaderNoteDirty(true);
-                                        }}
-                                        className="rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50/40 dark:bg-slate-800 px-2.5 py-1 text-xs"
-                                    />
-                                </div>
-                            )}
                             {!hasOpenTodo && Object.keys(proposedChanges).length > 0 && (
                                 <AppButton
                                     variant="primary"
