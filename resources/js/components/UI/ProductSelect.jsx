@@ -93,7 +93,7 @@ export function ProductSelect({
     useEffect(() => {
         if (!open) return;
         const trimmed = query.trim();
-        if (!trimmed) {
+        if (!trimmed && initialProducts.length > 0) {
             setRemoteResults(null);
             return;
         }
@@ -107,9 +107,9 @@ export function ProductSelect({
             } finally {
                 setSearching(false);
             }
-        }, 200);
+        }, trimmed ? 200 : 0);
         return () => clearTimeout(timer);
-    }, [query, open]);
+    }, [query, open, initialProducts.length]);
 
     const options = useMemo(() => {
         if (remoteResults !== null) return remoteResults;
@@ -118,6 +118,7 @@ export function ProductSelect({
         return initialProducts
             .filter(
                 (p) =>
+                    String(p.length || '').toLowerCase().includes(q) ||
                     String(p.odoo_reference || '').toLowerCase().includes(q) ||
                     String(p.product_name || '').toLowerCase().includes(q)
             )
@@ -150,6 +151,11 @@ export function ProductSelect({
                     )}
                     {selected ? (
                         <span className="truncate font-medium text-slate-900 dark:text-white">
+                            {selected.length && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-bold">
+                                    {selected.length}
+                                </span>
+                            )}
                             {selected.odoo_reference && (
                                 <span className="text-indigo-600 dark:text-indigo-400 font-bold mr-1">
                                     [{selected.odoo_reference}]
@@ -200,7 +206,7 @@ export function ProductSelect({
                                   autoFocus
                                   value={query}
                                   onChange={(e) => setQuery(e.target.value)}
-                                  placeholder="Search Odoo ref or product name..."
+                                  placeholder="Search length, Odoo ref or product name..."
                                   className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                               />
                           </div>
@@ -254,6 +260,11 @@ export function ProductSelect({
                                           )}
                                           <div className="min-w-0 flex-1">
                                               <div className="font-semibold text-slate-900 dark:text-white truncate">
+                                                  {p.length && (
+                                                      <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-bold">
+                                                          {p.length}
+                                                      </span>
+                                                  )}
                                                   {p.odoo_reference && (
                                                       <span className="text-indigo-600 dark:text-indigo-400 mr-1">
                                                           [{p.odoo_reference}]

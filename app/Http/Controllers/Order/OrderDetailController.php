@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\OrderHistory;
 use App\Models\OrderLine;
 use App\Models\OrderLineQtyHistory;
+use App\Models\Product;
 use App\Models\ProductMovement;
 use App\Models\Quality;
 use App\Models\RequestedOrder;
@@ -1157,6 +1158,58 @@ class OrderDetailController extends Controller
 
         return response()->json([
             'message' => 'Supplier mapping & locked price snapshot saved.',
+        ]);
+    }
+
+    /**
+     * Assign a Product to an OrderLine whose product_id is currently NULL (e.g. migrated legacy order line).
+     */
+    public function assignLineProduct(Request $request, Order $order, OrderLine $line): JsonResponse
+    {
+        if ((int) $line->order_id !== (int) $order->id) {
+            abort(404);
+        }
+
+        if ($line->product_id !== null) {
+            return response()->json([
+                'message' => 'This order line already has a product assigned.',
+            ], 422);
+        }
+
+        if (in_array((int) $order->status_id, [7, 8], true)) {
+            return response()->json([
+                'message' => 'Cannot assign product to a closed or canceled order.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'product_id' => ['required', 'integer', 'exists:products,id'],
+        ]);
+
+        $product = Product::findOrFail((int) $validated['product_id']);
+        $user = $request->user();
+
+        DB::transaction(function () use ($order, $line, $product, $user) {
+            $oldName = $line->product_name_snapshot ?: 'Unlinked';
+
+            $line->update([
+                'product_id' => $product->id,
+                'odoo_reference_snapshot' => $product->odoo_reference,
+                'product_name_snapshot' => $product->product_name,
+            ]);
+
+            $refPrefix = $product->odoo_reference ? "[{$product->odoo_reference}] " : '';
+            OrderHistory::create([
+                'order_id' => $order->id,
+                'user_id' => $user?->id,
+                'status_id' => (int) $order->status_id,
+                'content' => "Assigned product {$refPrefix}{$product->product_name} to Line #{$line->id} (was: {$oldName}).",
+            ]);
+        });
+
+        return response()->json([
+            'message' => "Assigned {$product->product_name} to Line #{$line->id}.",
+            'line' => $line->fresh('product:id,odoo_reference,product_name,length,image_path,details,category,gold_type'),
         ]);
     }
 }

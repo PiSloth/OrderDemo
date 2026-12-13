@@ -9,6 +9,7 @@ use App\Models\OrderHistory;
 use App\Models\OrderLine;
 use App\Models\OrderLineQtyHistory;
 use App\Models\Product;
+use App\Models\Supplier;
 use App\Models\SupplierProduct;
 use App\Models\TodoStatus;
 use App\Models\User;
@@ -29,87 +30,253 @@ class OrderApprovalController extends Controller
     ) {}
 
     /**
-     * Requested Orders grouped by Product (Status 3 -> Status 4 Approval Queue).
+     * Requested Orders grouped by Supplier (default), Product, or Gram (Status 3 -> Status 4 Approval Queue).
      */
     public function index(Request $request): Response
     {
         $search = trim((string) $request->query('search', ''));
+        $groupBy = (string) $request->query('group_by', 'supplier');
+        if (!in_array($groupBy, ['supplier', 'product', 'gram'], true)) {
+            $groupBy = 'supplier';
+        }
 
         $requestedLines = OrderLine::query()
             ->where(fn ($q) => $q->whereNull('line_status')->orWhereNotIn('line_status', ['approved', 'ordered', 'arrived', 'closed', 'canceled']))
             ->whereHas('order', fn ($q) => $q->where('status_id', 3)->where('is_scheduled', false))
-            ->whereNotNull('product_id')
             ->with([
                 'order:id,order_number,branch_id,status_id',
                 'product:id,odoo_reference,product_name,image_path,category,gold_type',
-                'requestedOrders',
+                'requestedOrders.supplierProduct.supplier:id,name',
+                'approvedOrder.supplierProduct.supplier:id,name',
             ])
             ->get();
 
         $grouped = [];
+
         foreach ($requestedLines as $line) {
-            $product = $line->product;
-            if (!$product) {
-                continue;
-            }
-
-            if ($search !== '') {
-                $hay = strtolower(($product->odoo_reference ?? '') . ' ' . ($product->product_name ?? '') . ' ' . ($line->product_detail ?? ''));
-                if (!str_contains($hay, strtolower($search))) {
-                    continue;
-                }
-            }
-
-            $pid = (int) $product->id;
-            if (!isset($grouped[$pid])) {
-                $grouped[$pid] = [
-                    'product_id' => $pid,
-                    'odoo_reference' => $product->odoo_reference,
-                    'product_name' => $product->product_name,
-                    'image_path' => $product->image_path,
-                    'category' => $product->category,
-                    'gold_type' => $product->gold_type,
-                    'line_count' => 0,
-                    'order_ids' => [],
-                    'total_qty' => 0,
-                    'total_grams' => 0.0,
-                    'quote_count' => 0,
-                ];
-            }
-
             $qty = $line->effectiveQty();
             $grams = $line->estimatedGrams();
+            $quoteCount = $line->requestedOrders->count();
 
-            $grouped[$pid]['line_count']++;
-            $grouped[$pid]['order_ids'][$line->order_id] = true;
-            $grouped[$pid]['total_qty'] += $qty;
-            $grouped[$pid]['total_grams'] = round($grouped[$pid]['total_grams'] + $grams, 3);
-            $grouped[$pid]['quote_count'] += $line->requestedOrders->count();
+            if ($groupBy === 'supplier') {
+                // Collect distinct suppliers attached via requestedOrders (or approvedOrder)
+                $lineSuppliers = [];
+                foreach ($line->requestedOrders as $ro) {
+                    $sup = $ro->supplierProduct?->supplier;
+                    if ($sup) {
+                        $lineSuppliers[$sup->id] = $sup->name;
+                    }
+                }
+                if ($line->approvedOrder?->supplierProduct?->supplier) {
+                    $sup = $line->approvedOrder->supplierProduct->supplier;
+                    $lineSuppliers[$sup->id] = $sup->name;
+                }
+                if (empty($lineSuppliers)) {
+                    $lineSuppliers['unassigned'] = 'Unassigned Supplier';
+                }
+
+                foreach ($lineSuppliers as $sid => $sname) {
+                    if ($search !== '' && stripos($sname, $search) === false) {
+                        continue;
+                    }
+                    $key = (string) $sid;
+                    if (!isset($grouped[$key])) {
+                        $grouped[$key] = [
+                            'group_by' => 'supplier',
+                            'group_key' => $key,
+                            'title' => $sname,
+                            'subtitle' => $key === 'unassigned' ? 'No supplier quote attached yet' : 'Requested supplier quotes',
+                            'odoo_reference' => null,
+                            'image_path' => null,
+                            'line_count' => 0,
+                            'order_ids' => [],
+                            'total_qty' => 0,
+                            'total_grams' => 0.0,
+                            'quote_count' => 0,
+                            'sort_weight' => 0.0,
+                        ];
+                    }
+                    $grouped[$key]['line_count']++;
+                    $grouped[$key]['order_ids'][$line->order_id] = true;
+                    $grouped[$key]['total_qty'] += $qty;
+                    $grouped[$key]['total_grams'] = round($grouped[$key]['total_grams'] + $grams, 3);
+                    $grouped[$key]['quote_count'] += $quoteCount;
+                }
+            } elseif ($groupBy === 'gram') {
+                $minStr = rtrim(rtrim(number_format((float) $line->weight_min, 3, '.', ''), '0'), '.');
+                $maxStr = rtrim(rtrim(number_format((float) $line->weight_max, 3, '.', ''), '0'), '.');
+                $key = "{$minStr}-{$maxStr}";
+                $label = $minStr === $maxStr ? "{$minStr} g" : "{$minStr} – {$maxStr} g";
+
+                if ($search !== '' && stripos($label, $search) === false && stripos($key, $search) === false) {
+                    continue;
+                }
+
+                if (!isset($grouped[$key])) {
+                    $grouped[$key] = [
+                        'group_by' => 'gram',
+                        'group_key' => $key,
+                        'title' => $label,
+                        'subtitle' => 'Unit weight range',
+                        'odoo_reference' => null,
+                        'image_path' => null,
+                        'line_count' => 0,
+                        'order_ids' => [],
+                        'total_qty' => 0,
+                        'total_grams' => 0.0,
+                        'quote_count' => 0,
+                        'sort_weight' => (float) $line->weight_min,
+                    ];
+                }
+                $grouped[$key]['line_count']++;
+                $grouped[$key]['order_ids'][$line->order_id] = true;
+                $grouped[$key]['total_qty'] += $qty;
+                $grouped[$key]['total_grams'] = round($grouped[$key]['total_grams'] + $grams, 3);
+                $grouped[$key]['quote_count'] += $quoteCount;
+            } else {
+                // groupBy === 'product'
+                $product = $line->product;
+                $pid = $product ? (string) $product->id : 'unlinked';
+                $title = $product?->product_name ?: ($line->product_name_snapshot ?: 'Unlinked Product');
+                $odooRef = $product?->odoo_reference ?: $line->odoo_reference_snapshot;
+
+                if ($search !== '') {
+                    $hay = strtolower(($odooRef ?? '') . ' ' . $title . ' ' . ($line->product_detail ?? ''));
+                    if (!str_contains($hay, strtolower($search))) {
+                        continue;
+                    }
+                }
+
+                if (!isset($grouped[$pid])) {
+                    $grouped[$pid] = [
+                        'group_by' => 'product',
+                        'group_key' => $pid,
+                        'product_id' => $product?->id,
+                        'title' => $title,
+                        'subtitle' => collect([$product?->category, $product?->gold_type])->filter()->implode(' · '),
+                        'odoo_reference' => $odooRef,
+                        'image_path' => $product?->image_path,
+                        'line_count' => 0,
+                        'order_ids' => [],
+                        'total_qty' => 0,
+                        'total_grams' => 0.0,
+                        'quote_count' => 0,
+                        'sort_weight' => 0.0,
+                    ];
+                }
+
+                $grouped[$pid]['line_count']++;
+                $grouped[$pid]['order_ids'][$line->order_id] = true;
+                $grouped[$pid]['total_qty'] += $qty;
+                $grouped[$pid]['total_grams'] = round($grouped[$pid]['total_grams'] + $grams, 3);
+                $grouped[$pid]['quote_count'] += $quoteCount;
+            }
         }
 
-        $productQueue = collect($grouped)
+        $queue = collect($grouped)
             ->map(fn ($g) => [
-                'product_id' => $g['product_id'],
+                'group_by' => $g['group_by'],
+                'group_key' => $g['group_key'],
+                'product_id' => $g['product_id'] ?? null,
+                'title' => $g['title'],
+                'subtitle' => $g['subtitle'],
                 'odoo_reference' => $g['odoo_reference'],
-                'product_name' => $g['product_name'],
                 'image_path' => $g['image_path'],
-                'category' => $g['category'],
-                'gold_type' => $g['gold_type'],
                 'line_count' => $g['line_count'],
                 'order_count' => count($g['order_ids']),
                 'total_qty' => $g['total_qty'],
                 'total_grams' => $g['total_grams'],
                 'quote_count' => $g['quote_count'],
+                'sort_weight' => $g['sort_weight'],
             ])
-            ->sortByDesc('total_grams')
+            ->when(
+                $groupBy === 'gram',
+                fn ($c) => $c->sortBy('sort_weight'),
+                fn ($c) => $c->sortByDesc('total_grams')
+            )
             ->values();
 
         return Inertia::render('Orders/ApprovalList', [
-            'productQueue' => $productQueue,
+            'queue' => $queue,
+            'groupBy' => $groupBy,
             'filters' => [
                 'search' => $search,
+                'group_by' => $groupBy,
             ],
         ]);
+    }
+
+    /**
+     * Unified Group Approval Detail page (Supplier / Product / Gram).
+     */
+    public function showGroup(Request $request, string $groupBy, string $groupKey): Response
+    {
+        if (!in_array($groupBy, ['supplier', 'product', 'gram'], true)) {
+            abort(404);
+        }
+
+        $query = OrderLine::query()
+            ->where(fn ($q) => $q->whereNull('line_status')->orWhereNotIn('line_status', ['approved', 'ordered', 'arrived', 'closed', 'canceled']))
+            ->whereHas('order', fn ($q) => $q->where('status_id', 3)->where('is_scheduled', false))
+            ->with([
+                'order.branch:id,name',
+                'order.lines:id,order_id,line_status',
+                'product:id,odoo_reference,product_name,image_path,category,gold_type',
+                'approvedOrder.supplierProduct.supplier:id,name',
+                'requestedOrders.supplierProduct.supplier:id,name',
+            ])
+            ->orderBy('order_id')
+            ->orderBy('id');
+
+        $preferredSupplierId = null;
+        $groupMeta = [
+            'group_by' => $groupBy,
+            'group_key' => $groupKey,
+            'title' => $groupKey,
+            'subtitle' => '',
+            'odoo_reference' => null,
+            'image_path' => null,
+        ];
+
+        if ($groupBy === 'supplier') {
+            if ($groupKey === 'unassigned') {
+                $query->whereDoesntHave('requestedOrders.supplierProduct')
+                    ->whereDoesntHave('approvedOrder.supplierProduct');
+                $groupMeta['title'] = 'Unassigned Supplier';
+                $groupMeta['subtitle'] = 'Lines with no supplier quote attached yet';
+            } else {
+                $supplier = Supplier::findOrFail((int) $groupKey);
+                $preferredSupplierId = (int) $supplier->id;
+                $query->where(function ($sub) use ($preferredSupplierId) {
+                    $sub->whereHas('requestedOrders.supplierProduct', fn ($q) => $q->where('supplier_id', $preferredSupplierId))
+                        ->orWhereHas('approvedOrder.supplierProduct', fn ($q) => $q->where('supplier_id', $preferredSupplierId));
+                });
+                $groupMeta['title'] = $supplier->name;
+                $groupMeta['subtitle'] = 'Supplier Approval Queue';
+            }
+        } elseif ($groupBy === 'gram') {
+            $parts = explode('-', $groupKey, 2);
+            $minW = (float) ($parts[0] ?? 0);
+            $maxW = (float) ($parts[1] ?? $minW);
+            $query->where('weight_min', $minW)->where('weight_max', $maxW);
+            $minStr = rtrim(rtrim(number_format($minW, 3, '.', ''), '0'), '.');
+            $maxStr = rtrim(rtrim(number_format($maxW, 3, '.', ''), '0'), '.');
+            $groupMeta['title'] = $minStr === $maxStr ? "{$minStr} g" : "{$minStr} – {$maxStr} g";
+            $groupMeta['subtitle'] = 'Weight Range Approval Queue';
+        } else {
+            if ($groupKey === 'unlinked') {
+                $query->whereNull('product_id');
+                $groupMeta['title'] = 'Unlinked Product';
+                $groupMeta['subtitle'] = 'Legacy lines without product_id';
+            } else {
+                $product = Product::findOrFail((int) $groupKey);
+                return $this->showProduct($request, $product);
+            }
+        }
+
+        $lines = $query->get();
+
+        return $this->renderApprovalDetail($request, $lines, $groupMeta, '/order/approvals/apply', $preferredSupplierId);
     }
 
     /**
@@ -126,6 +293,7 @@ class OrderApprovalController extends Controller
             ->with([
                 'order.branch:id,name',
                 'order.lines:id,order_id,line_status',
+                'product:id,odoo_reference,product_name,image_path,category,gold_type',
                 'approvedOrder.supplierProduct.supplier:id,name',
                 'requestedOrders.supplierProduct.supplier:id,name',
             ])
@@ -133,18 +301,45 @@ class OrderApprovalController extends Controller
             ->orderBy('id')
             ->get();
 
-        $formattedLines = $lines->map(function (OrderLine $line) {
+        $groupMeta = [
+            'group_by' => 'product',
+            'group_key' => (string) $product->id,
+            'title' => $product->product_name,
+            'subtitle' => collect([$product->category, $product->gold_type])->filter()->implode(' · '),
+            'odoo_reference' => $product->odoo_reference,
+            'image_path' => $product->image_path,
+        ];
+
+        return $this->renderApprovalDetail(
+            $request,
+            $lines,
+            $groupMeta,
+            "/order/approvals/product/{$product->id}/apply",
+            null,
+            $product->only(['id', 'odoo_reference', 'product_name', 'image_path', 'category', 'gold_type'])
+        );
+    }
+
+    protected function renderApprovalDetail(
+        Request $request,
+        $lines,
+        array $groupMeta,
+        string $applyUrl,
+        ?int $preferredSupplierId = null,
+        ?array $productPayload = null
+    ): Response {
+        $formattedLines = $lines->map(function (OrderLine $line) use ($preferredSupplierId) {
             $order = $line->order;
             $totalOrderLines = $order?->lines?->count() ?? 1;
             $approvedOrderLines = $order?->lines
                 ?->filter(fn ($l) => in_array($l->line_status, ['approved', 'ordered', 'arrived', 'closed'], true))
                 ->count() ?? 0;
 
-            // Strictly use supplier quotes settled/attached in requested_orders for this line
             $requestedQuotes = $line->requestedOrders
                 ->filter(fn ($ro) => $ro->supplierProduct !== null)
                 ->map(fn ($ro) => [
                     'supplier_product_id' => $ro->supplierProduct->id,
+                    'supplier_id' => $ro->supplierProduct->supplier_id,
                     'supplier_name' => $ro->supplierProduct->supplier?->name ?? 'Supplier',
                     'detail' => $ro->supplierProduct->detail,
                     'weight' => $ro->supplierProduct->weight,
@@ -154,7 +349,6 @@ class OrderApprovalController extends Controller
                 ])
                 ->values();
 
-            // Include pre-selected approvedOrder's supplier if not already in requestedQuotes
             if (
                 $line->approvedOrder?->supplierProduct &&
                 !$requestedQuotes->contains('supplier_product_id', $line->approvedOrder->supplier_product_id)
@@ -162,6 +356,7 @@ class OrderApprovalController extends Controller
                 $sp = $line->approvedOrder->supplierProduct;
                 $requestedQuotes->push([
                     'supplier_product_id' => $sp->id,
+                    'supplier_id' => $sp->supplier_id,
                     'supplier_name' => $sp->supplier?->name ?? 'Supplier',
                     'detail' => $sp->detail,
                     'weight' => $sp->weight,
@@ -171,6 +366,14 @@ class OrderApprovalController extends Controller
                 ]);
             }
 
+            $preselectedSpId = $line->approvedOrder?->supplier_product_id;
+            if (!$preselectedSpId && $preferredSupplierId !== null) {
+                $matched = $requestedQuotes->first(fn ($q) => (int) ($q['supplier_id'] ?? 0) === $preferredSupplierId);
+                if ($matched) {
+                    $preselectedSpId = $matched['supplier_product_id'];
+                }
+            }
+
             return [
                 'id' => $line->id,
                 'order_id' => $line->order_id,
@@ -178,6 +381,9 @@ class OrderApprovalController extends Controller
                 'branch_name' => $order?->branch?->name ?? '-',
                 'order_lines_approved' => $approvedOrderLines,
                 'order_lines_total' => $totalOrderLines,
+                'product_id' => $line->product_id,
+                'odoo_reference' => $line->product?->odoo_reference ?: $line->odoo_reference_snapshot,
+                'product_name' => $line->product?->product_name ?: ($line->product_name_snapshot ?: 'Product'),
                 'product_detail' => $line->product_detail,
                 'counter_stock' => (int) ($line->counter_stock ?? 0),
                 'sell_rate' => (float) ($line->sell_rate ?? 0),
@@ -187,7 +393,7 @@ class OrderApprovalController extends Controller
                 'size_max' => $line->size_max,
                 'requested_qty' => (int) ($line->requested_qty ?? $line->qty ?? 0),
                 'confirmed_qty' => (int) ($line->confirmed_qty ?? $line->requested_qty ?? $line->qty ?? 0),
-                'preselected_supplier_product_id' => $line->approvedOrder?->supplier_product_id,
+                'preselected_supplier_product_id' => $preselectedSpId,
                 'supplier_options' => $requestedQuotes->values(),
             ];
         })->values();
@@ -211,7 +417,14 @@ class OrderApprovalController extends Controller
         );
 
         return Inertia::render('Orders/ApprovalProductDetail', [
-            'product' => $product->only(['id', 'odoo_reference', 'product_name', 'image_path', 'category', 'gold_type']),
+            'product' => $productPayload ?? [
+                'id' => null,
+                'odoo_reference' => $groupMeta['odoo_reference'],
+                'product_name' => $groupMeta['title'],
+                'image_path' => $groupMeta['image_path'],
+            ],
+            'groupMeta' => $groupMeta,
+            'applyUrl' => $applyUrl,
             'lines' => $formattedLines,
             'activeTodo' => $todoCtx['activeTodo'],
             'activeTodoTask' => $todoCtx['activeTodoTask'],
@@ -221,15 +434,22 @@ class OrderApprovalController extends Controller
     }
 
     /**
-     * Apply Approval for selected lines of a Product:
-     * 1. Saves locked ApprovedOrder per line + updates approved_qty & line_status = 'approved'
-     * 2. Rolls up per affected Branch PO:
-     *    - If ALL lines of that PO are now approved:
-     *      - If user has an open responsible Todo -> returns it in `ready_todos` to trigger GlobalTodoModal!
-     *      - Otherwise transitions PO Status 3 -> Status 4 (Approved) automatically.
-     *    - If some lines of that PO belong to other products -> PO remains Status 3 (Approved X/Y lines).
+     * Apply Approval for selected lines of a Product.
      */
     public function applyApproval(Request $request, Product $product): JsonResponse
+    {
+        return $this->processApproval($request, (int) $product->id, $product->product_name);
+    }
+
+    /**
+     * Apply Approval for selected lines from any Approval Group (Supplier / Product / Gram).
+     */
+    public function applyGroupApproval(Request $request): JsonResponse
+    {
+        return $this->processApproval($request, null, 'selected group');
+    }
+
+    protected function processApproval(Request $request, ?int $productId, string $contextLabel): JsonResponse
     {
         $validated = $request->validate([
             'lines' => ['required', 'array', 'min:1'],
@@ -247,7 +467,7 @@ class OrderApprovalController extends Controller
         $lineIds = $lineInputs->keys()->map(fn ($id) => (int) $id)->all();
 
         $lines = OrderLine::query()
-            ->where('product_id', $product->id)
+            ->when($productId !== null, fn ($q) => $q->where('product_id', $productId))
             ->whereIn('id', $lineIds)
             ->whereHas('order', fn ($q) => $q->where('status_id', 3))
             ->with(['order.todoReferences.todo.status'])
@@ -255,7 +475,7 @@ class OrderApprovalController extends Controller
 
         if ($lines->isEmpty()) {
             return response()->json([
-                'message' => 'No eligible Requested order lines found for this product.',
+                'message' => 'No eligible Requested order lines found.',
             ], 422);
         }
 
@@ -382,7 +602,7 @@ class OrderApprovalController extends Controller
         });
 
         return response()->json([
-            'message' => "Approved {$result['approved_line_count']} order line(s) for {$product->product_name}.",
+            'message' => "Approved {$result['approved_line_count']} order line(s) for {$contextLabel}.",
             'ready_todos' => $result['ready_todos'],
             'auto_transitioned_order_ids' => $result['auto_transitioned_order_ids'],
             'partially_approved_order_ids' => $result['partially_approved_order_ids'],

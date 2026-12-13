@@ -4,6 +4,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { AppLayout } from '../../Layouts/AppLayout';
 import { AppButton } from '../../Components/UI/AppButton';
+import { ProductSelect } from '../../Components/UI/ProductSelect';
 import GlobalTodoModal from '../../Components/Todo/GlobalTodoModal';
 import SupplierMappingDrawer from '../../Components/Orders/SupplierMappingDrawer';
 import {
@@ -187,6 +188,32 @@ export default function OrderDetail({
 
     // Qty history popover toggle
     const [expandedHistoryLineId, setExpandedHistoryLineId] = useState(null);
+
+    // Inline Assign Product state for legacy null-product lines
+    const [assigningLineId, setAssigningLineId] = useState(null);
+    const [pickedProduct, setPickedProduct] = useState(null);
+    const [savingAssignedProduct, setSavingAssignedProduct] = useState(false);
+
+    const handleAssignProduct = async (lineId) => {
+        if (!pickedProduct?.id) {
+            toast.error('Please select a product first.');
+            return;
+        }
+        setSavingAssignedProduct(true);
+        try {
+            const res = await axios.post(`/order/orders/${order.id}/lines/${lineId}/assign-product`, {
+                product_id: pickedProduct.id,
+            });
+            toast.success(res.data?.message || 'Product assigned.');
+            setAssigningLineId(null);
+            setPickedProduct(null);
+            router.reload();
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to assign product.');
+        } finally {
+            setSavingAssignedProduct(false);
+        }
+    };
 
     const handleLineEdit = (lineId, field, value) => {
         setLineEdits((prev) => ({
@@ -997,18 +1024,63 @@ export default function OrderDetail({
                                                                 <Package className="w-4 h-4" />
                                                             </div>
                                                         )}
-                                                        <div>
-                                                            <div className="font-semibold text-slate-900 dark:text-white">
-                                                                {line.odoo_reference_snapshot && (
-                                                                    <span className="text-indigo-600 dark:text-indigo-400 mr-1">
-                                                                        [{line.odoo_reference_snapshot}]
-                                                                    </span>
+                                                        <div className="min-w-0 flex-1">
+                                                            <div className="font-semibold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
+                                                                <span>
+                                                                    {line.odoo_reference_snapshot && (
+                                                                        <span className="text-indigo-600 dark:text-indigo-400 mr-1">
+                                                                            [{line.odoo_reference_snapshot}]
+                                                                        </span>
+                                                                    )}
+                                                                    {line.product_name_snapshot || line.product?.product_name || 'Product'}
+                                                                </span>
+                                                                {!line.product_id && Number(order.status_id) < 7 && assigningLineId !== line.id && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            setAssigningLineId(line.id);
+                                                                            setPickedProduct(null);
+                                                                        }}
+                                                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 transition"
+                                                                    >
+                                                                        + Assign Product
+                                                                    </button>
                                                                 )}
-                                                                {line.product_name_snapshot || line.product?.product_name || 'Product'}
                                                             </div>
                                                             {line.product_detail && (
                                                                 <div className="text-[11px] text-slate-500">
                                                                     Detail: {line.product_detail}
+                                                                </div>
+                                                            )}
+                                                            {!line.product_id && assigningLineId === line.id && (
+                                                                <div className="mt-2 flex flex-wrap items-center gap-1.5 max-w-sm">
+                                                                    <div className="flex-1 min-w-[200px]">
+                                                                        <ProductSelect
+                                                                            value={pickedProduct?.id || ''}
+                                                                            selectedProduct={pickedProduct}
+                                                                            onChange={(p) => setPickedProduct(p)}
+                                                                            clearable={false}
+                                                                            placeholder="Search & pick product..."
+                                                                        />
+                                                                    </div>
+                                                                    <AppButton
+                                                                        variant="primary"
+                                                                        size="sm"
+                                                                        disabled={!pickedProduct?.id || savingAssignedProduct}
+                                                                        onClick={() => handleAssignProduct(line.id)}
+                                                                    >
+                                                                        {savingAssignedProduct ? 'Saving...' : 'Save'}
+                                                                    </AppButton>
+                                                                    <AppButton
+                                                                        variant="outline"
+                                                                        size="sm"
+                                                                        onClick={() => {
+                                                                            setAssigningLineId(null);
+                                                                            setPickedProduct(null);
+                                                                        }}
+                                                                    >
+                                                                        Cancel
+                                                                    </AppButton>
                                                                 </div>
                                                             )}
                                                         </div>

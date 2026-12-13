@@ -198,11 +198,14 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::post('/orders/{order}/supplier-products', [\App\Http\Controllers\Order\OrderDetailController::class, 'createSupplierProduct'])->name('orders.supplier_products.store');
     Route::post('/orders/{order}/approved-suppliers', [\App\Http\Controllers\Order\OrderDetailController::class, 'approveSupplier'])->name('orders.approved_suppliers.store');
     Route::post('/orders/{order}/lines/{line}/supplier-mapping', [\App\Http\Controllers\Order\OrderDetailController::class, 'syncSupplierMapping'])->name('orders.lines.supplier_mapping.sync');
+    Route::post('/orders/{order}/lines/{line}/assign-product', [\App\Http\Controllers\Order\OrderDetailController::class, 'assignLineProduct'])->name('orders.lines.assign_product');
 
     Route::get('/analysis', [\App\Http\Controllers\Order\OrderAnalysisController::class, 'index'])->name('orders.analysis');
     Route::get('/approvals', [\App\Http\Controllers\Order\OrderApprovalController::class, 'index'])->name('orders.approvals.index');
     Route::get('/approvals/product/{product}', [\App\Http\Controllers\Order\OrderApprovalController::class, 'showProduct'])->name('orders.approvals.product');
     Route::post('/approvals/product/{product}/apply', [\App\Http\Controllers\Order\OrderApprovalController::class, 'applyApproval'])->name('orders.approvals.apply');
+    Route::get('/approvals/group/{groupBy}/{groupKey}', [\App\Http\Controllers\Order\OrderApprovalController::class, 'showGroup'])->name('orders.approvals.group');
+    Route::post('/approvals/apply', [\App\Http\Controllers\Order\OrderApprovalController::class, 'applyGroupApproval'])->name('orders.approvals.apply_group');
     Route::get('/purchases', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'index'])->name('orders.purchases.index');
     Route::get('/purchases/supplier/{supplier}', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'showSupplier'])->name('orders.purchases.supplier');
     Route::post('/purchases/supplier/{supplier}/apply', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'applyOrder'])->name('orders.purchases.apply');

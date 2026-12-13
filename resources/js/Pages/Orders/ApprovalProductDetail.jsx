@@ -4,6 +4,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { AppLayout } from '../../Layouts/AppLayout';
 import { AppButton } from '../../Components/UI/AppButton';
+import { ProductSelect } from '../../Components/UI/ProductSelect';
 import GlobalTodoModal from '../../Components/Todo/GlobalTodoModal';
 import {
     ArrowLeft,
@@ -11,16 +12,23 @@ import {
     Package,
     Scale,
     ShieldCheck,
+    Truck,
 } from 'lucide-react';
 
 export default function ApprovalProductDetail({
     product,
+    groupMeta = null,
+    applyUrl = null,
     lines = [],
     activeTodo = null,
     activeTodoTask = null,
     users = [],
     todoStatuses = [],
 }) {
+    const activeGroupBy = groupMeta?.group_by || 'product';
+    const displayTitle = groupMeta?.title || product?.product_name || 'Approval';
+    const displayOdooRef = groupMeta?.odoo_reference ?? product?.odoo_reference;
+    const resolvedApplyUrl = applyUrl || `/order/approvals/product/${product.id}/apply`;
     const currentUser = usePage().props.auth?.user ?? null;
 
     // Selected line IDs (all checked by default)
@@ -52,6 +60,32 @@ export default function ApprovalProductDetail({
 
     const [approveNote, setApproveNote] = useState('');
     const [submitting, setSubmitting] = useState(false);
+
+    // Inline Assign Product for legacy null-product lines
+    const [assigningLineId, setAssigningLineId] = useState(null);
+    const [pickedProduct, setPickedProduct] = useState(null);
+    const [savingAssignedProduct, setSavingAssignedProduct] = useState(false);
+
+    const handleAssignProduct = async (line) => {
+        if (!pickedProduct?.id) {
+            toast.error('Please select a product first.');
+            return;
+        }
+        setSavingAssignedProduct(true);
+        try {
+            const res = await axios.post(`/order/orders/${line.order_id}/lines/${line.id}/assign-product`, {
+                product_id: pickedProduct.id,
+            });
+            toast.success(res.data?.message || 'Product assigned.');
+            setAssigningLineId(null);
+            setPickedProduct(null);
+            router.reload();
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to assign product.');
+        } finally {
+            setSavingAssignedProduct(false);
+        }
+    };
 
     // Queue of ready Todo Right Drawers when POs become fully approved
     const [readyTodoQueue, setReadyTodoQueue] = useState([]);
@@ -121,7 +155,7 @@ export default function ApprovalProductDetail({
 
         setSubmitting(true);
         try {
-            const res = await axios.post(`/order/approvals/product/${product.id}/apply`, {
+            const res = await axios.post(resolvedApplyUrl, {
                 lines: payloadLines,
                 approve_note: approveNote,
             });
@@ -164,7 +198,7 @@ export default function ApprovalProductDetail({
 
     return (
         <AppLayout
-            title={`Approve · ${product.product_name}`}
+            title={`Approve · ${displayTitle}`}
             fullWidth
             header={
                 <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -175,16 +209,22 @@ export default function ApprovalProductDetail({
                         title="Back to Approvals"
                         aria-label="Back to Approvals"
                         leftIcon={<ArrowLeft className="w-3.5 h-3.5" />}
-                        onClick={() => router.visit('/order/approvals')}
+                        onClick={() => router.visit(`/order/approvals?group_by=${activeGroupBy}`)}
                     >
                         Approvals
                     </AppButton>
                     <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                            <Package className="w-4 h-4 text-indigo-500 shrink-0" />
+                            {activeGroupBy === 'supplier' ? (
+                                <Truck className="w-4 h-4 text-emerald-600 shrink-0" />
+                            ) : activeGroupBy === 'gram' ? (
+                                <Scale className="w-4 h-4 text-amber-600 shrink-0" />
+                            ) : (
+                                <Package className="w-4 h-4 text-indigo-500 shrink-0" />
+                            )}
                             <h1 className="text-base sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
-                                {product.odoo_reference ? `[${product.odoo_reference}] ` : ''}
-                                {product.product_name}
+                                {displayOdooRef ? `[${displayOdooRef}] ` : ''}
+                                {displayTitle}
                             </h1>
                             <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 shrink-0">
                                 <Scale className="w-3 h-3" />
@@ -259,7 +299,7 @@ export default function ApprovalProductDetail({
                         <div className="p-12 text-center space-y-2">
                             <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
                             <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                                All Requested lines for {product.product_name} are approved
+                                All Requested lines for {displayTitle} are approved
                             </h3>
                             <p className="text-xs text-slate-500">
                                 Return to Approvals to review other products, or open Purchases to place supplier orders.
@@ -330,8 +370,81 @@ export default function ApprovalProductDetail({
                                                     </div>
                                                 </td>
                                                 <td className="px-3 py-3">
-                                                    <div className="font-semibold text-slate-900 dark:text-white">
-                                                        {line.product_detail || '—'}
+                                                    {activeGroupBy !== 'product' && line.product_name && (
+                                                        <div className="font-semibold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
+                                                            <span>
+                                                                {line.odoo_reference && (
+                                                                    <span className="text-indigo-600 dark:text-indigo-400 mr-1">
+                                                                        [{line.odoo_reference}]
+                                                                    </span>
+                                                                )}
+                                                                {line.product_name}
+                                                            </span>
+                                                            {!line.product_id && assigningLineId !== line.id && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setAssigningLineId(line.id);
+                                                                        setPickedProduct(null);
+                                                                    }}
+                                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 transition"
+                                                                >
+                                                                    + Assign Product
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                    {activeGroupBy === 'product' && !line.product_id && assigningLineId !== line.id && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setAssigningLineId(line.id);
+                                                                setPickedProduct(null);
+                                                            }}
+                                                            className="mb-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 transition"
+                                                        >
+                                                            + Assign Product
+                                                        </button>
+                                                    )}
+                                                    {!line.product_id && assigningLineId === line.id && (
+                                                        <div className="my-1.5 flex flex-wrap items-center gap-1.5 max-w-sm">
+                                                            <div className="flex-1 min-w-[200px]">
+                                                                <ProductSelect
+                                                                    value={pickedProduct?.id || ''}
+                                                                    selectedProduct={pickedProduct}
+                                                                    onChange={(p) => setPickedProduct(p)}
+                                                                    clearable={false}
+                                                                    placeholder="Search & pick product..."
+                                                                />
+                                                            </div>
+                                                            <AppButton
+                                                                variant="primary"
+                                                                size="sm"
+                                                                disabled={!pickedProduct?.id || savingAssignedProduct}
+                                                                onClick={() => handleAssignProduct(line)}
+                                                            >
+                                                                {savingAssignedProduct ? 'Saving...' : 'Save'}
+                                                            </AppButton>
+                                                            <AppButton
+                                                                variant="outline"
+                                                                size="sm"
+                                                                onClick={() => {
+                                                                    setAssigningLineId(null);
+                                                                    setPickedProduct(null);
+                                                                }}
+                                                            >
+                                                                Cancel
+                                                            </AppButton>
+                                                        </div>
+                                                    )}
+                                                    <div
+                                                        className={
+                                                            activeGroupBy !== 'product'
+                                                                ? 'text-[11px] text-slate-600 dark:text-slate-300'
+                                                                : 'font-semibold text-slate-900 dark:text-white'
+                                                        }
+                                                    >
+                                                        {line.product_detail || (activeGroupBy === 'product' ? '—' : '')}
                                                     </div>
                                                     <div className="text-[11px] text-slate-500 whitespace-nowrap">
                                                         {line.weight_min}–{line.weight_max} g
