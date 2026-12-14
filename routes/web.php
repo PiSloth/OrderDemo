@@ -235,7 +235,12 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
 });
 
 Route::middleware(['auth'])->prefix('psi')->group(function () {
-    Route::get('/create/product', CreateProduct::class)->name('psi_product');
+    Route::get('/create/product', [\App\Http\Controllers\Psi\ProductController::class, 'create'])->name('psi_product');
+    Route::post('/create/product', [\App\Http\Controllers\Psi\ProductController::class, 'store'])->name('psi_product.store');
+    Route::post('/create/product/shape', [\App\Http\Controllers\Psi\ProductController::class, 'storeShape'])->name('psi_product.shape.store');
+    Route::get('/edit/product', [\App\Http\Controllers\Psi\ProductController::class, 'edit'])->name('edit_product');
+    Route::post('/edit/product/{product}', [\App\Http\Controllers\Psi\ProductController::class, 'update'])->name('edit_product.update');
+
     Route::get('/mainboard', [\App\Http\Controllers\Psi\MainBoardController::class, 'index'])->name('mainboard');
     Route::get('/mainboard/monthly-report', [\App\Http\Controllers\Psi\MainBoardController::class, 'monthlyReport'])->name('psi.mainboard.monthly_report');
     Route::get('/mainboard/range-compare', [\App\Http\Controllers\Psi\MainBoardController::class, 'rangeCompare'])->name('psi.mainboard.range_compare');
@@ -246,20 +251,37 @@ Route::middleware(['auth'])->prefix('psi')->group(function () {
     Route::patch('/mainboard/products/{psiProduct}/remark', [\App\Http\Controllers\Psi\MainBoardController::class, 'updateProductRemark'])->name('psi.mainboard.update_remark');
     Route::get('/mainboard/branch-product-orders', [\App\Http\Controllers\Psi\MainBoardController::class, 'branchProductOrders'])->name('psi.mainboard.branch_product_orders');
     Route::post('/mainboard/branch-products', [\App\Http\Controllers\Psi\MainBoardController::class, 'storeBranchProduct'])->name('psi.mainboard.store_branch_product');
-    Route::get('/sale-loss', SaleLoss::class)->name('sale-loss');
-    Route::get('/oos', OutOfStockAnalysis::class)->name('oos');
-    Route::get('/product/focus', Focus::class)->name('focus');
-    Route::get('/product/price', PsiProductSupplier::class)->name('price');
-    Route::get('/product/detail/order', OrderDetail::class)->name('order_detail');
-    Route::get('/product/shooting', PhotoShooting::class)->name('shooting');
-    Route::get('/product/orders', PsiOrderHsitory::class)->name('orders');
+
+    Route::get('/sale-loss', [\App\Http\Controllers\Psi\AnalyticsController::class, 'saleLoss'])->name('sale-loss');
+    Route::get('/oos', [\App\Http\Controllers\Psi\AnalyticsController::class, 'oos'])->name('oos');
+    Route::get('/psi/oos', [\App\Http\Controllers\Psi\AnalyticsController::class, 'oos'])->name('psi_oos');
+    Route::get('/report', [\App\Http\Controllers\Psi\AnalyticsController::class, 'report'])->name('psi-report');
+
+    Route::get('/product/focus', [\App\Http\Controllers\Psi\FocusController::class, 'index'])->name('focus');
+    Route::post('/product/focus', [\App\Http\Controllers\Psi\FocusController::class, 'storeFocus'])->name('focus.store');
+
+    Route::get('/product/price', [\App\Http\Controllers\Psi\ProductPriceController::class, 'index'])->name('price');
+    Route::post('/product/price/lead-day', [\App\Http\Controllers\Psi\ProductPriceController::class, 'saveLeadDay'])->name('price.lead_day');
+    Route::post('/product/price/supplier-price', [\App\Http\Controllers\Psi\ProductPriceController::class, 'saveSupplierPrice'])->name('price.supplier');
+    Route::post('/product/price/reorder-point', [\App\Http\Controllers\Psi\ProductPriceController::class, 'saveReorderPoint'])->name('price.reorder');
+    Route::post('/product/price/adjust-stock', [\App\Http\Controllers\Psi\ProductPriceController::class, 'adjustStock'])->name('price.adjust_stock');
+    Route::post('/product/price/order', [\App\Http\Controllers\Psi\ProductPriceController::class, 'createOrder'])->name('price.order');
+
+    Route::get('/product/detail/order', [\App\Http\Controllers\Psi\OrderDetailController::class, 'index'])->name('order_detail');
+    Route::post('/product/detail/order/{order}/arrival', [\App\Http\Controllers\Psi\OrderDetailController::class, 'updateArrival'])->name('order_detail.arrival');
+    Route::post('/product/detail/order/{order}/qc', [\App\Http\Controllers\Psi\OrderDetailController::class, 'updateQc'])->name('order_detail.qc');
+    Route::post('/product/detail/order/{order}/error', [\App\Http\Controllers\Psi\OrderDetailController::class, 'updateError'])->name('order_detail.error');
+    Route::post('/product/detail/order/{order}/transfer', [\App\Http\Controllers\Psi\OrderDetailController::class, 'updateTransfer'])->name('order_detail.transfer');
+
+    Route::get('/product/shooting', [\App\Http\Controllers\Psi\PhotoShootingController::class, 'index'])->name('shooting');
+    Route::patch('/product/shooting/{photoShooting}/status', [\App\Http\Controllers\Psi\PhotoShootingController::class, 'updateStatus'])->name('shooting.status');
+
+    Route::get('/product/orders', [\App\Http\Controllers\Psi\OrderHistoryController::class, 'index'])->name('orders');
+    Route::patch('/product/orders/{order}/status', [\App\Http\Controllers\Psi\OrderHistoryController::class, 'updateStatus'])->name('orders.status');
+
     Route::get('/product/daily-sale', [\App\Http\Controllers\Psi\DailySaleController::class, 'index'])->name('daily_sale');
     Route::post('/product/daily-sale', [\App\Http\Controllers\Psi\DailySaleController::class, 'store'])->name('daily_sale.store');
     Route::get('/product/daily-sale/{stockId}/history', [\App\Http\Controllers\Psi\DailySaleController::class, 'history'])->name('daily_sale.history');
-    Route::get('/psi/oos', OutOfStockAnalysis::class)->name('psi_oos');
-    // Route::get('/psi/branch/stockupdate', StockUpdate::class)->name('stock-update');
-    Route::get('/edit/product', ProductEdit::class)->name('edit_product');
-    Route::get('/report', PsiReport::class)->name('psi-report');
 });
 
 

@@ -783,24 +783,24 @@ export default function MainBoard({
             }
             actions={
                 <div className="flex flex-wrap items-center gap-2">
-                    <a
+                    <Link
                         href="/psi/create/product"
                         className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-2xs transition"
                     >
                         <PlusSquare className="w-3.5 h-3.5" />
                         <span>New PSI Product</span>
-                    </a>
-                    <a
+                    </Link>
+                    <Link
                         href="/psi/report"
                         className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-2xs transition"
                     >
                         <BarChart3 className="w-3.5 h-3.5" />
                         <span>Report</span>
-                    </a>
+                    </Link>
 
                     {permissions.isMarketing && (
                         <ActionDropdown label="Digital Marketing" badgeCount={jobs4Dm} tone="indigo">
-                            <a
+                            <Link
                                 href="/psi/product/shooting"
                                 className="flex items-center justify-between px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
                             >
@@ -810,13 +810,13 @@ export default function MainBoard({
                                         {jobs4Dm}
                                     </span>
                                 )}
-                            </a>
+                            </Link>
                         </ActionDropdown>
                     )}
 
                     {permissions.isBranchSupervisor && (
                         <ActionDropdown label="Branch Operation" badgeCount={jobs4Br} tone="sky">
-                            <a
+                            <Link
                                 href="/psi/product/orders?stus=8"
                                 className="flex items-center justify-between px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
                             >
@@ -826,24 +826,24 @@ export default function MainBoard({
                                         {jobs4Br}
                                     </span>
                                 )}
-                            </a>
+                            </Link>
                         </ActionDropdown>
                     )}
 
                     {permissions.isInventory && (
                         <ActionDropdown label="Inventory" tone="sky">
-                            <a
+                            <Link
                                 href="/psi/product/orders?stus=5"
                                 className="block px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
                             >
                                 To Register
-                            </a>
-                            <a
+                            </Link>
+                            <Link
                                 href="/psi/product/orders?stus=6"
                                 className="block px-3 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
                             >
                                 Processing in Registration
-                            </a>
+                            </Link>
                         </ActionDropdown>
                     )}
 
@@ -1661,7 +1661,7 @@ export default function MainBoard({
                         <table className="min-w-full text-sm text-left text-slate-700 dark:text-slate-200">
                             <thead className="sticky top-0 z-10 text-xs text-slate-700 uppercase bg-stone-50/95 backdrop-blur dark:bg-slate-800/95 dark:text-slate-300">
                                 <tr className="divide-x divide-stone-200 dark:divide-slate-700">
-                                    <th className="w-36 px-4 py-3 font-semibold">
+                                    <th className="w-36 min-w-[144px] px-4 py-3 font-semibold">
                                         <span className="sr-only">Image</span>
                                     </th>
                                     <th className="px-4 py-3 font-semibold">Product</th>
@@ -1684,17 +1684,17 @@ export default function MainBoard({
                                             key={product.id}
                                             className="bg-white odd:bg-stone-50/50 dark:bg-slate-900 dark:odd:bg-slate-900/60 hover:bg-stone-100/70 dark:hover:bg-slate-800/60"
                                         >
-                                            <td className="w-36 p-3">
+                                            <td className="w-36 min-w-[144px] p-3">
                                                 <button
                                                     type="button"
                                                     onClick={() => openProductSummary(product)}
-                                                    className="block rounded-lg overflow-hidden border border-stone-200 dark:border-slate-700 hover:ring-2 hover:ring-indigo-500/40 transition cursor-help"
+                                                    className="block w-28 min-w-[112px] rounded-lg overflow-hidden border border-stone-200 dark:border-slate-700 bg-stone-100 dark:bg-slate-800 hover:ring-2 hover:ring-indigo-500/40 transition cursor-help"
                                                     title="View product summary"
                                                 >
                                                     <img
                                                         src={product.image ? `/storage/${product.image}` : ''}
                                                         alt={product.shape || 'product'}
-                                                        className="w-28 h-20 object-cover bg-stone-100 dark:bg-slate-800"
+                                                        className="block w-28 min-w-[112px] h-auto max-h-32 object-cover"
                                                     />
                                                 </button>
                                             </td>
@@ -1847,13 +1847,13 @@ export default function MainBoard({
                             <div className="text-base font-medium text-teal-600 dark:text-teal-400">
                                 {productSummary.remark || '-'}
                             </div>
-                            <a
+                            <Link
                                 href={`/psi/edit/product?selected=${summaryProductId}`}
                                 className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition"
                             >
                                 <Edit3 className="w-3.5 h-3.5" />
                                 <span>Edit Product</span>
-                            </a>
+                            </Link>
                         </div>
 
                         {permissions.isAGM && (
@@ -2018,27 +2018,27 @@ export default function MainBoard({
                     <div className="text-xs text-slate-500 dark:text-slate-400 mb-3">
                         Product: <span className="font-semibold text-slate-800 dark:text-slate-100">{branchActionTarget.productName}</span>
                     </div>
-                    <a
+                    <Link
                         href={`/psi/product/focus?brch=${branchActionTarget.branchId}&prod=${branchActionTarget.productId}`}
                         className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-stone-200 dark:border-slate-700 hover:bg-stone-50 dark:hover:bg-slate-800 text-sm font-medium text-slate-800 dark:text-slate-100 transition"
                     >
                         <span>Product Focus</span>
                         <ArrowRight className="w-4 h-4 text-slate-400" />
-                    </a>
-                    <a
+                    </Link>
+                    <Link
                         href={`/psi/product/focus?brch=${branchActionTarget.branchId}&prod=${branchActionTarget.productId}`}
                         className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-stone-200 dark:border-slate-700 hover:bg-stone-50 dark:hover:bg-slate-800 text-sm font-medium text-slate-800 dark:text-slate-100 transition"
                     >
                         <span>Daily Sale</span>
                         <ArrowRight className="w-4 h-4 text-slate-400" />
-                    </a>
-                    <a
+                    </Link>
+                    <Link
                         href={`/psi/product/price?prod=${branchActionTarget.productId}&bch=${branchActionTarget.branchId}`}
                         className="flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-stone-200 dark:border-slate-700 hover:bg-stone-50 dark:hover:bg-slate-800 text-sm font-medium text-slate-800 dark:text-slate-100 transition"
                     >
                         <span>Order</span>
                         <ArrowRight className="w-4 h-4 text-slate-400" />
-                    </a>
+                    </Link>
 
                     {loadingBranchOrders ? (
                         <div className="pt-2 flex items-center gap-2 text-xs text-slate-400">
@@ -2099,12 +2099,12 @@ export default function MainBoard({
                                         <td className="px-4 py-3 whitespace-nowrap">{ord.created_at}</td>
                                         <td className="px-4 py-3">{ord.status_name}</td>
                                         <td className="px-4 py-3">
-                                            <a
+                                            <Link
                                                 href={`/psi/product/detail/order?ord=${ord.id}&brch=${branchActionTarget.branchId}&prod=${branchActionTarget.productId}`}
                                                 className="text-indigo-600 dark:text-indigo-400 hover:underline font-semibold"
                                             >
                                                 Detail
-                                            </a>
+                                            </Link>
                                         </td>
                                     </tr>
                                 ))
