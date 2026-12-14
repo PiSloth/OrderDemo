@@ -9,6 +9,7 @@ import { ProductSelect, ProductDetailCombobox } from '../../Components/UI/Produc
 import GlobalTodoModal from '../../Components/Todo/GlobalTodoModal';
 import SupplierMappingDrawer from '../../Components/Orders/SupplierMappingDrawer';
 import {
+    AlertTriangle,
     ArrowLeft,
     ArrowRight,
     Award,
@@ -1310,8 +1311,101 @@ export default function OrderDetail({
                                     );
                                 })}
                             </tbody>
+                            {(order.lines || []).length > 0 && (() => {
+                                const totals = (order.lines || []).reduce(
+                                    (acc, line) => {
+                                        const ed = lineEdits[line.id] || {};
+                                        const num = (v) => {
+                                            const n = Number(v);
+                                            return Number.isFinite(n) ? n : 0;
+                                        };
+                                        acc.req += num(line.requested_qty);
+                                        acc.conf += num(ed.confirmed_qty ?? line.confirmed_qty ?? line.requested_qty);
+                                        acc.appr += num(ed.approved_qty ?? line.approved_qty ?? line.confirmed_qty ?? line.requested_qty);
+                                        acc.arr += num(ed.arrived_qty ?? line.arrived_qty ?? 0);
+                                        acc.ret += num(ed.return_qty ?? line.return_qty ?? 0);
+                                        acc.closed += num(ed.closed_qty ?? line.closed_qty ?? 0);
+                                        return acc;
+                                    },
+                                    { req: 0, conf: 0, appr: 0, arr: 0, ret: 0, closed: 0 }
+                                );
+                                return (
+                                    <tfoot className="bg-slate-50/90 dark:bg-slate-800/70 border-t-2 border-slate-200 dark:border-slate-700">
+                                        <tr className="font-bold text-slate-900 dark:text-white">
+                                            <td colSpan={5} className="px-4 py-3 text-right uppercase tracking-wider text-[11px] text-slate-600 dark:text-slate-300">
+                                                Grand Total
+                                            </td>
+                                            <td className="px-2 py-3 text-center tabular-nums">{totals.req}</td>
+                                            <td className="px-2 py-3 text-center tabular-nums">{totals.conf}</td>
+                                            <td className="px-2 py-3 text-center tabular-nums">{totals.appr}</td>
+                                            <td className="px-2 py-3 text-center tabular-nums">{totals.arr}</td>
+                                            <td className="px-2 py-3 text-center tabular-nums">{totals.ret}</td>
+                                            <td className="px-2 py-3 text-center tabular-nums">{totals.closed}</td>
+                                            <td colSpan={canViewSupplierInfo ? 2 : 1} />
+                                        </tr>
+                                    </tfoot>
+                                );
+                            })()}
                         </table>
                     </div>
+
+                    {/* System-generated Burmese alert when requested qty + stock is lower than monthly sale rate */}
+                    {(() => {
+                        const alerts = (order.lines || [])
+                            .map((line) => {
+                                const ed = lineEdits[line.id] || {};
+                                const sellRate = Number(ed.sell_rate ?? line.sell_rate ?? 0);
+                                const counterStock = Number(ed.counter_stock ?? line.counter_stock ?? 0);
+                                const reqQty = Number(line.requested_qty ?? 0);
+                                if (sellRate > 0 && counterStock + reqQty < sellRate) {
+                                    const nameParts = [
+                                        line.product?.length || null,
+                                        line.odoo_reference_snapshot ? `[${line.odoo_reference_snapshot}]` : null,
+                                        line.product_name_snapshot || line.product?.product_name || 'Product',
+                                    ].filter(Boolean);
+                                    const shortfall = Math.max(0, Math.round((sellRate - (counterStock + reqQty)) * 100) / 100);
+                                    return {
+                                        id: line.id,
+                                        productName: nameParts.join(' '),
+                                        sellRate,
+                                        counterStock,
+                                        reqQty,
+                                        shortfall,
+                                    };
+                                }
+                                return null;
+                            })
+                            .filter(Boolean);
+
+                        if (alerts.length === 0) return null;
+
+                        return (
+                            <div className="border-t border-amber-200 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 px-5 py-4">
+                                <div className="flex items-start gap-2.5">
+                                    <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                                    <div className="min-w-0 flex-1 space-y-1.5">
+                                        <div className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                                            စနစ်မှ အလိုအလျောက် သတိပေးချက် (မှာယူမှု အရေအတွက် စစ်ဆေးရန်)
+                                        </div>
+                                        <ul className="space-y-1 text-xs text-amber-950/90 dark:text-amber-100/90 list-disc pl-4">
+                                            {alerts.map((a) => (
+                                                <li key={a.id} className="leading-relaxed">
+                                                    <span className="font-semibold text-slate-900 dark:text-white">
+                                                        {a.productName}
+                                                    </span>
+                                                    {' — '}
+                                                    တစ်လပျမ်းမျှအရောင်း (Sale/Mo) <strong>{a.sellRate}</strong> ခု ရှိပြီး
+                                                    လက်ကျန် (Counter Stock) <strong>{a.counterStock}</strong> ခုသာ ရှိသော်လည်း
+                                                    မှာယူသည့်အရေအတွက် (Req) မှာ <strong>{a.reqQty}</strong> ခုသာ ဖြစ်နေပါသည်။
+                                                    (လစဉ်ရောင်းအားထက် <strong>{a.shortfall}</strong> ခု လျော့နည်းနေပါသဖြင့် ပြန်လည်စစ်ဆေးပါ။)
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })()}
                 </div>
 
                 {/* Uploaded Reference Photos */}
