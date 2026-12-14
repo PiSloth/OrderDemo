@@ -236,7 +236,16 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
 
 Route::middleware(['auth'])->prefix('psi')->group(function () {
     Route::get('/create/product', CreateProduct::class)->name('psi_product');
-    Route::get('/mainboard', MainBoard::class)->name('mainboard');
+    Route::get('/mainboard', [\App\Http\Controllers\Psi\MainBoardController::class, 'index'])->name('mainboard');
+    Route::get('/mainboard/monthly-report', [\App\Http\Controllers\Psi\MainBoardController::class, 'monthlyReport'])->name('psi.mainboard.monthly_report');
+    Route::get('/mainboard/range-compare', [\App\Http\Controllers\Psi\MainBoardController::class, 'rangeCompare'])->name('psi.mainboard.range_compare');
+    Route::get('/mainboard/focus-chart', [\App\Http\Controllers\Psi\MainBoardController::class, 'focusChart'])->name('psi.mainboard.focus_chart');
+    Route::get('/mainboard/stockout-report', [\App\Http\Controllers\Psi\MainBoardController::class, 'stockoutReport'])->name('psi.mainboard.stockout_report');
+    Route::get('/mainboard/stockout-export', [\App\Http\Controllers\Psi\MainBoardController::class, 'exportStockoutReport'])->name('psi.mainboard.stockout_export');
+    Route::get('/mainboard/product-summary/{psiProduct}', [\App\Http\Controllers\Psi\MainBoardController::class, 'productSummary'])->name('psi.mainboard.product_summary');
+    Route::patch('/mainboard/products/{psiProduct}/remark', [\App\Http\Controllers\Psi\MainBoardController::class, 'updateProductRemark'])->name('psi.mainboard.update_remark');
+    Route::get('/mainboard/branch-product-orders', [\App\Http\Controllers\Psi\MainBoardController::class, 'branchProductOrders'])->name('psi.mainboard.branch_product_orders');
+    Route::post('/mainboard/branch-products', [\App\Http\Controllers\Psi\MainBoardController::class, 'storeBranchProduct'])->name('psi.mainboard.store_branch_product');
     Route::get('/sale-loss', SaleLoss::class)->name('sale-loss');
     Route::get('/oos', OutOfStockAnalysis::class)->name('oos');
     Route::get('/product/focus', Focus::class)->name('focus');
@@ -389,7 +398,21 @@ Route::middleware(['auth'])->prefix('whiteboard')->name('whiteboard.')->group(fu
 });
 
 Route::middleware(['auth'])->prefix('office-asset')->group(function () {
-    Route::get('/', App\Livewire\OfficeAssetManager::class)->name('office-asset.index');
+    Route::get('/', [\App\Http\Controllers\OfficeAssetController::class, 'index'])->name('office-asset.index');
+    Route::post('/assets', [\App\Http\Controllers\OfficeAssetController::class, 'storeAsset'])->name('office-asset.assets.store');
+    Route::post('/assets/{asset}', [\App\Http\Controllers\OfficeAssetController::class, 'updateAsset'])->name('office-asset.assets.update');
+    Route::post('/categories', [\App\Http\Controllers\OfficeAssetController::class, 'storeCategory'])->name('office-asset.categories.store');
+    Route::put('/categories/{category}', [\App\Http\Controllers\OfficeAssetController::class, 'updateCategory'])->name('office-asset.categories.update');
+    Route::delete('/categories/{category}', [\App\Http\Controllers\OfficeAssetController::class, 'destroyCategory'])->name('office-asset.categories.destroy');
+    Route::post('/items', [\App\Http\Controllers\OfficeAssetController::class, 'storeItem'])->name('office-asset.items.store');
+    Route::post('/items/{item}', [\App\Http\Controllers\OfficeAssetController::class, 'updateItem'])->name('office-asset.items.update');
+    Route::delete('/items/{item}', [\App\Http\Controllers\OfficeAssetController::class, 'destroyItem'])->name('office-asset.items.destroy');
+    Route::post('/batches', [\App\Http\Controllers\OfficeAssetController::class, 'storeBatch'])->name('office-asset.batches.store');
+    Route::put('/batches/{batch}', [\App\Http\Controllers\OfficeAssetController::class, 'updateBatch'])->name('office-asset.batches.update');
+    Route::delete('/batches/{batch}', [\App\Http\Controllers\OfficeAssetController::class, 'destroyBatch'])->name('office-asset.batches.destroy');
+    Route::post('/transactions', [\App\Http\Controllers\OfficeAssetController::class, 'storeTransaction'])->name('office-asset.transactions.store');
+    Route::get('/export/count', [\App\Http\Controllers\OfficeAssetController::class, 'exportCount'])->name('office-asset.export.count');
+    Route::get('/export', [\App\Http\Controllers\OfficeAssetController::class, 'exportTransactions'])->name('office-asset.export');
 });
 
 Route::middleware(['auth'])->prefix('operations')->name('operation.')->group(function () {

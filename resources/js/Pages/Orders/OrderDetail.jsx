@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
@@ -93,7 +93,25 @@ export default function OrderDetail({
     const [lineEdits, setLineEdits] = useState({});
     const [headerNote, setHeaderNote] = useState(order.note || '');
     const [headerNoteDirty, setHeaderNoteDirty] = useState(false);
+    const headerNoteRef = useRef(null);
     const [savingValues, setSavingValues] = useState(false);
+
+    const adjustHeaderNoteHeight = () => {
+        const el = headerNoteRef.current;
+        if (!el) return;
+        el.style.height = 'auto';
+        el.style.height = `${el.scrollHeight}px`;
+    };
+
+    useLayoutEffect(() => {
+        adjustHeaderNoteHeight();
+    }, [headerNote, editableFields]);
+
+    useEffect(() => {
+        window.addEventListener('resize', adjustHeaderNoteHeight);
+        document.fonts?.ready?.then(adjustHeaderNoteHeight);
+        return () => window.removeEventListener('resize', adjustHeaderNoteHeight);
+    }, []);
 
     // Close Order Shortfall Modal
     const [closeModalOpen, setCloseModalOpen] = useState(false);
@@ -830,14 +848,15 @@ export default function OrderDetail({
                                 </div>
                                 {canEditField('note') ? (
                                     <textarea
-                                        rows={2}
+                                        ref={headerNoteRef}
+                                        rows={1}
                                         value={headerNote}
                                         onChange={(e) => {
                                             setHeaderNote(e.target.value);
                                             setHeaderNoteDirty(true);
                                         }}
                                         placeholder="Write any special instructions or remarks for this order..."
-                                        className="w-full resize-none border-0 bg-transparent p-0 text-sm italic text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:ring-0 focus:outline-none"
+                                        className="w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-sm italic leading-relaxed text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:ring-0 focus:outline-none"
                                     />
                                 ) : (
                                     <p className="text-sm italic leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-line">
