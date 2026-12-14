@@ -47,23 +47,53 @@ class OrderAnalysisService
 
         $orderIds = $orders->pluck('id')->all();
 
+        // Terminal statuses (Closed, Canceled / Rejected) excluded from active queue & stuck grams
+        $excludedStatusIds = collect([7, 8])
+            ->merge(
+                $statuses
+                    ->filter(function ($status) {
+                        $name = mb_strtolower(trim((string) $status->name));
+                        return str_contains($name, 'close')
+                            || str_contains($name, 'cancel')
+                            || str_contains($name, 'reject')
+                            || str_contains($name, 'ငြင်းပယ်');
+                    })
+                    ->keys()
+                    ->map(fn ($id) => (int) $id)
+            )
+            ->unique()
+            ->values()
+            ->all();
+
+        $orderStuckGrams = static function (Order $o): float {
+            if ($o->relationLoaded('lines') && $o->lines->isNotEmpty()) {
+                return round((float) $o->lines
+                    ->filter(fn (OrderLine $line) => !in_array(strtolower((string) $line->line_status), ['closed', 'canceled', 'cancelled'], true))
+                    ->sum(fn (OrderLine $line) => $line->estimatedGrams()), 3);
+            }
+            return $o->totalEstimatedGrams();
+        };
+
         // 1. Queue count & grams stuck per state
         $queueByState = [];
         foreach ($statuses as $statusId => $status) {
             $stateOrders = $orders->where('status_id', $statusId);
-            $grams = round((float) $stateOrders->sum(fn (Order $o) => $o->totalEstimatedGrams()), 3);
+            $isActiveQueue = !in_array((int) $statusId, $excludedStatusIds, true);
+            $grams = $isActiveQueue
+                ? round((float) $stateOrders->sum(fn (Order $o) => $orderStuckGrams($o)), 3)
+                : 0.0;
             $queueByState[] = [
                 'status_id' => (int) $statusId,
                 'status_name' => $status->name,
                 'order_count' => $stateOrders->count(),
                 'line_count' => $stateOrders->sum(fn (Order $o) => max(1, $o->lines->count())),
                 'grams_stuck' => $grams,
-                'is_active_queue' => !in_array((int) $statusId, [7, 8], true),
+                'is_active_queue' => $isActiveQueue,
             ];
         }
 
-        $activeQueueOrders = $orders->filter(fn (Order $o) => !in_array((int) $o->status_id, [7, 8], true));
-        $totalGramsStuck = round((float) $activeQueueOrders->sum(fn (Order $o) => $o->totalEstimatedGrams()), 3);
+        $activeQueueOrders = $orders->filter(fn (Order $o) => !in_array((int) $o->status_id, $excludedStatusIds, true));
+        $totalGramsStuck = round((float) $activeQueueOrders->sum(fn (Order $o) => $orderStuckGrams($o)), 3);
         $scheduledCount = Order::query()->scheduledOrders()->count();
 
         // 2. Payable grams by month (from approved_orders.expected_arrival_date or to_order_date + supplier_products.max_ar_date)

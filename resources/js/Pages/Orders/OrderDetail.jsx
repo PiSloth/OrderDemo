@@ -1319,28 +1319,82 @@ export default function OrderDetail({
                                             const n = Number(v);
                                             return Number.isFinite(n) ? n : 0;
                                         };
-                                        acc.req += num(line.requested_qty);
-                                        acc.conf += num(ed.confirmed_qty ?? line.confirmed_qty ?? line.requested_qty);
-                                        acc.appr += num(ed.approved_qty ?? line.approved_qty ?? line.confirmed_qty ?? line.requested_qty);
-                                        acc.arr += num(ed.arrived_qty ?? line.arrived_qty ?? 0);
-                                        acc.ret += num(ed.return_qty ?? line.return_qty ?? 0);
-                                        acc.closed += num(ed.closed_qty ?? line.closed_qty ?? 0);
+                                        const minW = parseFloat(line.weight_min);
+                                        const maxW = parseFloat(line.weight_max);
+                                        const avgGram =
+                                            !Number.isNaN(minW) && !Number.isNaN(maxW)
+                                                ? (minW + maxW) / 2
+                                                : !Number.isNaN(minW)
+                                                  ? minW
+                                                  : !Number.isNaN(maxW)
+                                                    ? maxW
+                                                    : 0;
+
+                                        const req = num(line.requested_qty);
+                                        const conf = num(ed.confirmed_qty ?? line.confirmed_qty ?? line.requested_qty);
+                                        const appr = num(ed.approved_qty ?? line.approved_qty ?? line.confirmed_qty ?? line.requested_qty);
+                                        const arr = num(ed.arrived_qty ?? line.arrived_qty ?? 0);
+                                        const ret = num(ed.return_qty ?? line.return_qty ?? 0);
+                                        const closed = num(ed.closed_qty ?? line.closed_qty ?? 0);
+
+                                        acc.req += req;
+                                        acc.conf += conf;
+                                        acc.appr += appr;
+                                        acc.arr += arr;
+                                        acc.ret += ret;
+                                        acc.closed += closed;
+
+                                        acc.reqGrams += req * avgGram;
+                                        acc.confGrams += conf * avgGram;
+                                        acc.apprGrams += appr * avgGram;
+                                        acc.arrGrams += arr * avgGram;
+                                        acc.retGrams += ret * avgGram;
+                                        acc.closedGrams += closed * avgGram;
                                         return acc;
                                     },
-                                    { req: 0, conf: 0, appr: 0, arr: 0, ret: 0, closed: 0 }
+                                    {
+                                        req: 0,
+                                        conf: 0,
+                                        appr: 0,
+                                        arr: 0,
+                                        ret: 0,
+                                        closed: 0,
+                                        reqGrams: 0,
+                                        confGrams: 0,
+                                        apprGrams: 0,
+                                        arrGrams: 0,
+                                        retGrams: 0,
+                                        closedGrams: 0,
+                                    }
+                                );
+                                const fmtGrams = (g) =>
+                                    `${(Math.round(g * 1000) / 1000).toLocaleString('en-US', {
+                                        minimumFractionDigits: 0,
+                                        maximumFractionDigits: 3,
+                                    })} g`;
+                                const renderTotalCell = (qty, grams) => (
+                                    <td className="px-2 py-3 text-center tabular-nums">
+                                        <div className="font-bold text-slate-900 dark:text-white">{qty}</div>
+                                        <div className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400 whitespace-nowrap">
+                                            {fmtGrams(grams)}
+                                        </div>
+                                    </td>
                                 );
                                 return (
                                     <tfoot className="bg-slate-50/90 dark:bg-slate-800/70 border-t-2 border-slate-200 dark:border-slate-700">
-                                        <tr className="font-bold text-slate-900 dark:text-white">
-                                            <td colSpan={5} className="px-4 py-3 text-right uppercase tracking-wider text-[11px] text-slate-600 dark:text-slate-300">
+                                        <tr>
+                                            <td colSpan={5} className="px-4 py-3 text-right uppercase tracking-wider text-[11px] font-bold text-slate-600 dark:text-slate-300">
                                                 Grand Total
+                                                <div className="text-[10px] font-normal normal-case tracking-normal text-slate-400">
+                                                    Qty / Est. Grams (qty × avg g)
+                                                </div>
                                             </td>
-                                            <td className="px-2 py-3 text-center tabular-nums">{totals.req}</td>
-                                            <td className="px-2 py-3 text-center tabular-nums">{totals.conf}</td>
-                                            <td className="px-2 py-3 text-center tabular-nums">{totals.appr}</td>
-                                            <td className="px-2 py-3 text-center tabular-nums">{totals.arr}</td>
-                                            <td className="px-2 py-3 text-center tabular-nums">{totals.ret}</td>
-                                            <td className="px-2 py-3 text-center tabular-nums">{totals.closed}</td>
+                                            {renderTotalCell(totals.req, totals.reqGrams)}
+                                            {renderTotalCell(totals.conf, totals.confGrams)}
+                                            {renderTotalCell(totals.appr, totals.apprGrams)}
+                                            {renderTotalCell(totals.arr, totals.arrGrams)}
+                                            {renderTotalCell(totals.ret, totals.retGrams)}
+                                            {renderTotalCell(totals.closed, totals.closedGrams)}
                                             <td colSpan={canViewSupplierInfo ? 2 : 1} />
                                         </tr>
                                     </tfoot>

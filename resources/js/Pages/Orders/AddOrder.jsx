@@ -352,7 +352,7 @@ function ProductPicker({ initialProducts, value, selectedProduct, onChange }) {
                                               {p.product_name}
                                           </div>
                                           <div className="text-[10px] text-slate-400 truncate">
-                                              {p.category || 'Uncategorized'} · {p.gold_type || '-'}
+                                              {p.gold_type || '-'}
                                           </div>
                                       </div>
                                   </button>

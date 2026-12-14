@@ -272,9 +272,9 @@ export function ProductSelect({
                                                   )}
                                                   {p.product_name}
                                               </div>
-                                              {(p.category || p.gold_type) && (
+                                              {p.gold_type && (
                                                   <div className="text-[10px] text-slate-500 truncate">
-                                                      {[p.category, p.gold_type].filter(Boolean).join(' · ')}
+                                                      {p.gold_type}
                                                   </div>
                                               )}
                                           </div>

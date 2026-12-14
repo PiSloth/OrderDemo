@@ -220,7 +220,7 @@ export default function OrderAnalysis({
                         <div className="mt-2 text-2xl font-bold text-amber-600">
                             {Number(summary.total_grams_stuck ?? 0).toLocaleString()} g
                         </div>
-                        <div className="text-[11px] text-slate-400">across active non-closed states</div>
+                        <div className="text-[11px] text-slate-400">excluding closed &amp; canceled orders</div>
                     </div>
 
                     <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
