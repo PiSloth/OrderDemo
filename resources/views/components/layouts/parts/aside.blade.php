@@ -866,7 +866,7 @@
                     </a>
                 </li>
 
-                @can('isSuperAdmin')
+                @if (auth()->user()?->can('isSuperAdmin') || auth()->user()?->can('admin.access'))
                     <li>
                         @php $active = request()->is('admin*'); @endphp
                         <a href="{{ url('/admin') }}"
@@ -875,7 +875,7 @@
                             <span class="ml-3">Admin Panel</span>
                         </a>
                     </li>
-                @endcan
+                @endif
             </ul>
         </div>
 

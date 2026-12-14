@@ -716,7 +716,7 @@ export const NAV_GROUPS = [
                 title: 'Admin Panel',
                 href: '/admin',
                 icon: 'settings',
-                can: 'isSuperAdmin',
+                can: 'adminAccess',
                 inertia: false,
             },
         ],

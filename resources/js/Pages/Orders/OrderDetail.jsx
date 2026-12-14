@@ -4,7 +4,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { AppLayout } from '../../Layouts/AppLayout';
 import { AppButton } from '../../Components/UI/AppButton';
-import { ProductSelect } from '../../Components/UI/ProductSelect';
+import { ProductSelect, ProductDetailCombobox } from '../../Components/UI/ProductSelect';
 import GlobalTodoModal from '../../Components/Todo/GlobalTodoModal';
 import SupplierMappingDrawer from '../../Components/Orders/SupplierMappingDrawer';
 import {
@@ -210,6 +210,7 @@ export default function OrderDetail({
     // Inline Assign Product state for legacy null-product lines
     const [assigningLineId, setAssigningLineId] = useState(null);
     const [pickedProduct, setPickedProduct] = useState(null);
+    const [pickedProductDetail, setPickedProductDetail] = useState('');
     const [savingAssignedProduct, setSavingAssignedProduct] = useState(false);
 
     const handleAssignProduct = async (lineId) => {
@@ -221,10 +222,12 @@ export default function OrderDetail({
         try {
             const res = await axios.post(`/order/orders/${order.id}/lines/${lineId}/assign-product`, {
                 product_id: pickedProduct.id,
+                product_detail: pickedProductDetail,
             });
             toast.success(res.data?.message || 'Product assigned.');
             setAssigningLineId(null);
             setPickedProduct(null);
+            setPickedProductDetail('');
             router.reload();
         } catch (err) {
             toast.error(err.response?.data?.message || 'Failed to assign product.');
@@ -1072,6 +1075,7 @@ export default function OrderDetail({
                                                                                 onClick={() => {
                                                                                     setAssigningLineId(line.id);
                                                                                     setPickedProduct(null);
+                                                                                    setPickedProductDetail(line.product_detail || '');
                                                                                 }}
                                                                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 transition"
                                                                             >
@@ -1085,16 +1089,29 @@ export default function OrderDetail({
                                                                         </div>
                                                                     )}
                                                                     {canReassignProduct && assigningLineId === line.id && (
-                                                                        <div className="mt-2 flex flex-wrap items-center gap-1.5 max-w-sm">
+                                                                        <div className="mt-2 flex flex-wrap items-center gap-1.5 max-w-xl">
                                                                             <div className="flex-1 min-w-[200px]">
                                                                                 <ProductSelect
                                                                                     value={pickedProduct?.id || ''}
                                                                                     selectedProduct={pickedProduct}
-                                                                                    onChange={(p) => setPickedProduct(p)}
+                                                                                    onChange={(p) => {
+                                                                                        setPickedProduct(p);
+                                                                                        setPickedProductDetail('');
+                                                                                    }}
                                                                                     clearable={false}
                                                                                     placeholder="Search & pick product..."
                                                                                 />
                                                                             </div>
+                                                                            <ProductDetailCombobox
+                                                                                options={
+                                                                                    Array.isArray(pickedProduct?.details)
+                                                                                        ? pickedProduct.details
+                                                                                        : []
+                                                                                }
+                                                                                value={pickedProductDetail}
+                                                                                onChange={setPickedProductDetail}
+                                                                                placeholder="Select or add detail..."
+                                                                            />
                                                                             <AppButton
                                                                                 variant="primary"
                                                                                 size="sm"
@@ -1109,6 +1126,7 @@ export default function OrderDetail({
                                                                                 onClick={() => {
                                                                                     setAssigningLineId(null);
                                                                                     setPickedProduct(null);
+                                                                                    setPickedProductDetail('');
                                                                                 }}
                                                                             >
                                                                                 Cancel

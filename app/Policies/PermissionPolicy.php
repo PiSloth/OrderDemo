@@ -15,7 +15,7 @@ class PermissionPolicy
      */
     public function viewAny(User $user): bool
     {
-        return $user->can('view_any_permission');
+        return $user->can('view_any_permission') || $user->can('permission.view');
     }
 
     /**
@@ -23,7 +23,7 @@ class PermissionPolicy
      */
     public function view(User $user, Permission $permission): bool
     {
-        return $user->can('view_permission');
+        return $user->can('view_permission') || $user->can('permission.view');
     }
 
     /**

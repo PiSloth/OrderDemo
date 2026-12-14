@@ -143,11 +143,11 @@ $logout = function (Logout $logout) {
                         <x-dropdown-link :href="route('profile')" wire:navigate>
                             {{ __('Profile') }}
                         </x-dropdown-link>
-                        @can('isSuperAdmin')
+                        @if (auth()->user()?->can('isSuperAdmin') || auth()->user()?->can('admin.access'))
                             <x-dropdown-link :href="url('/admin')">
                                 {{ __('Admin Panel') }}
                             </x-dropdown-link>
-                        @endcan
+                        @endif
 
                         <!-- Authentication -->
                         <button wire:click="logout" class="w-full text-left">
@@ -230,11 +230,11 @@ $logout = function (Logout $logout) {
                 <x-responsive-nav-link :href="route('profile')" wire:navigate>
                     {{ __('Profile') }}
                 </x-responsive-nav-link>
-                @can('isSuperAdmin')
+                @if (auth()->user()?->can('isSuperAdmin') || auth()->user()?->can('admin.access'))
                     <x-responsive-nav-link :href="url('/admin')">
                         {{ __('Admin Panel') }}
                     </x-responsive-nav-link>
-                @endcan
+                @endif
 
                 <!-- Authentication -->
                 <button wire:click="logout" class="w-full text-left">

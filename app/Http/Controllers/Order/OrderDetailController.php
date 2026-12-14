@@ -1191,26 +1191,34 @@ class OrderDetailController extends Controller
 
         $validated = $request->validate([
             'product_id' => ['required', 'integer', 'exists:products,id'],
+            'product_detail' => ['nullable', 'string', 'max:255'],
         ]);
 
         $product = Product::findOrFail((int) $validated['product_id']);
+        $detail = isset($validated['product_detail']) ? trim((string) $validated['product_detail']) : '';
         $user = $request->user();
 
-        DB::transaction(function () use ($order, $line, $product, $user) {
+        DB::transaction(function () use ($order, $line, $product, $detail, $user) {
             $oldName = $line->product_name_snapshot ?: 'Unlinked';
+
+            if ($detail !== '') {
+                $product->appendDetailOption($detail);
+            }
 
             $line->update([
                 'product_id' => $product->id,
                 'odoo_reference_snapshot' => $product->odoo_reference,
                 'product_name_snapshot' => $product->product_name,
+                'product_detail' => $detail !== '' ? $detail : null,
             ]);
 
             $refPrefix = $product->odoo_reference ? "[{$product->odoo_reference}] " : '';
+            $detailSuffix = $detail !== '' ? " (Detail: {$detail})" : '';
             OrderHistory::create([
                 'order_id' => $order->id,
                 'user_id' => $user?->id,
                 'status_id' => (int) $order->status_id,
-                'content' => "Assigned product {$refPrefix}{$product->product_name} to Line #{$line->id} (was: {$oldName}).",
+                'content' => "Assigned product {$refPrefix}{$product->product_name}{$detailSuffix} to Line #{$line->id} (was: {$oldName}).",
             ]);
         });
 

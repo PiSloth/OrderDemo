@@ -60,6 +60,7 @@ class HandleInertiaRequests extends Middleware
                 ] : null,
                 'can' => [
                     'isSuperAdmin' => $request->user() ? $request->user()->can('isSuperAdmin') : false,
+                    'adminAccess' => $request->user() ? ($request->user()->can('isSuperAdmin') || $request->user()->can('admin.access')) : false,
                     'kpiManageTemplates' => $request->user() ? $request->user()->can('kpiManageTemplates') : false,
                     'kpiManageAssignments' => $request->user() ? $request->user()->can('kpiManageAssignments') : false,
                     'kpiManageImports' => $request->user() ? $request->user()->can('kpiManageImports') : false,

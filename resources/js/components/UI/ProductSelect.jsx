@@ -289,4 +289,82 @@ export function ProductSelect({
     );
 }
 
+export function ProductDetailCombobox({
+    options = [],
+    value = '',
+    onChange,
+    placeholder = 'Select or add detail...',
+    className = '',
+}) {
+    const [open, setOpen] = useState(false);
+    const triggerRef = useRef(null);
+    const popupRef = useRef(null);
+
+    const trimmed = String(value || '').trim();
+    const exists = options.some((o) => String(o).toLowerCase() === trimmed.toLowerCase());
+    const filtered = options.filter(
+        (o) => !trimmed || String(o).toLowerCase().includes(trimmed.toLowerCase())
+    );
+    const shouldShow = open && (filtered.length > 0 || (trimmed !== '' && !exists));
+
+    const close = useCallback(() => setOpen(false), []);
+    const coords = useAnchoredDropdown(shouldShow, triggerRef, popupRef, close, 220, 220);
+
+    return (
+        <div className={cn('min-w-[160px]', className)}>
+            <input
+                ref={triggerRef}
+                type="text"
+                value={value}
+                onFocus={() => setOpen(true)}
+                onChange={(e) => {
+                    onChange(e.target.value);
+                    setOpen(true);
+                }}
+                placeholder={placeholder}
+                className="w-full h-9 px-2.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+            />
+
+            {shouldShow && coords && typeof document !== 'undefined'
+                ? createPortal(
+                      <div
+                          ref={popupRef}
+                          style={coords}
+                          className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl max-h-48 overflow-y-auto p-1"
+                      >
+                          {filtered.map((opt, i) => (
+                              <button
+                                  key={i}
+                                  type="button"
+                                  onMouseDown={(e) => {
+                                      e.preventDefault();
+                                      onChange(opt);
+                                      setOpen(false);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 text-xs rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-slate-800 dark:text-slate-200"
+                              >
+                                  {opt}
+                              </button>
+                          ))}
+                          {trimmed !== '' && !exists && (
+                              <button
+                                  type="button"
+                                  onMouseDown={(e) => {
+                                      e.preventDefault();
+                                      onChange(trimmed);
+                                      setOpen(false);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                              >
+                                  + Add &ldquo;{trimmed}&rdquo;
+                              </button>
+                          )}
+                      </div>,
+                      document.body
+                  )
+                : null}
+        </div>
+    );
+}
+
 export default ProductSelect;
