@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, router, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
@@ -203,6 +204,30 @@ export default function OrderDetail({
             hint: `Attach supplier mapping to all ${total} order line(s) to enable status change (${mapped}/${total} done).`,
         };
     }, [order.lines, order.status_id, activeTodo?.rule?.target_status_id]);
+
+    // Image preview modal state
+    const [imagePreview, setImagePreview] = useState(null); // { images: [{ src, label }], index: number }
+
+    useEffect(() => {
+        if (!imagePreview) return;
+        const onKey = (e) => {
+            if (e.key === 'Escape') {
+                setImagePreview(null);
+            } else if (e.key === 'ArrowRight' && imagePreview.images.length > 1) {
+                setImagePreview((prev) =>
+                    prev ? { ...prev, index: (prev.index + 1) % prev.images.length } : null
+                );
+            } else if (e.key === 'ArrowLeft' && imagePreview.images.length > 1) {
+                setImagePreview((prev) =>
+                    prev
+                        ? { ...prev, index: (prev.index - 1 + prev.images.length) % prev.images.length }
+                        : null
+                );
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [imagePreview]);
 
     // Qty history popover toggle
     const [expandedHistoryLineId, setExpandedHistoryLineId] = useState(null);
@@ -1036,11 +1061,31 @@ export default function OrderDetail({
                                                 <td className="px-4 py-3">
                                                     <div className="flex items-center gap-2.5">
                                                         {line.product?.image_path ? (
-                                                            <img
-                                                                src={`/storage/${line.product.image_path}`}
-                                                                alt=""
-                                                                className="w-9 h-9 rounded-lg object-cover border border-slate-200"
-                                                            />
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    setImagePreview({
+                                                                        images: [
+                                                                            {
+                                                                                src: `/storage/${line.product.image_path}`,
+                                                                                label:
+                                                                                    line.product_name_snapshot ||
+                                                                                    line.product?.product_name ||
+                                                                                    'Product Image',
+                                                                            },
+                                                                        ],
+                                                                        index: 0,
+                                                                    })
+                                                                }
+                                                                className="shrink-0 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-indigo-500 transition cursor-zoom-in"
+                                                                title="Click to preview image"
+                                                            >
+                                                                <img
+                                                                    src={`/storage/${line.product.image_path}`}
+                                                                    alt=""
+                                                                    className="w-9 h-9 object-cover block"
+                                                                />
+                                                            </button>
                                                         ) : (
                                                             <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400">
                                                                 <Package className="w-4 h-4" />
@@ -1276,20 +1321,28 @@ export default function OrderDetail({
                             Reference Photos ({order.images.length})
                         </h3>
                         <div className="flex flex-wrap gap-3">
-                            {order.images.map((img) => (
-                                <a
+                            {order.images.map((img, idx) => (
+                                <button
                                     key={img.id}
-                                    href={`/storage/${img.orderimg}`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="block w-24 h-24 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-indigo-500 transition"
+                                    type="button"
+                                    onClick={() =>
+                                        setImagePreview({
+                                            images: order.images.map((item, i) => ({
+                                                src: `/storage/${item.orderimg}`,
+                                                label: `Reference Photo ${i + 1} of ${order.images.length}`,
+                                            })),
+                                            index: idx,
+                                        })
+                                    }
+                                    className="block w-24 h-24 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 hover:ring-2 hover:ring-indigo-500 transition cursor-zoom-in"
+                                    title="Click to view full image"
                                 >
                                     <img
                                         src={`/storage/${img.orderimg}`}
                                         alt="Order reference"
                                         className="w-full h-full object-cover"
                                     />
-                                </a>
+                                </button>
                             ))}
                         </div>
                     </div>
@@ -1726,6 +1779,78 @@ export default function OrderDetail({
                     </div>
                 </div>
             )}
+
+            {/* Image Preview Lightbox Modal */}
+            {imagePreview &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                    <div
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4"
+                        onClick={() => setImagePreview(null)}
+                    >
+                        <div
+                            className="relative max-w-4xl w-full flex flex-col items-center"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <div className="w-full flex items-center justify-between mb-2 px-1 text-white">
+                                <span className="text-xs font-medium opacity-90 truncate">
+                                    {imagePreview.images[imagePreview.index]?.label}
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setImagePreview(null)}
+                                    className="p-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white transition"
+                                    aria-label="Close image preview"
+                                >
+                                    <XCircle className="w-5 h-5" />
+                                </button>
+                            </div>
+
+                            <div className="relative flex items-center justify-center w-full">
+                                {imagePreview.images.length > 1 && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setImagePreview((prev) => ({
+                                                ...prev,
+                                                index:
+                                                    (prev.index - 1 + prev.images.length) %
+                                                    prev.images.length,
+                                            }))
+                                        }
+                                        className="absolute left-2 z-10 p-2 rounded-full bg-slate-900/70 hover:bg-slate-900 text-white transition"
+                                        aria-label="Previous image"
+                                    >
+                                        <ArrowLeft className="w-5 h-5" />
+                                    </button>
+                                )}
+
+                                <img
+                                    src={imagePreview.images[imagePreview.index]?.src}
+                                    alt={imagePreview.images[imagePreview.index]?.label || 'Preview'}
+                                    className="max-h-[82vh] max-w-full rounded-2xl object-contain shadow-2xl bg-slate-900"
+                                />
+
+                                {imagePreview.images.length > 1 && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setImagePreview((prev) => ({
+                                                ...prev,
+                                                index: (prev.index + 1) % prev.images.length,
+                                            }))
+                                        }
+                                        className="absolute right-2 z-10 p-2 rounded-full bg-slate-900/70 hover:bg-slate-900 text-white transition"
+                                        aria-label="Next image"
+                                    >
+                                        <ArrowRight className="w-5 h-5" />
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    </div>,
+                    document.body
+                )}
 
             {/* Supplier Mapping Right Drawer (mirrors legacy PerOrder attach/create/remove/approve flow) */}
             {canViewSupplierInfo && canMapSupplier && (
