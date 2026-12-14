@@ -334,7 +334,7 @@ export default function ApprovalProductDetail({
                                                                 )}
                                                                 {line.product_name}
                                                             </span>
-                                                            {!line.product_id && assigningLineId !== line.id && (
+                                                            {(line.can_reassign_product || !line.product_id) && assigningLineId !== line.id && (
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => {
@@ -343,12 +343,12 @@ export default function ApprovalProductDetail({
                                                                     }}
                                                                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 transition"
                                                                 >
-                                                                    + Assign Product
+                                                                    {line.product_id ? 'Change Product' : '+ Assign Product'}
                                                                 </button>
                                                             )}
                                                         </div>
                                                     )}
-                                                    {activeGroupBy === 'product' && !line.product_id && assigningLineId !== line.id && (
+                                                    {activeGroupBy === 'product' && (line.can_reassign_product || !line.product_id) && assigningLineId !== line.id && (
                                                         <button
                                                             type="button"
                                                             onClick={() => {
@@ -357,10 +357,10 @@ export default function ApprovalProductDetail({
                                                             }}
                                                             className="mb-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 transition"
                                                         >
-                                                            + Assign Product
+                                                            {line.product_id ? 'Change Product' : '+ Assign Product'}
                                                         </button>
                                                     )}
-                                                    {!line.product_id && assigningLineId === line.id && (
+                                                    {(line.can_reassign_product || !line.product_id) && assigningLineId === line.id && (
                                                         <div className="my-1.5 flex flex-wrap items-center gap-1.5 max-w-sm">
                                                             <div className="flex-1 min-w-[200px]">
                                                                 <ProductSelect

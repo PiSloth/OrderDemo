@@ -36,7 +36,7 @@
     "src": "node_modules/@fontsource/roboto/files/roboto-latin-700-normal.woff2"
   },
   "node_modules/canvg/lib/index.es.js": {
-    "file": "assets/index.es-7bcb0a8f.js",
+    "file": "assets/index.es-235089cb.js",
     "imports": [
       "_apexcharts.common-af4a2e15.js",
       "resources/js/app.jsx"
@@ -50,7 +50,7 @@
     "src": "node_modules/dompurify/dist/purify.es.mjs"
   },
   "resources/css/app.css": {
-    "file": "assets/app-784edd73.css",
+    "file": "assets/app-0c2e2541.css",
     "isEntry": true,
     "src": "resources/css/app.css"
   },
@@ -89,7 +89,7 @@
       "_apexcharts.common-af4a2e15.js",
       "_apexcharts.common-af4a2e15.js"
     ],
-    "file": "assets/app-3dc86e0c.js",
+    "file": "assets/app-f95f2674.js",
     "imports": [
       "_apexcharts.common-af4a2e15.js"
     ],

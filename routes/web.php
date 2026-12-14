@@ -180,10 +180,18 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::get('/add-order/similar', [AddOrderController::class, 'similar'])->name('add_order.similar');
     Route::get('/products/search', [AddOrderController::class, 'searchProducts'])->name('orders.products.search');
     Route::post('/products/{product}/details', [AddOrderController::class, 'addProductDetail'])->name('orders.products.add_detail');
-    Route::get('/products', [\App\Http\Controllers\Order\OrderProductController::class, 'index'])->name('orders.products.index');
-    Route::post('/products', [\App\Http\Controllers\Order\OrderProductController::class, 'store'])->name('orders.products.store');
-    Route::put('/products/{product}', [\App\Http\Controllers\Order\OrderProductController::class, 'update'])->name('orders.products.update');
-    Route::delete('/products/{product}', [\App\Http\Controllers\Order\OrderProductController::class, 'destroy'])->name('orders.products.destroy');
+    Route::get('/products', [\App\Http\Controllers\Order\OrderProductController::class, 'index'])
+        ->middleware('can:product.view')
+        ->name('orders.products.index');
+    Route::post('/products', [\App\Http\Controllers\Order\OrderProductController::class, 'store'])
+        ->middleware('can:product.create')
+        ->name('orders.products.store');
+    Route::put('/products/{product}', [\App\Http\Controllers\Order\OrderProductController::class, 'update'])
+        ->middleware('can:product.edit')
+        ->name('orders.products.update');
+    Route::delete('/products/{product}', [\App\Http\Controllers\Order\OrderProductController::class, 'destroy'])
+        ->middleware('can:product.delete')
+        ->name('orders.products.destroy');
 
     // Upgraded Inertia Order List, Detail, Movements & Analysis
     Route::get('/list', [\App\Http\Controllers\Order\OrderListController::class, 'index'])->name('orders.list');

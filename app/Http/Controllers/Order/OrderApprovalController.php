@@ -45,7 +45,7 @@ class OrderApprovalController extends Controller
             ->whereHas('order', fn ($q) => $q->where('status_id', 3)->where('is_scheduled', false))
             ->with([
                 'order:id,order_number,branch_id,status_id',
-                'product:id,odoo_reference,product_name,image_path,category,gold_type',
+                'product:id,source_product_key,odoo_reference,product_name,image_path,category,gold_type',
                 'requestedOrders.supplierProduct.supplier:id,name',
                 'approvedOrder.supplierProduct.supplier:id,name',
             ])
@@ -221,7 +221,7 @@ class OrderApprovalController extends Controller
             ->with([
                 'order.branch:id,name',
                 'order.lines:id,order_id,line_status',
-                'product:id,odoo_reference,product_name,image_path,category,gold_type',
+                'product:id,source_product_key,odoo_reference,product_name,image_path,category,gold_type',
                 'approvedOrder.supplierProduct.supplier:id,name',
                 'requestedOrders.supplierProduct.supplier:id,name',
             ])
@@ -293,7 +293,7 @@ class OrderApprovalController extends Controller
             ->with([
                 'order.branch:id,name',
                 'order.lines:id,order_id,line_status',
-                'product:id,odoo_reference,product_name,image_path,category,gold_type',
+                'product:id,source_product_key,odoo_reference,product_name,image_path,category,gold_type',
                 'approvedOrder.supplierProduct.supplier:id,name',
                 'requestedOrders.supplierProduct.supplier:id,name',
             ])
@@ -382,6 +382,12 @@ class OrderApprovalController extends Controller
                 'order_lines_approved' => $approvedOrderLines,
                 'order_lines_total' => $totalOrderLines,
                 'product_id' => $line->product_id,
+                'can_reassign_product' => (
+                    $line->product_id === null
+                    || $line->product?->source_product_key === 'LEGACY-UNMAPPED'
+                    || $line->product?->odoo_reference === 'LEGACY'
+                    || empty($line->odoo_reference_snapshot)
+                ),
                 'odoo_reference' => $line->product?->odoo_reference ?: $line->odoo_reference_snapshot,
                 'product_name' => $line->product?->product_name ?: ($line->product_name_snapshot ?: 'Product'),
                 'product_detail' => $line->product_detail,

@@ -71,7 +71,7 @@ class OrderDetailController extends Controller
             'parentOrder:id,status_id,created_at',
             'childOrders:id,parent_order_id,status_id,is_scheduled,scheduled_for,backorder_reason,qty,created_at',
             'childOrders.status:id,name',
-            'lines.product:id,odoo_reference,product_name,image_path,details,category,gold_type',
+            'lines.product:id,source_product_key,odoo_reference,product_name,length,image_path,details,category,gold_type',
             'lines.qtyHistories.changedBy:id,name',
             'lines.qtyHistories.approvedBy:id,name',
             'histories.user:id,name',
@@ -1162,7 +1162,7 @@ class OrderDetailController extends Controller
     }
 
     /**
-     * Assign a Product to an OrderLine whose product_id is currently NULL (e.g. migrated legacy order line).
+     * Assign or replace a Product on an unlinked or legacy placeholder OrderLine.
      */
     public function assignLineProduct(Request $request, Order $order, OrderLine $line): JsonResponse
     {
@@ -1170,9 +1170,16 @@ class OrderDetailController extends Controller
             abort(404);
         }
 
-        if ($line->product_id !== null) {
+        $line->loadMissing('product:id,source_product_key,odoo_reference,product_name');
+
+        $isLegacyOrUnlinked = $line->product_id === null
+            || $line->product?->source_product_key === 'LEGACY-UNMAPPED'
+            || $line->product?->odoo_reference === 'LEGACY'
+            || empty($line->odoo_reference_snapshot);
+
+        if (!$isLegacyOrUnlinked) {
             return response()->json([
-                'message' => 'This order line already has a product assigned.',
+                'message' => 'This order line already has a catalog product assigned.',
             ], 422);
         }
 
