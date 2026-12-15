@@ -42,10 +42,10 @@ export default function PurchaseList({
     const initialTab =
         filters.tab === 'issued'
             ? 'issued'
-            : filters.tab === 'attachment'
-              ? 'attachment'
-              : 'pending';
-    const [activeTab, setActiveTab] = useState(initialTab); // 'pending' | 'attachment' | 'issued'
+            : filters.tab === 'pending'
+              ? 'pending'
+              : 'attachment';
+    const [activeTab, setActiveTab] = useState(initialTab); // 'attachment' | 'pending' | 'issued'
     const [search, setSearch] = useState(filters.search || '');
     const [selectedEtaDateKey, setSelectedEtaDateKey] = useState(null);
 
@@ -161,7 +161,7 @@ export default function PurchaseList({
         const timer = setTimeout(() => {
             const params = {};
             if (search) params.search = search;
-            if (activeTab !== 'pending') params.tab = activeTab;
+            if (activeTab !== 'attachment') params.tab = activeTab;
             router.get('/order/purchases', params, { preserveState: true, replace: true });
         }, 300);
         return () => clearTimeout(timer);
@@ -349,17 +349,6 @@ export default function PurchaseList({
                 <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 dark:border-slate-800">
                     <button
                         type="button"
-                        onClick={() => setActiveTab('pending')}
-                        className={`px-4 py-2.5 text-xs font-bold border-b-2 transition ${
-                            activeTab === 'pending'
-                                ? 'border-indigo-600 text-indigo-700 dark:text-indigo-300'
-                                : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                        }`}
-                    >
-                        Pending by Supplier ({supplierQueue.length})
-                    </button>
-                    <button
-                        type="button"
                         onClick={() => setActiveTab('attachment')}
                         className={`px-4 py-2.5 text-xs font-bold border-b-2 transition inline-flex items-center gap-1.5 ${
                             activeTab === 'attachment'
@@ -377,6 +366,17 @@ export default function PurchaseList({
                         >
                             {pendingAttachmentLines.length}
                         </span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('pending')}
+                        className={`px-4 py-2.5 text-xs font-bold border-b-2 transition ${
+                            activeTab === 'pending'
+                                ? 'border-indigo-600 text-indigo-700 dark:text-indigo-300'
+                                : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                        }`}
+                    >
+                        Pending by Supplier ({supplierQueue.length})
                     </button>
                     <button
                         type="button"

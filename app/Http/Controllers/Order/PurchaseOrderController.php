@@ -320,7 +320,7 @@ class PurchaseOrderController extends Controller
             'estimatedArrivalsByDate' => $estimatedArrivalsByDate,
             'filters' => [
                 'search' => $search,
-                'tab' => $request->query('tab', 'pending'),
+                'tab' => $request->query('tab', 'attachment'),
             ],
         ]);
     }
