@@ -184,6 +184,10 @@ class OrderDetailController extends Controller
             'qualities' => $canViewSupplierInfo ? Quality::orderBy('name')->get(['id', 'name']) : [],
             'designs' => $canViewSupplierInfo ? Design::orderBy('name')->get(['id', 'name']) : [],
             'supplierProducts' => $supplierProducts,
+            'products' => Product::orderBy('product_name')
+                ->limit(250)
+                ->get(['id', 'odoo_reference', 'product_name', 'item_name', 'length', 'image_path', 'details', 'category', 'gold_type']),
+            'productFilterOptions' => Product::filterOptions(),
             'users' => $users,
         ]);
     }

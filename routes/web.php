@@ -215,6 +215,7 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::get('/approvals/group/{groupBy}/{groupKey}', [\App\Http\Controllers\Order\OrderApprovalController::class, 'showGroup'])->name('orders.approvals.group');
     Route::post('/approvals/apply', [\App\Http\Controllers\Order\OrderApprovalController::class, 'applyGroupApproval'])->name('orders.approvals.apply_group');
     Route::get('/purchases', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'index'])->name('orders.purchases.index');
+    Route::post('/purchases/orders/{order}/request', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'requestOrder'])->name('orders.purchases.request_order');
     Route::get('/purchases/supplier/{supplier}', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'showSupplier'])->name('orders.purchases.supplier');
     Route::post('/purchases/supplier/{supplier}/apply', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'applyOrder'])->name('orders.purchases.apply');
     Route::get('/purchases/spo/{spo}', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'showSpo'])->name('orders.purchases.spo.show');

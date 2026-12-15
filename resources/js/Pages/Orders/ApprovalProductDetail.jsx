@@ -1,10 +1,11 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import { AppLayout } from '../../Layouts/AppLayout';
 import { AppButton } from '../../Components/UI/AppButton';
-import { ProductSelect } from '../../Components/UI/ProductSelect';
+import { ProductSelect, ProductDetailCombobox } from '../../Components/UI/ProductSelect';
+import SupplierMappingDrawer from '../../Components/Orders/SupplierMappingDrawer';
 import GlobalTodoModal from '../../Components/Todo/GlobalTodoModal';
 import {
     ArrowLeft,
@@ -24,6 +25,12 @@ export default function ApprovalProductDetail({
     activeTodoTask = null,
     users = [],
     todoStatuses = [],
+    suppliers = [],
+    qualities = [],
+    designs = [],
+    supplierProducts = [],
+    products = [],
+    productFilterOptions = null,
 }) {
     const activeGroupBy = groupMeta?.group_by || 'product';
     const displayTitle = groupMeta?.title || product?.product_name || 'Approval';
@@ -61,7 +68,48 @@ export default function ApprovalProductDetail({
     // Inline Assign Product for legacy null-product lines
     const [assigningLineId, setAssigningLineId] = useState(null);
     const [pickedProduct, setPickedProduct] = useState(null);
+    const [pickedProductDetail, setPickedProductDetail] = useState('');
     const [savingAssignedProduct, setSavingAssignedProduct] = useState(false);
+
+    // Supplier Mapping Right Drawer (allows picking any existing catalog supplier or adding a new quote)
+    const [mappingLineId, setMappingLineId] = useState(null);
+
+    const activeMappingLine = useMemo(
+        () => lines.find((l) => l.id === mappingLineId) || null,
+        [lines, mappingLineId]
+    );
+
+    const activeMappingOrder = useMemo(() => {
+        if (!activeMappingLine) return null;
+        return {
+            id: activeMappingLine.order_id,
+            order_number: activeMappingLine.order_number,
+            status_id: activeMappingLine.order_status_id ?? 3,
+            quality_id: activeMappingLine.order_quality_id ?? null,
+            design_id: activeMappingLine.order_design_id ?? null,
+        };
+    }, [activeMappingLine]);
+
+    // Sync supplierMap when lines reload (e.g. after saving in SupplierMappingDrawer)
+    useEffect(() => {
+        setSupplierMap((prev) => {
+            const next = { ...prev };
+            lines.forEach((l) => {
+                const validIds = new Set(
+                    (l.supplier_options || []).map((opt) => String(opt.supplier_product_id))
+                );
+                if (l.preselected_supplier_product_id) {
+                    next[l.id] = String(l.preselected_supplier_product_id);
+                } else if (!next[l.id] || !validIds.has(String(next[l.id]))) {
+                    next[l.id] =
+                        l.supplier_options?.length === 1
+                            ? String(l.supplier_options[0].supplier_product_id)
+                            : '';
+                }
+            });
+            return next;
+        });
+    }, [lines]);
 
     const handleAssignProduct = async (line) => {
         if (!pickedProduct?.id) {
@@ -72,10 +120,12 @@ export default function ApprovalProductDetail({
         try {
             const res = await axios.post(`/order/orders/${line.order_id}/lines/${line.id}/assign-product`, {
                 product_id: pickedProduct.id,
+                product_detail: pickedProductDetail.trim() || null,
             });
             toast.success(res.data?.message || 'Product assigned.');
             setAssigningLineId(null);
             setPickedProduct(null);
+            setPickedProductDetail('');
             router.reload();
         } catch (err) {
             toast.error(err.response?.data?.message || 'Failed to assign product.');
@@ -340,6 +390,7 @@ export default function ApprovalProductDetail({
                                                                     onClick={() => {
                                                                         setAssigningLineId(line.id);
                                                                         setPickedProduct(null);
+                                                                        setPickedProductDetail(line.product_detail || '');
                                                                     }}
                                                                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 transition"
                                                                 >
@@ -354,6 +405,7 @@ export default function ApprovalProductDetail({
                                                             onClick={() => {
                                                                 setAssigningLineId(line.id);
                                                                 setPickedProduct(null);
+                                                                setPickedProductDetail(line.product_detail || '');
                                                             }}
                                                             className="mb-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 transition"
                                                         >
@@ -361,16 +413,33 @@ export default function ApprovalProductDetail({
                                                         </button>
                                                     )}
                                                     {(line.can_reassign_product || !line.product_id) && assigningLineId === line.id && (
-                                                        <div className="my-1.5 flex flex-wrap items-center gap-1.5 max-w-sm">
-                                                            <div className="flex-1 min-w-[200px]">
+                                                        <div className="my-1.5 flex flex-wrap items-center gap-1.5 max-w-2xl">
+                                                            <div className="flex-1 min-w-[230px]">
                                                                 <ProductSelect
+                                                                    initialProducts={products}
+                                                                    initialFilterOptions={productFilterOptions}
                                                                     value={pickedProduct?.id || ''}
                                                                     selectedProduct={pickedProduct}
-                                                                    onChange={(p) => setPickedProduct(p)}
+                                                                    onChange={(p) => {
+                                                                        setPickedProduct(p);
+                                                                        setPickedProductDetail('');
+                                                                    }}
                                                                     clearable={false}
-                                                                    placeholder="Search & pick product..."
+                                                                    showFilters
+                                                                    className="min-w-[230px]"
+                                                                    placeholder="Pick Product (Odoo Ref)..."
                                                                 />
                                                             </div>
+                                                            <ProductDetailCombobox
+                                                                options={
+                                                                    Array.isArray(pickedProduct?.details)
+                                                                        ? pickedProduct.details
+                                                                        : []
+                                                                }
+                                                                value={pickedProductDetail}
+                                                                onChange={setPickedProductDetail}
+                                                                placeholder="Select or add detail..."
+                                                            />
                                                             <AppButton
                                                                 variant="primary"
                                                                 size="sm"
@@ -385,6 +454,7 @@ export default function ApprovalProductDetail({
                                                                 onClick={() => {
                                                                     setAssigningLineId(null);
                                                                     setPickedProduct(null);
+                                                                    setPickedProductDetail('');
                                                                 }}
                                                             >
                                                                 Cancel
@@ -414,40 +484,52 @@ export default function ApprovalProductDetail({
                                                     </div>
                                                 </td>
                                                 <td className="px-3 py-3">
-                                                    {(line.supplier_options || []).length === 0 ? (
-                                                        <Link
-                                                            href={`/order/orders/${line.order_id}`}
-                                                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline"
-                                                        >
-                                                            No requested supplier quote — set on PO →
-                                                        </Link>
-                                                    ) : (
-                                                        <select
-                                                            value={supplierMap[line.id] || ''}
-                                                            onChange={(e) =>
-                                                                setSupplierMap((prev) => ({
-                                                                    ...prev,
-                                                                    [line.id]: e.target.value,
-                                                                }))
-                                                            }
-                                                            className={`w-full rounded-lg border px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 ${
-                                                                !hasSupplier
-                                                                    ? 'border-amber-400 ring-1 ring-amber-400/40'
-                                                                    : 'border-stone-300 dark:border-slate-700'
-                                                            }`}
-                                                        >
-                                                            <option value="">Choose requested supplier quote...</option>
-                                                            {(line.supplier_options || []).map((opt) => (
-                                                                <option
-                                                                    key={opt.supplier_product_id}
-                                                                    value={opt.supplier_product_id}
-                                                                >
-                                                                    {opt.supplier_name} · {opt.detail} (အလျော့:{opt.youktwat}g · လက်ခ:{opt.laukkha}
-                                                                    {opt.lead_time_days ? ` · ${opt.lead_time_days}d` : ''})
-                                                                </option>
-                                                            ))}
-                                                        </select>
-                                                    )}
+                                                    <div className="space-y-1.5">
+                                                        {(line.supplier_options || []).length > 0 ? (
+                                                            <select
+                                                                value={supplierMap[line.id] || ''}
+                                                                onChange={(e) =>
+                                                                    setSupplierMap((prev) => ({
+                                                                        ...prev,
+                                                                        [line.id]: e.target.value,
+                                                                    }))
+                                                                }
+                                                                className={`w-full rounded-lg border px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 ${
+                                                                    !hasSupplier
+                                                                        ? 'border-amber-400 ring-1 ring-amber-400/40'
+                                                                        : 'border-stone-300 dark:border-slate-700'
+                                                                }`}
+                                                            >
+                                                                <option value="">Choose supplier quote...</option>
+                                                                {(line.supplier_options || []).map((opt) => (
+                                                                    <option
+                                                                        key={opt.supplier_product_id}
+                                                                        value={opt.supplier_product_id}
+                                                                    >
+                                                                        {opt.supplier_name} · {opt.detail} (အလျော့:{opt.youktwat}g · လက်ခ:{opt.laukkha}
+                                                                        {opt.lead_time_days ? ` · ${opt.lead_time_days}d` : ''})
+                                                                    </option>
+                                                                ))}
+                                                            </select>
+                                                        ) : (
+                                                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/60">
+                                                                No supplier quote attached
+                                                            </span>
+                                                        )}
+
+                                                        <div>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setMappingLineId(line.id)}
+                                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition"
+                                                            >
+                                                                <Truck className="w-3.5 h-3.5" />
+                                                                {(line.supplier_options || []).length > 0
+                                                                    ? 'Select / Add Another Supplier'
+                                                                    : 'Select / Add Supplier'}
+                                                            </button>
+                                                        </div>
+                                                    </div>
                                                 </td>
                                                 <td className="px-3 py-3 text-center font-semibold text-slate-700 dark:text-slate-300">
                                                     {line.confirmed_qty}
@@ -500,6 +582,18 @@ export default function ApprovalProductDetail({
                     )}
                 </div>
             </div>
+
+            {/* Supplier Pick / Add Right Drawer (same drawer as Order Detail page) */}
+            <SupplierMappingDrawer
+                isOpen={mappingLineId !== null && Boolean(activeMappingLine)}
+                onClose={() => setMappingLineId(null)}
+                order={activeMappingOrder}
+                line={activeMappingLine}
+                suppliers={suppliers}
+                qualities={qualities}
+                designs={designs}
+                supplierProducts={supplierProducts}
+            />
 
             {/* Global Todo Right Drawer triggered from ?todo_id= header button or after applying approval */}
             {(currentReadyTodo || (headerTodoOpen && activeTodoTask)) && (

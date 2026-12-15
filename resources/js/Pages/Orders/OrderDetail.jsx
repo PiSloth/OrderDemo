@@ -76,6 +76,8 @@ export default function OrderDetail({
     qualities = [],
     designs = [],
     supplierProducts = [],
+    products = [],
+    productFilterOptions = null,
     users = [],
 }) {
     const currentUser = usePage().props.auth?.user ?? null;
@@ -1135,9 +1137,11 @@ export default function OrderDetail({
                                                                         </div>
                                                                     )}
                                                                     {canReassignProduct && assigningLineId === line.id && (
-                                                                        <div className="mt-2 flex flex-wrap items-center gap-1.5 max-w-xl">
-                                                                            <div className="flex-1 min-w-[200px]">
+                                                                        <div className="mt-2 flex flex-wrap items-center gap-1.5 max-w-2xl">
+                                                                            <div className="flex-1 min-w-[230px]">
                                                                                 <ProductSelect
+                                                                                    initialProducts={products}
+                                                                                    initialFilterOptions={productFilterOptions}
                                                                                     value={pickedProduct?.id || ''}
                                                                                     selectedProduct={pickedProduct}
                                                                                     onChange={(p) => {
@@ -1145,7 +1149,9 @@ export default function OrderDetail({
                                                                                         setPickedProductDetail('');
                                                                                     }}
                                                                                     clearable={false}
-                                                                                    placeholder="Search & pick product..."
+                                                                                    showFilters
+                                                                                    className="min-w-[230px]"
+                                                                                    placeholder="Pick Product (Odoo Ref)..."
                                                                                 />
                                                                             </div>
                                                                             <ProductDetailCombobox

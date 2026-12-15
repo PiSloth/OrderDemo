@@ -1,10 +1,10 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import { AppLayout } from '../../Layouts/AppLayout';
 import { AppButton } from '../../Components/UI/AppButton';
+import { ProductSelect, ProductDetailCombobox } from '../../Components/UI/ProductSelect';
 import {
     ArrowLeft,
     Building2,
@@ -141,310 +141,11 @@ function createEmptyLine() {
     };
 }
 
-function useAnchoredDropdown(open, triggerRef, popupRef, onClose, minWidth = 240, maxHeight = 320) {
-    const [coords, setCoords] = useState(null);
-
-    const updatePosition = useCallback(() => {
-        if (!triggerRef.current) return;
-        const zoom = parseFloat(window.getComputedStyle(document.documentElement).zoom) || 1;
-        const rect = triggerRef.current.getBoundingClientRect();
-
-        const rectLeft = rect.left / zoom;
-        const rectTop = rect.top / zoom;
-        const rectBottom = rect.bottom / zoom;
-        const rectWidth = rect.width / zoom;
-        const vw = window.innerWidth / zoom;
-        const vh = window.innerHeight / zoom;
-
-        const spaceBelow = vh - rectBottom;
-        const openUp = spaceBelow < Math.min(maxHeight, 240) && rectTop > spaceBelow;
-        const width = Math.max(rectWidth, minWidth);
-        const left = Math.min(rectLeft, Math.max(8, vw - width - 8));
-
-        setCoords({
-            position: 'fixed',
-            left,
-            width,
-            top: openUp ? undefined : rectBottom + 4,
-            bottom: openUp ? vh - rectTop + 4 : undefined,
-            zIndex: 1500,
-        });
-    }, [triggerRef, minWidth, maxHeight]);
-
-    useEffect(() => {
-        if (!open) return;
-        updatePosition();
-
-        const handleOutside = (e) => {
-            if (
-                triggerRef.current?.contains(e.target) ||
-                popupRef.current?.contains(e.target)
-            ) {
-                return;
-            }
-            onClose();
-        };
-        const handleKey = (e) => {
-            if (e.key === 'Escape') onClose();
-        };
-
-        window.addEventListener('scroll', updatePosition, true);
-        window.addEventListener('resize', updatePosition);
-        document.addEventListener('mousedown', handleOutside);
-        document.addEventListener('keydown', handleKey);
-
-        return () => {
-            window.removeEventListener('scroll', updatePosition, true);
-            window.removeEventListener('resize', updatePosition);
-            document.removeEventListener('mousedown', handleOutside);
-            document.removeEventListener('keydown', handleKey);
-        };
-    }, [open, updatePosition, triggerRef, popupRef, onClose]);
-
-    return coords;
-}
-
-function ProductPicker({ initialProducts, value, selectedProduct, onChange }) {
-    const [open, setOpen] = useState(false);
-    const [query, setQuery] = useState('');
-    const [remoteResults, setRemoteResults] = useState(null);
-    const [searching, setSearching] = useState(false);
-    const triggerRef = useRef(null);
-    const popupRef = useRef(null);
-
-    const close = useCallback(() => setOpen(false), []);
-    const coords = useAnchoredDropdown(open, triggerRef, popupRef, close, 320, 320);
-
-    useEffect(() => {
-        if (!open) return;
-        const trimmed = query.trim();
-        if (!trimmed) {
-            setRemoteResults(null);
-            return;
-        }
-        const timer = setTimeout(async () => {
-            setSearching(true);
-            try {
-                const res = await axios.get('/order/products/search', { params: { q: trimmed } });
-                setRemoteResults(res.data?.products || []);
-            } catch {
-                // fallback to client filter
-            } finally {
-                setSearching(false);
-            }
-        }, 200);
-        return () => clearTimeout(timer);
-    }, [query, open]);
-
-    const options = useMemo(() => {
-        if (remoteResults !== null) return remoteResults;
-        const q = query.trim().toLowerCase();
-        if (!q) return initialProducts.slice(0, 60);
-        return initialProducts
-            .filter(
-                (p) =>
-                    String(p.length || '').toLowerCase().includes(q) ||
-                    String(p.odoo_reference || '').toLowerCase().includes(q) ||
-                    String(p.product_name || '').toLowerCase().includes(q)
-            )
-            .slice(0, 60);
-    }, [initialProducts, remoteResults, query]);
-
-    const selected =
-        selectedProduct ||
-        initialProducts.find((p) => String(p.id) === String(value)) ||
-        null;
-
-    return (
-        <div className="min-w-[230px]">
-            <button
-                ref={triggerRef}
-                type="button"
-                onClick={() => setOpen((o) => !o)}
-                className="w-full h-9 flex items-center justify-between gap-2 px-2.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-left hover:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-            >
-                <span className="flex items-center gap-2 truncate">
-                    {selected?.image_path ? (
-                        <img
-                            src={`/storage/${selected.image_path}`}
-                            alt=""
-                            className="w-6 h-6 rounded object-cover shrink-0 border border-slate-200"
-                        />
-                    ) : (
-                        <Package className="w-4 h-4 text-slate-400 shrink-0" />
-                    )}
-                    {selected ? (
-                        <span className="truncate font-medium text-slate-900 dark:text-white">
-                            {selected.length && (
-                                <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-bold">
-                                    {selected.length}
-                                </span>
-                            )}
-                            {selected.odoo_reference && (
-                                <span className="text-indigo-600 dark:text-indigo-400 font-bold mr-1">
-                                    [{selected.odoo_reference}]
-                                </span>
-                            )}
-                            {selected.product_name}
-                        </span>
-                    ) : (
-                        <span className="text-slate-400">Pick Product (Odoo Ref)...</span>
-                    )}
-                </span>
-            </button>
-
-            {open && coords && typeof document !== 'undefined'
-                ? createPortal(
-                      <div
-                          ref={popupRef}
-                          style={coords}
-                          className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl p-2"
-                      >
-                          <div className="relative mb-2">
-                              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                              <input
-                                  type="text"
-                                  autoFocus
-                                  value={query}
-                                  onChange={(e) => setQuery(e.target.value)}
-                                  placeholder="Search length, Odoo ref or product name..."
-                                  className="w-full h-8 pl-8 pr-7 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                              />
-                              {searching && (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500 absolute right-2.5 top-2.5" />
-                              )}
-                          </div>
-                          <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-                              {options.map((p) => (
-                                  <button
-                                      key={p.id}
-                                      type="button"
-                                      onClick={() => {
-                                          onChange(p);
-                                          setOpen(false);
-                                          setQuery('');
-                                      }}
-                                      className="w-full flex items-center gap-2.5 px-2 py-2 text-left text-xs hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded-lg"
-                                  >
-                                      {p.image_path ? (
-                                          <img
-                                              src={`/storage/${p.image_path}`}
-                                              alt=""
-                                              className="w-8 h-8 rounded object-cover shrink-0 border border-slate-200"
-                                          />
-                                      ) : (
-                                          <div className="w-8 h-8 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
-                                              <Package className="w-3.5 h-3.5 text-slate-400" />
-                                          </div>
-                                      )}
-                                      <div className="min-w-0 flex-1">
-                                          <div className="font-semibold text-slate-900 dark:text-white truncate">
-                                              {p.length && (
-                                                  <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-bold">
-                                                      {p.length}
-                                                  </span>
-                                              )}
-                                              {p.odoo_reference && (
-                                                  <span className="text-indigo-600 dark:text-indigo-400 mr-1">
-                                                      [{p.odoo_reference}]
-                                                  </span>
-                                              )}
-                                              {p.product_name}
-                                          </div>
-                                          <div className="text-[10px] text-slate-400 truncate">
-                                              {p.gold_type || '-'}
-                                          </div>
-                                      </div>
-                                  </button>
-                              ))}
-                              {options.length === 0 && (
-                                  <div className="py-5 text-center text-xs text-slate-400">No matching products</div>
-                              )}
-                          </div>
-                      </div>,
-                      document.body
-                  )
-                : null}
-        </div>
-    );
-}
-
-function ProductDetailCombobox({ options = [], value, onChange }) {
-    const [open, setOpen] = useState(false);
-    const triggerRef = useRef(null);
-    const popupRef = useRef(null);
-
-    const trimmed = String(value || '').trim();
-    const exists = options.some((o) => String(o).toLowerCase() === trimmed.toLowerCase());
-    const filtered = options.filter(
-        (o) => !trimmed || String(o).toLowerCase().includes(trimmed.toLowerCase())
-    );
-    const shouldShow = open && (filtered.length > 0 || (trimmed !== '' && !exists));
-
-    const close = useCallback(() => setOpen(false), []);
-    const coords = useAnchoredDropdown(shouldShow, triggerRef, popupRef, close, 220, 220);
-
-    return (
-        <div className="min-w-[160px]">
-            <input
-                ref={triggerRef}
-                type="text"
-                value={value}
-                onFocus={() => setOpen(true)}
-                onChange={(e) => {
-                    onChange(e.target.value);
-                    setOpen(true);
-                }}
-                placeholder="Select or add detail..."
-                className="w-full h-9 px-2.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-            />
-
-            {shouldShow && coords && typeof document !== 'undefined'
-                ? createPortal(
-                      <div
-                          ref={popupRef}
-                          style={coords}
-                          className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl max-h-48 overflow-y-auto p-1"
-                      >
-                          {filtered.map((opt, i) => (
-                              <button
-                                  key={i}
-                                  type="button"
-                                  onMouseDown={(e) => {
-                                      e.preventDefault();
-                                      onChange(opt);
-                                      setOpen(false);
-                                  }}
-                                  className="w-full text-left px-2.5 py-1.5 text-xs rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-slate-800 dark:text-slate-200"
-                              >
-                                  {opt}
-                              </button>
-                          ))}
-                          {trimmed !== '' && !exists && (
-                              <button
-                                  type="button"
-                                  onMouseDown={(e) => {
-                                      e.preventDefault();
-                                      onChange(trimmed);
-                                      setOpen(false);
-                                  }}
-                                  className="w-full text-left px-2.5 py-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
-                              >
-                                  + Add &ldquo;{trimmed}&rdquo;
-                              </button>
-                          )}
-                      </div>,
-                      document.body
-                  )
-                : null}
-        </div>
-    );
-}
-
 export default function AddOrder({
     priorities = [],
     grades = [],
     products = [],
+    productFilterOptions = null,
     userBranch = null,
     orderByName = '',
     orderDate = '',
@@ -940,14 +641,17 @@ export default function AddOrder({
                                                 {idx + 1}
                                             </td>
                                             <td className="px-3 py-2.5">
-                                                <ProductPicker
+                                                <ProductSelect
                                                     initialProducts={products}
+                                                    initialFilterOptions={productFilterOptions}
                                                     value={line.product_id}
                                                     selectedProduct={line.product}
+                                                    clearable={false}
+                                                    className="min-w-[230px]"
                                                     onChange={(p) =>
                                                         updateLine(line.key, {
-                                                            product_id: p.id,
-                                                            product: p,
+                                                            product_id: p?.id || '',
+                                                            product: p || null,
                                                             product_detail: '',
                                                         })
                                                     }

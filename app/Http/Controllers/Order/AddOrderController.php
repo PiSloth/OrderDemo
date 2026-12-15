@@ -90,7 +90,8 @@ class AddOrderController extends Controller
             'departments' => Department::orderBy('name')->get(['id', 'name']),
             'products' => Product::orderBy('product_name')
                 ->limit(250)
-                ->get(['id', 'odoo_reference', 'product_name', 'length', 'image_path', 'details', 'category', 'gold_type']),
+                ->get(['id', 'odoo_reference', 'product_name', 'item_name', 'length', 'image_path', 'details', 'category', 'gold_type']),
+            'productFilterOptions' => $this->resolveProductFilterOptions(),
             'userBranch' => $user?->branch ? [
                 'id' => $user->branch->id,
                 'name' => $user->branch->name,
@@ -110,6 +111,10 @@ class AddOrderController extends Controller
     public function searchProducts(Request $request): JsonResponse
     {
         $q = trim((string) $request->query('q', ''));
+        $goldType = trim((string) $request->query('gold_type', ''));
+        $itemName = trim((string) $request->query('item_name', ''));
+        $length = trim((string) $request->query('length', ''));
+        $includeFilters = $request->boolean('include_filters', false);
 
         $products = Product::query()
             ->when($q !== '', function ($query) use ($q) {
@@ -117,14 +122,58 @@ class AddOrderController extends Controller
                     $sub->where('odoo_reference', 'like', "%{$q}%")
                         ->orWhere('product_name', 'like', "%{$q}%")
                         ->orWhere('item_name', 'like', "%{$q}%")
-                        ->orWhere('length', 'like', "%{$q}%");
+                        ->orWhere('length', 'like', "%{$q}%")
+                        ->orWhere('gold_type', 'like', "%{$q}%");
                 });
             })
+            ->when($goldType !== '', fn ($query) => $query->where('gold_type', $goldType))
+            ->when($itemName !== '', fn ($query) => $query->where('item_name', $itemName))
+            ->when($length !== '', fn ($query) => $query->where('length', $length))
             ->orderBy('product_name')
-            ->limit(50)
-            ->get(['id', 'odoo_reference', 'product_name', 'length', 'image_path', 'details', 'category', 'gold_type']);
+            ->limit(60)
+            ->get(['id', 'odoo_reference', 'product_name', 'item_name', 'length', 'image_path', 'details', 'category', 'gold_type']);
 
-        return response()->json(['products' => $products]);
+        $payload = ['products' => $products];
+
+        if ($includeFilters) {
+            $payload['filters'] = $this->resolveProductFilterOptions($goldType, $itemName, $length);
+        }
+
+        return response()->json($payload);
+    }
+
+    private function resolveProductFilterOptions(
+        string $goldType = '',
+        string $itemName = '',
+        string $length = ''
+    ): array {
+        $distinctValues = function (string $column, array $constraints, string $selectedValue): array {
+            $values = Product::query()
+                ->whereNotNull($column)
+                ->where($column, '!=', '')
+                ->when(isset($constraints['gold_type']) && $constraints['gold_type'] !== '', fn ($q) => $q->where('gold_type', $constraints['gold_type']))
+                ->when(isset($constraints['item_name']) && $constraints['item_name'] !== '', fn ($q) => $q->where('item_name', $constraints['item_name']))
+                ->when(isset($constraints['length']) && $constraints['length'] !== '', fn ($q) => $q->where('length', $constraints['length']))
+                ->distinct()
+                ->orderBy($column)
+                ->pluck($column)
+                ->map(fn ($v) => (string) $v)
+                ->values()
+                ->all();
+
+            if ($selectedValue !== '' && ! in_array($selectedValue, $values, true)) {
+                $values[] = $selectedValue;
+                sort($values, SORT_NATURAL | SORT_FLAG_CASE);
+            }
+
+            return $values;
+        };
+
+        return [
+            'gold_types' => $distinctValues('gold_type', ['item_name' => $itemName, 'length' => $length], $goldType),
+            'item_names' => $distinctValues('item_name', ['gold_type' => $goldType, 'length' => $length], $itemName),
+            'lengths' => $distinctValues('length', ['gold_type' => $goldType, 'item_name' => $itemName], $length),
+        ];
     }
 
     public function addProductDetail(Request $request, Product $product): JsonResponse

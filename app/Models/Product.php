@@ -47,6 +47,43 @@ class Product extends Model
         $this->save();
     }
 
+    /**
+     * Distinct Gold Type, Item Name, and Length options for the ProductSelect picker.
+     */
+    public static function filterOptions(
+        string $goldType = '',
+        string $itemName = '',
+        string $length = ''
+    ): array {
+        $distinctValues = function (string $column, array $constraints, string $selectedValue): array {
+            $values = static::query()
+                ->whereNotNull($column)
+                ->where($column, '!=', '')
+                ->when(isset($constraints['gold_type']) && $constraints['gold_type'] !== '', fn ($q) => $q->where('gold_type', $constraints['gold_type']))
+                ->when(isset($constraints['item_name']) && $constraints['item_name'] !== '', fn ($q) => $q->where('item_name', $constraints['item_name']))
+                ->when(isset($constraints['length']) && $constraints['length'] !== '', fn ($q) => $q->where('length', $constraints['length']))
+                ->distinct()
+                ->orderBy($column)
+                ->pluck($column)
+                ->map(fn ($v) => (string) $v)
+                ->values()
+                ->all();
+
+            if ($selectedValue !== '' && ! in_array($selectedValue, $values, true)) {
+                $values[] = $selectedValue;
+                sort($values, SORT_NATURAL | SORT_FLAG_CASE);
+            }
+
+            return $values;
+        };
+
+        return [
+            'gold_types' => $distinctValues('gold_type', ['item_name' => $itemName, 'length' => $length], $goldType),
+            'item_names' => $distinctValues('item_name', ['gold_type' => $goldType, 'length' => $length], $itemName),
+            'lengths' => $distinctValues('length', ['gold_type' => $goldType, 'item_name' => $itemName], $length),
+        ];
+    }
+
     public function productCategory(): BelongsTo
     {
         return $this->belongsTo(ProductCategory::class);

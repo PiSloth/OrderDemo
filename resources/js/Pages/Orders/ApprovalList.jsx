@@ -1,7 +1,8 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import { router } from '@inertiajs/react';
 import { AppListPage } from '../../Components/Business/AppListPage';
 import { AppButton } from '../../Components/UI/AppButton';
+import { SearchableFilterSelect } from '../../Components/UI/ProductSelect';
 import { ArrowRight, Package, RefreshCw, Scale, Truck } from 'lucide-react';
 
 const GROUP_OPTIONS = [
@@ -13,26 +14,131 @@ const GROUP_OPTIONS = [
 export default function ApprovalList({
     queue = [],
     groupBy = 'supplier',
+    filterOptions = { gold_types: [], item_names: [], branch_names: [] },
     filters = {},
 }) {
     const [search, setSearch] = useState(filters.search || '');
+    const [goldType, setGoldType] = useState(filters.gold_type || '');
+    const [itemName, setItemName] = useState(filters.item_name || '');
+    const [branchName, setBranchName] = useState(filters.branch_name || '');
+    const [openFilter, setOpenFilter] = useState(null);
+
+    const visitWithParams = useCallback(
+        (overrides = {}) => {
+            const next = {
+                group_by: overrides.group_by ?? groupBy,
+                search: overrides.search ?? search,
+                gold_type: overrides.gold_type ?? goldType,
+                item_name: overrides.item_name ?? itemName,
+                branch_name: overrides.branch_name ?? branchName,
+            };
+            const params = { group_by: next.group_by };
+            if (next.search) params.search = next.search;
+            if (next.gold_type) params.gold_type = next.gold_type;
+            if (next.item_name) params.item_name = next.item_name;
+            if (next.branch_name) params.branch_name = next.branch_name;
+
+            router.get('/order/approvals', params, { preserveState: true, replace: true });
+        },
+        [groupBy, search, goldType, itemName, branchName]
+    );
 
     useEffect(() => {
         if (search === (filters.search || '')) return;
         const timer = setTimeout(() => {
-            const params = { group_by: groupBy };
-            if (search) params.search = search;
-            router.get('/order/approvals', params, { preserveState: true, replace: true });
+            visitWithParams({ search });
         }, 300);
         return () => clearTimeout(timer);
-    }, [search, filters.search, groupBy]);
+    }, [search, filters.search, visitWithParams]);
 
     const handleGroupByChange = (nextGroup) => {
         if (nextGroup === groupBy) return;
-        const params = { group_by: nextGroup };
-        if (search) params.search = search;
-        router.get('/order/approvals', params, { preserveState: true, replace: true });
+        visitWithParams({ group_by: nextGroup });
     };
+
+    const handleGoldTypeChange = (val) => {
+        setGoldType(val);
+        visitWithParams({ gold_type: val });
+    };
+
+    const handleItemNameChange = (val) => {
+        setItemName(val);
+        visitWithParams({ item_name: val });
+    };
+
+    const handleBranchNameChange = (val) => {
+        setBranchName(val);
+        visitWithParams({ branch_name: val });
+    };
+
+    const clearAllFilters = () => {
+        setGoldType('');
+        setItemName('');
+        setBranchName('');
+        setOpenFilter(null);
+        visitWithParams({ gold_type: '', item_name: '', branch_name: '' });
+    };
+
+    const activeFilterChips = useMemo(() => {
+        const chips = [];
+        if (goldType) {
+            chips.push({
+                key: 'gold_type',
+                label: 'Gold Type',
+                value: goldType,
+                onRemove: () => handleGoldTypeChange(''),
+            });
+        }
+        if (itemName) {
+            chips.push({
+                key: 'item_name',
+                label: 'Item Name',
+                value: itemName,
+                onRemove: () => handleItemNameChange(''),
+            });
+        }
+        if (branchName) {
+            chips.push({
+                key: 'branch_name',
+                label: 'Branch Name',
+                value: branchName,
+                onRemove: () => handleBranchNameChange(''),
+            });
+        }
+        return chips;
+    }, [goldType, itemName, branchName, visitWithParams]);
+
+    const filterContent = (
+        <>
+            <SearchableFilterSelect
+                label="Gold Type"
+                value={goldType}
+                options={filterOptions.gold_types || []}
+                isOpen={openFilter === 'gold_type'}
+                onToggle={(next) => setOpenFilter(next ? 'gold_type' : null)}
+                onSelect={handleGoldTypeChange}
+                portal
+            />
+            <SearchableFilterSelect
+                label="Item Name"
+                value={itemName}
+                options={filterOptions.item_names || []}
+                isOpen={openFilter === 'item_name'}
+                onToggle={(next) => setOpenFilter(next ? 'item_name' : null)}
+                onSelect={handleItemNameChange}
+                portal
+            />
+            <SearchableFilterSelect
+                label="Branch Name"
+                value={branchName}
+                options={filterOptions.branch_names || []}
+                isOpen={openFilter === 'branch_name'}
+                onToggle={(next) => setOpenFilter(next ? 'branch_name' : null)}
+                onSelect={handleBranchNameChange}
+                portal
+            />
+        </>
+    );
 
     const totalGrams = useMemo(
         () => queue.reduce((sum, item) => sum + Number(item.total_grams || 0), 0),
@@ -193,6 +299,9 @@ export default function ApprovalList({
             searchPlaceholder={searchPlaceholder}
             emptyTitle="No Requested order lines waiting for approval"
             emptyDescription="Order lines appear here when their Branch PO reaches Requested (Status 3) and needs supplier selection & approval."
+            filterContent={filterContent}
+            activeFilterChips={activeFilterChips}
+            onClearAllFilters={clearAllFilters}
             headerEndActions={
                 <div className="flex items-center gap-2">
                     {/* Group By Switcher: Supplier (default) | Product | Gram */}

@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Order;
 
 use App\Http\Controllers\Controller;
 use App\Models\ApprovedOrder;
+use App\Models\Design;
 use App\Models\Order;
 use App\Models\OrderHistory;
 use App\Models\OrderLine;
 use App\Models\OrderLineQtyHistory;
 use App\Models\Product;
+use App\Models\Quality;
 use App\Models\Supplier;
 use App\Models\SupplierProduct;
 use App\Models\TodoStatus;
@@ -35,6 +37,9 @@ class OrderApprovalController extends Controller
     public function index(Request $request): Response
     {
         $search = trim((string) $request->query('search', ''));
+        $goldType = trim((string) $request->query('gold_type', ''));
+        $itemName = trim((string) $request->query('item_name', ''));
+        $branchName = trim((string) $request->query('branch_name', ''));
         $groupBy = (string) $request->query('group_by', 'supplier');
         if (!in_array($groupBy, ['supplier', 'product', 'gram'], true)) {
             $groupBy = 'supplier';
@@ -45,15 +50,57 @@ class OrderApprovalController extends Controller
             ->whereHas('order', fn ($q) => $q->where('status_id', 3)->where('is_scheduled', false))
             ->with([
                 'order:id,order_number,branch_id,status_id',
-                'product:id,source_product_key,odoo_reference,product_name,image_path,category,gold_type',
+                'order.branch:id,name',
+                'product:id,source_product_key,odoo_reference,product_name,item_name,image_path,category,gold_type',
                 'requestedOrders.supplierProduct.supplier:id,name',
                 'approvedOrder.supplierProduct.supplier:id,name',
             ])
             ->get();
 
+        // Filter options derived strictly from currently retrieved Status 3 order lines
+        $filterOptions = [
+            'gold_types' => $requestedLines
+                ->pluck('product.gold_type')
+                ->filter(fn ($v) => $v !== null && trim((string) $v) !== '')
+                ->map(fn ($v) => (string) $v)
+                ->unique()
+                ->sort(SORT_NATURAL | SORT_FLAG_CASE)
+                ->values()
+                ->all(),
+            'item_names' => $requestedLines
+                ->pluck('product.item_name')
+                ->filter(fn ($v) => $v !== null && trim((string) $v) !== '')
+                ->map(fn ($v) => (string) $v)
+                ->unique()
+                ->sort(SORT_NATURAL | SORT_FLAG_CASE)
+                ->values()
+                ->all(),
+            'branch_names' => $requestedLines
+                ->pluck('order.branch.name')
+                ->filter(fn ($v) => $v !== null && trim((string) $v) !== '')
+                ->map(fn ($v) => (string) $v)
+                ->unique()
+                ->sort(SORT_NATURAL | SORT_FLAG_CASE)
+                ->values()
+                ->all(),
+        ];
+
+        $filteredLines = $requestedLines->filter(function (OrderLine $line) use ($goldType, $itemName, $branchName) {
+            if ($goldType !== '' && (string) ($line->product?->gold_type ?? '') !== $goldType) {
+                return false;
+            }
+            if ($itemName !== '' && (string) ($line->product?->item_name ?? '') !== $itemName) {
+                return false;
+            }
+            if ($branchName !== '' && (string) ($line->order?->branch?->name ?? '') !== $branchName) {
+                return false;
+            }
+            return true;
+        });
+
         $grouped = [];
 
-        foreach ($requestedLines as $line) {
+        foreach ($filteredLines as $line) {
             $qty = $line->effectiveQty();
             $grams = $line->estimatedGrams();
             $quoteCount = $line->requestedOrders->count();
@@ -199,9 +246,13 @@ class OrderApprovalController extends Controller
         return Inertia::render('Orders/ApprovalList', [
             'queue' => $queue,
             'groupBy' => $groupBy,
+            'filterOptions' => $filterOptions,
             'filters' => [
                 'search' => $search,
                 'group_by' => $groupBy,
+                'gold_type' => $goldType,
+                'item_name' => $itemName,
+                'branch_name' => $branchName,
             ],
         ]);
     }
@@ -378,10 +429,22 @@ class OrderApprovalController extends Controller
                 'id' => $line->id,
                 'order_id' => $line->order_id,
                 'order_number' => $order?->order_number ?: "Order #{$line->order_id}",
+                'order_status_id' => (int) ($order?->status_id ?? 3),
+                'order_quality_id' => $order?->quality_id,
+                'order_design_id' => $order?->design_id,
                 'branch_name' => $order?->branch?->name ?? '-',
                 'order_lines_approved' => $approvedOrderLines,
                 'order_lines_total' => $totalOrderLines,
                 'product_id' => $line->product_id,
+                'product' => $line->product ? [
+                    'id' => $line->product->id,
+                    'odoo_reference' => $line->product->odoo_reference,
+                    'product_name' => $line->product->product_name,
+                    'gold_type' => $line->product->gold_type,
+                    'category' => $line->product->category,
+                ] : null,
+                'product_name_snapshot' => $line->product_name_snapshot,
+                'line_status' => $line->line_status,
                 'can_reassign_product' => (
                     $line->product_id === null
                     || $line->product?->source_product_key === 'LEGACY-UNMAPPED'
@@ -401,8 +464,27 @@ class OrderApprovalController extends Controller
                 'confirmed_qty' => (int) ($line->confirmed_qty ?? $line->requested_qty ?? $line->qty ?? 0),
                 'preselected_supplier_product_id' => $preselectedSpId,
                 'supplier_options' => $requestedQuotes->values(),
+                'requested_orders' => $line->requestedOrders->values()->all(),
+                'approved_order' => $line->approvedOrder,
             ];
         })->values();
+
+        $productIds = $lines->pluck('product_id')->filter()->unique()->values()->all();
+        $supplierProducts = SupplierProduct::query()
+            ->where(fn ($q) => $q->whereNull('is_reject')->orWhere('is_reject', false))
+            ->when(!empty($productIds), function ($q) use ($productIds) {
+                $q->where(function ($sub) use ($productIds) {
+                    $sub->whereIn('product_id', $productIds)->orWhereNull('product_id');
+                });
+            })
+            ->with(['supplier:id,name', 'product:id,odoo_reference,product_name'])
+            ->latest()
+            ->limit(250)
+            ->get();
+
+        $suppliers = Supplier::orderBy('name')->get(['id', 'name']);
+        $qualities = Quality::orderBy('name')->get(['id', 'name']);
+        $designs = Design::orderBy('name')->get(['id', 'name']);
 
         $users = User::query()
             ->with(['department:id,name', 'officePosition:id,name'])
@@ -436,6 +518,14 @@ class OrderApprovalController extends Controller
             'activeTodoTask' => $todoCtx['activeTodoTask'],
             'users' => $users,
             'todoStatuses' => TodoStatus::orderBy('id')->get(['id', 'status', 'color_code']),
+            'suppliers' => $suppliers,
+            'qualities' => $qualities,
+            'designs' => $designs,
+            'supplierProducts' => $supplierProducts,
+            'products' => Product::orderBy('product_name')
+                ->limit(250)
+                ->get(['id', 'odoo_reference', 'product_name', 'item_name', 'length', 'image_path', 'details', 'category', 'gold_type']),
+            'productFilterOptions' => Product::filterOptions(),
         ]);
     }
 

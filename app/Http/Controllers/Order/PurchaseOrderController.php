@@ -4,12 +4,15 @@ namespace App\Http\Controllers\Order;
 
 use App\Http\Controllers\Controller;
 use App\Models\ApprovedOrder;
+use App\Models\Design;
 use App\Models\Order;
 use App\Models\OrderHistory;
 use App\Models\OrderLine;
 use App\Models\OrderLineQtyHistory;
 use App\Models\ProductMovement;
+use App\Models\Quality;
 use App\Models\Supplier;
+use App\Models\SupplierProduct;
 use App\Models\SupplierPurchaseOrder;
 use App\Models\TodoCreationRule;
 use App\Models\TodoStatus;
@@ -179,9 +182,136 @@ class PurchaseOrderController extends Controller
             ->sortBy(fn ($item) => $item['date'] ? "0_{$item['date']}" : '1_unscheduled')
             ->values();
 
+        // Tab: Pending Supplier Attachment (status_id = 2, Confirmed orders waiting for supplier quotes)
+        $user = $request->user();
+        $status2Lines = OrderLine::query()
+            ->where(fn ($q) => $q->whereNull('line_status')->orWhereNotIn('line_status', ['closed', 'canceled']))
+            ->whereHas('order', fn ($q) => $q->where('status_id', 2)->where('is_scheduled', false))
+            ->with([
+                'order:id,order_number,branch_id,status_id,quality_id,design_id,is_scheduled,created_at',
+                'order.branch:id,name',
+                'order.lines:id,order_id',
+                'order.lines.requestedOrders:id,order_line_id',
+                'order.lines.approvedOrder:id,order_line_id',
+                'order.todoReferences.todo.status',
+                'product:id,odoo_reference,product_name,item_name,gold_type,category,length,image_path',
+                'requestedOrders.supplierProduct.supplier:id,name',
+                'approvedOrder.supplierProduct.supplier:id,name',
+            ])
+            ->orderByDesc('order_id')
+            ->orderBy('id')
+            ->get();
+
+        $canRequestPerm = (bool) ($user && $user->can('order.request'));
+        $todoCtxCache = [];
+
+        $pendingAttachmentLines = $status2Lines->map(function (OrderLine $line) use ($user, $canRequestPerm, &$todoCtxCache) {
+            $order = $line->order;
+            $orderId = (int) $line->order_id;
+            $orderLines = $order?->lines ?? collect();
+            $totalLines = $orderLines->count();
+            $mappedLines = $orderLines->filter(
+                fn (OrderLine $l) => $l->approvedOrder !== null || $l->requestedOrders->isNotEmpty()
+            )->count();
+
+            $hasOpenTodo = $order?->todoReferences
+                ?->pluck('todo')
+                ?->contains(fn ($t) => $t && !$t->isClosed()) ?? false;
+
+            $canActViaTodo = false;
+            if ($hasOpenTodo && $order) {
+                if (!array_key_exists($orderId, $todoCtxCache)) {
+                    $todoCtxCache[$orderId] = $this->todoModuleContext->resolveForModel($order, $user);
+                }
+                $activeTodo = $todoCtxCache[$orderId]['activeTodo'] ?? null;
+                $canActViaTodo = (bool) (
+                    $activeTodo
+                    && empty($activeTodo['is_closed'])
+                    && (!empty($activeTodo['is_resolver']) || !empty($activeTodo['can_approve']))
+                );
+            }
+
+            $canMapSupplier = (bool) ($canRequestPerm || $canActViaTodo);
+            $canRequest = $hasOpenTodo ? $canActViaTodo : $canRequestPerm;
+
+            return [
+                'id' => $line->id,
+                'order_id' => $orderId,
+                'order_number' => $order?->order_number ?: "Order #{$orderId}",
+                'order_status_id' => (int) ($order?->status_id ?? 2),
+                'order_quality_id' => $order?->quality_id,
+                'order_design_id' => $order?->design_id,
+                'order_created_at' => $order?->created_at?->format('Y-m-d'),
+                'branch_name' => $order?->branch?->name ?? '-',
+                'product_id' => $line->product_id,
+                'product' => $line->product ? [
+                    'id' => $line->product->id,
+                    'odoo_reference' => $line->product->odoo_reference,
+                    'product_name' => $line->product->product_name,
+                    'item_name' => $line->product->item_name,
+                    'gold_type' => $line->product->gold_type,
+                    'category' => $line->product->category,
+                    'length' => $line->product->length,
+                    'image_path' => $line->product->image_path,
+                ] : null,
+                'odoo_reference_snapshot' => $line->odoo_reference_snapshot,
+                'product_name_snapshot' => $line->product_name_snapshot,
+                'odoo_reference' => $line->odoo_reference_snapshot ?? $line->product?->odoo_reference,
+                'product_name' => $line->product_name_snapshot ?? $line->product?->product_name ?? 'Product',
+                'item_name' => $line->product?->item_name,
+                'gold_type' => $line->product?->gold_type,
+                'category' => $line->product?->category,
+                'length' => $line->product?->length,
+                'image_path' => $line->product?->image_path,
+                'product_detail' => $line->product_detail,
+                'weight_min' => $line->weight_min !== null ? (float) $line->weight_min : null,
+                'weight_max' => $line->weight_max !== null ? (float) $line->weight_max : null,
+                'size_min' => $line->size_min,
+                'size_max' => $line->size_max,
+                'note' => $line->note,
+                'counter_stock' => (int) ($line->counter_stock ?? 0),
+                'sell_rate' => (float) ($line->sell_rate ?? 0),
+                'requested_qty' => (int) ($line->requested_qty ?? $line->qty ?? 0),
+                'confirmed_qty' => (int) ($line->confirmed_qty ?? $line->requested_qty ?? $line->qty ?? 0),
+                'line_status' => $line->line_status,
+                'requested_orders' => $line->requestedOrders->values()->all(),
+                'approved_order' => $line->approvedOrder,
+                'order_total_lines' => $totalLines,
+                'order_mapped_lines' => $mappedLines,
+                'order_all_lines_mapped' => $totalLines > 0 && $mappedLines === $totalLines,
+                'has_open_todo' => $hasOpenTodo,
+                'can_map_supplier' => $canMapSupplier,
+                'can_request' => $canRequest,
+            ];
+        })->values();
+
+        $attachmentProductIds = $status2Lines->pluck('product_id')->filter()->unique()->values()->all();
+        $supplierProducts = SupplierProduct::query()
+            ->where(fn ($q) => $q->whereNull('is_reject')->orWhere('is_reject', false))
+            ->when(!empty($attachmentProductIds), function ($q) use ($attachmentProductIds) {
+                $q->where(function ($sub) use ($attachmentProductIds) {
+                    $sub->whereIn('product_id', $attachmentProductIds)->orWhereNull('product_id');
+                });
+            })
+            ->with(['supplier:id,name', 'product:id,odoo_reference,product_name'])
+            ->latest()
+            ->limit(250)
+            ->get();
+
+        $suppliers = Supplier::orderBy('name')->get(['id', 'name']);
+        $qualities = Quality::orderBy('name')->get(['id', 'name']);
+        $designs = Design::orderBy('name')->get(['id', 'name']);
+        $todoStatuses = TodoStatus::orderBy('id')->get(['id', 'status', 'color_code']);
+
         return Inertia::render('Orders/PurchaseList', [
             'supplierQueue' => $supplierQueue,
             'issuedSpos' => $issuedSpos,
+            'pendingAttachmentLines' => $pendingAttachmentLines,
+            'suppliers' => $suppliers,
+            'qualities' => $qualities,
+            'designs' => $designs,
+            'supplierProducts' => $supplierProducts,
+            'todoStatuses' => $todoStatuses,
             'orderedSummary' => [
                 'spo_count' => $issuedSpos->count(),
                 'total_qty' => $orderedTotalQty,
@@ -192,6 +322,96 @@ class PurchaseOrderController extends Controller
                 'search' => $search,
                 'tab' => $request->query('tab', 'pending'),
             ],
+        ]);
+    }
+
+    /**
+     * Advance a Status 2 (Confirmed) order to Status 3 (Requested) from the Pending Supplier Attachment tab.
+     * Supports both Todo-driven workflows (returns `ready_todo` for GlobalTodoModal) and direct transitions.
+     */
+    public function requestOrder(Request $request, Order $order): JsonResponse
+    {
+        $user = $request->user();
+        $order->load(['lines.requestedOrders', 'lines.approvedOrder', 'todoReferences.todo.status']);
+
+        if ($order->is_scheduled || (int) $order->status_id !== 2) {
+            return response()->json([
+                'message' => 'Only active Confirmed (Status #2) orders can be requested here.',
+            ], 422);
+        }
+
+        if ($order->lines->isNotEmpty()) {
+            $allMapped = $order->lines->every(
+                fn (OrderLine $l) => $l->approvedOrder !== null || $l->requestedOrders->isNotEmpty()
+            );
+            if (!$allMapped) {
+                return response()->json([
+                    'message' => 'Please attach available supplier(s) to all order lines before requesting.',
+                ], 422);
+            }
+        }
+
+        $hasOpenTodo = $order->todoReferences
+            ->pluck('todo')
+            ->contains(fn ($t) => $t && !$t->isClosed());
+
+        if ($hasOpenTodo) {
+            $todoCtx = $this->todoModuleContext->resolveForModel($order, $user);
+            $activeTodo = $todoCtx['activeTodo'] ?? null;
+            if ($activeTodo && empty($activeTodo['is_closed']) && (!empty($activeTodo['is_resolver']) || !empty($activeTodo['can_approve']))) {
+                return response()->json([
+                    'message' => 'Complete the assigned Todo to submit this order to Requested.',
+                    'ready_todo' => [
+                        'order_id' => $order->id,
+                        'order_number' => $order->order_number ?: "Order #{$order->id}",
+                        'activeTodo' => $activeTodo,
+                        'activeTodoTask' => $todoCtx['activeTodoTask'] ?? null,
+                    ],
+                ]);
+            }
+
+            return response()->json([
+                'message' => 'This order has an active Todo task assigned to another user.',
+            ], 422);
+        }
+
+        if (!$user || !$user->can('order.request')) {
+            abort(403, "Permission 'order.request' is required to request this order.");
+        }
+
+        $remark = trim((string) $request->input('remark', ''));
+
+        DB::transaction(function () use ($order, $user, $remark) {
+            $order->update([
+                'status_id' => 3,
+                'validator_remark' => $remark !== '' ? $remark : $order->validator_remark,
+                'validated_by_user_id' => $user->id,
+                'validated_at' => now(),
+            ]);
+
+            OrderHistory::create([
+                'order_id' => $order->id,
+                'user_id' => $user->id,
+                'status_id' => 3,
+                'content' => "Status changed from #2 to #3 (Requested) by {$user->name}.",
+                'validator_remark' => $remark !== '' ? $remark : null,
+            ]);
+
+            $this->ruleEngine->triggerForModel(
+                $order->fresh(),
+                'state_change',
+                [
+                    'from_status_id' => 2,
+                    'to_status_id' => 3,
+                    'status_id' => 3,
+                ],
+                $user
+            );
+        });
+
+        return response()->json([
+            'message' => ($order->order_number ?: "Order #{$order->id}") . ' moved to Requested.',
+            'new_status_id' => 3,
         ]);
     }
 
