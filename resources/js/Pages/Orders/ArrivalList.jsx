@@ -69,7 +69,21 @@ export default function ArrivalList({
     const [receivedBranchId, setReceivedBranchId] = useState(defaults.received_branch_id || '');
     const [receivedLocationId, setReceivedLocationId] = useState(defaults.received_location_id || '');
     const [remark, setRemark] = useState(defaults.remark || '');
-    const [formLines, setFormLines] = useState([createEmptyArrivalLine()]);
+    const [formLines, setFormLines] = useState(() => {
+        if (Array.isArray(defaults.lines) && defaults.lines.length > 0) {
+            return defaults.lines.map((l, idx) => ({
+                key: `prefill-${idx}-${Date.now()}`,
+                product_id: l.product_id || '',
+                product: l.product || null,
+                weight_min: l.weight_min ?? '',
+                weight_max: l.weight_max ?? '',
+                arrived_qty: l.arrived_qty ?? 1,
+                return_qty: l.return_qty ?? 0,
+                note: l.note || '',
+            }));
+        }
+        return [createEmptyArrivalLine()];
+    });
     const [submittingForm, setSubmittingForm] = useState(false);
 
     // Order Mapping Right Drawer state
@@ -510,10 +524,17 @@ export default function ArrivalList({
 
                         {/* Arrival Product Lines Card */}
                         <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
-                            <div className="px-5 py-3.5 border-b border-stone-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                                <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                                    Arrived Products ({formLines.length})
-                                </span>
+                            <div className="px-5 py-3.5 border-b border-stone-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                                        Arrived Products ({formLines.length})
+                                    </span>
+                                    {defaults.spo_number && Array.isArray(defaults.lines) && defaults.lines.length > 0 && (
+                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60">
+                                            Prefilled from {defaults.spo_number}
+                                        </span>
+                                    )}
+                                </div>
                                 <AppButton
                                     type="button"
                                     variant="outline"

@@ -15,6 +15,7 @@ use App\Models\ProductArrivalLine;
 use App\Models\ProductArrivalOrderMapping;
 use App\Models\ProductMovement;
 use App\Models\Supplier;
+use App\Models\SupplierPurchaseOrder;
 use App\Services\Todo\TodoModuleContextService;
 use App\Services\Todo\TodoRuleEngineService;
 use Illuminate\Http\JsonResponse;
@@ -130,6 +131,67 @@ class OrderArrivalController extends Controller
         $tab = $request->query('tab') === 'form' ? 'form' : 'list';
         $prefillSupplierId = $request->query('supplier_id') ? (string) ((int) $request->query('supplier_id')) : '';
         $prefillSpo = trim((string) $request->query('spo', ''));
+        $prefillSpoId = $request->query('spo_id') ? (int) $request->query('spo_id') : null;
+        $prefillLines = [];
+
+        if ($prefillSpoId) {
+            $spo = SupplierPurchaseOrder::query()
+                ->with([
+                    'lines' => fn ($q) => $q->where(fn ($sub) => $sub->whereNull('line_status')->orWhereNotIn('line_status', ['closed', 'canceled'])),
+                    'lines.product:id,odoo_reference,product_name,item_name,length,image_path,details,category,gold_type',
+                ])
+                ->find($prefillSpoId);
+
+            if ($spo) {
+                if ($prefillSupplierId === '' && $spo->supplier_id) {
+                    $prefillSupplierId = (string) $spo->supplier_id;
+                }
+                if ($prefillSpo === '' && $spo->spo_number) {
+                    $prefillSpo = (string) $spo->spo_number;
+                }
+
+                // Group SPO lines by (product_id, weight_min, weight_max) to prefill arrival lines cleanly
+                $grouped = [];
+                foreach ($spo->lines as $ol) {
+                    if (!$ol->product_id || !$ol->product) {
+                        continue;
+                    }
+                    $orderedQty = (int) ($ol->ordered_qty ?? $ol->approved_qty ?? $ol->qty ?? 1);
+                    $alreadyArrived = (int) ($ol->arrived_qty ?? 0);
+                    $remainingToArrive = max(0, $orderedQty - $alreadyArrived);
+                    $qtyToPrefill = $remainingToArrive > 0 ? $remainingToArrive : max(1, $orderedQty);
+
+                    $wMin = $ol->weight_min !== null ? (float) $ol->weight_min : null;
+                    $wMax = $ol->weight_max !== null ? (float) $ol->weight_max : null;
+                    $groupKey = $ol->product_id . '|' . ($wMin ?? '') . '|' . ($wMax ?? '');
+
+                    if (!isset($grouped[$groupKey])) {
+                        $grouped[$groupKey] = [
+                            'product_id' => $ol->product_id,
+                            'product' => $ol->product->only([
+                                'id',
+                                'odoo_reference',
+                                'product_name',
+                                'item_name',
+                                'length',
+                                'image_path',
+                                'details',
+                                'category',
+                                'gold_type',
+                            ]),
+                            'weight_min' => $wMin !== null ? (string) $wMin : '',
+                            'weight_max' => $wMax !== null ? (string) $wMax : '',
+                            'arrived_qty' => 0,
+                            'return_qty' => 0,
+                            'note' => '',
+                        ];
+                    }
+                    $grouped[$groupKey]['arrived_qty'] += $qtyToPrefill;
+                }
+
+                $prefillLines = array_values($grouped);
+            }
+        }
 
         return Inertia::render('Orders/ArrivalList', [
             'arrivalLines' => $arrivalLines,
@@ -144,6 +206,8 @@ class OrderArrivalController extends Controller
                 'received_location_id' => $user?->location_id ? (string) $user->location_id : '',
                 'supplier_id' => $prefillSupplierId,
                 'remark' => $prefillSpo !== '' ? "SPO: {$prefillSpo}" : '',
+                'spo_number' => $prefillSpo,
+                'lines' => $prefillLines,
             ],
             'filters' => [
                 'search' => $search,
