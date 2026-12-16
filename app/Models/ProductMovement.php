@@ -15,6 +15,7 @@ class ProductMovement extends Model
     public const TYPE_DIRECT_ARRIVAL = 'direct_arrival';
     public const TYPE_CLOSED = 'closed';
     public const TYPE_RETURNED = 'returned';
+    public const TYPE_TRANSFER = 'transfer';
     public const TYPE_ADJUSTMENT = 'adjustment';
 
     protected $guarded = [];
@@ -51,6 +52,26 @@ class ProductMovement extends Model
     public function department(): BelongsTo
     {
         return $this->belongsTo(Department::class);
+    }
+
+    public function location(): BelongsTo
+    {
+        return $this->belongsTo(Location::class);
+    }
+
+    public function fromLocation(): BelongsTo
+    {
+        return $this->belongsTo(Location::class, 'from_location_id');
+    }
+
+    public function toLocation(): BelongsTo
+    {
+        return $this->belongsTo(Location::class, 'to_location_id');
+    }
+
+    public function arrivalLine(): BelongsTo
+    {
+        return $this->belongsTo(ProductArrivalLine::class, 'product_arrival_line_id');
     }
 
     public function user(): BelongsTo

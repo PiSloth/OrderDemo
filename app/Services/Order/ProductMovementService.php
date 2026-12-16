@@ -2,8 +2,10 @@
 
 namespace App\Services\Order;
 
+use App\Models\Location;
 use App\Models\Order;
 use App\Models\OrderLine;
+use App\Models\ProductArrivalOrderMapping;
 use App\Models\ProductMovement;
 use App\Models\User;
 use Illuminate\Support\Collection;
@@ -58,7 +60,83 @@ class ProductMovementService
             ]));
         }
 
+        if ($movementType === ProductMovement::TYPE_CLOSED) {
+            $this->transferMappedArrivalsOnOrderClose($order, $actor, $remark);
+        }
+
         return $created;
+    }
+
+    /**
+     * When an order finishes Close state (Status 7), automatically transfer all mapped
+     * arrival stock from the received warehouse/location to the requester's branch location.
+     */
+    public function transferMappedArrivalsOnOrderClose(
+        Order $order,
+        ?User $actor = null,
+        ?string $remark = null
+    ): void {
+        $mappings = ProductArrivalOrderMapping::query()
+            ->where('order_id', $order->id)
+            ->whereNull('transferred_at')
+            ->with([
+                'arrivalLine.arrival.receivedLocation:id,name',
+                'arrivalLine.arrival.receivedBranch:id,name',
+                'orderLine',
+            ])
+            ->get();
+
+        if ($mappings->isEmpty()) {
+            return;
+        }
+
+        $order->loadMissing(['branch:id,name', 'user:id,location_id']);
+        $requesterBranchName = $order->branch?->name ?? 'Requester Branch';
+
+        // Resolve destination location: requester user's location or a Location matching the branch name
+        $toLocationId = $order->user?->location_id;
+        if (!$toLocationId && $order->branch?->name) {
+            $toLocationId = Location::where('name', $order->branch->name)->value('id');
+        }
+
+        foreach ($mappings as $mapping) {
+            $line = $mapping->orderLine;
+            $arrival = $mapping->arrivalLine?->arrival;
+            $fromLocationId = $arrival?->received_location_id;
+            $fromLocationName = $arrival?->receivedLocation?->name
+                ?? $arrival?->receivedBranch?->name
+                ?? 'Warehouse';
+
+            if ($line?->product_id && $mapping->mapped_qty > 0) {
+                $avgWeight = ((float) ($line->weight_min ?? 0) + (float) ($line->weight_max ?? 0)) / 2.0;
+                ProductMovement::create([
+                    'product_id' => $line->product_id,
+                    'order_id' => $order->id,
+                    'order_line_id' => $line->id,
+                    'product_arrival_line_id' => $mapping->product_arrival_line_id,
+                    'branch_id' => $order->branch_id,
+                    'department_id' => $order->department_id,
+                    'location_id' => $toLocationId,
+                    'from_location_id' => $fromLocationId,
+                    'to_location_id' => $toLocationId,
+                    'movement_type' => ProductMovement::TYPE_TRANSFER,
+                    'qty' => (int) $mapping->mapped_qty,
+                    'weight_min' => $line->weight_min,
+                    'weight_max' => $line->weight_max,
+                    'actual_weight_g' => round($avgWeight * (int) $mapping->mapped_qty, 3),
+                    'occurred_at' => now(),
+                    'user_id' => $actor?->id,
+                    'remark' => "Transferred from {$fromLocationName} to {$requesterBranchName} on Order Close (" . ($order->order_number ?: "Order #{$order->id}") . ')' . ($remark ? " — {$remark}" : ''),
+                ]);
+            }
+
+            $mapping->update([
+                'transferred_qty' => (int) $mapping->mapped_qty,
+                'transferred_at' => now(),
+                'transferred_to_branch_id' => $order->branch_id,
+                'transferred_to_location_id' => $toLocationId,
+            ]);
+        }
     }
 
     /**

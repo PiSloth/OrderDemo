@@ -1,0 +1,1173 @@
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { Link, router } from '@inertiajs/react';
+import axios from 'axios';
+import toast from 'react-hot-toast';
+import { AppLayout } from '../../Layouts/AppLayout';
+import { AppButton } from '../../Components/UI/AppButton';
+import { ProductSelect } from '../../Components/UI/ProductSelect';
+import {
+    ArrowRightLeft,
+    Building2,
+    Calendar,
+    CheckCircle2,
+    Copy,
+    Link2,
+    Loader2,
+    MapPin,
+    Package,
+    Plus,
+    RefreshCw,
+    Search,
+    Trash2,
+    Truck,
+    X,
+} from 'lucide-react';
+
+function createEmptyArrivalLine() {
+    return {
+        key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        product_id: '',
+        product: null,
+        weight_min: '',
+        weight_max: '',
+        arrived_qty: 1,
+        return_qty: 0,
+        note: '',
+    };
+}
+
+function formatGramRange(minW, maxW) {
+    if (minW === null || minW === undefined || minW === '') {
+        if (maxW === null || maxW === undefined || maxW === '') return '—';
+        return `${maxW} g`;
+    }
+    if (maxW === null || maxW === undefined || maxW === '' || Number(minW) === Number(maxW)) {
+        return `${minW} g`;
+    }
+    return `${minW} – ${maxW} g`;
+}
+
+export default function ArrivalList({
+    arrivalLines = [],
+    suppliers = [],
+    branches = [],
+    locations = [],
+    products = [],
+    productFilterOptions = null,
+    defaults = {},
+    filters = {},
+}) {
+    const [activeTab, setActiveTab] = useState('list'); // 'list' | 'form'
+    const [search, setSearch] = useState(filters.search || '');
+
+    // New Arrival Form state
+    const [supplierId, setSupplierId] = useState('');
+    const [arrivalDate, setArrivalDate] = useState(
+        defaults.arrival_date || new Date().toISOString().slice(0, 10)
+    );
+    const [receivedBranchId, setReceivedBranchId] = useState(defaults.received_branch_id || '');
+    const [receivedLocationId, setReceivedLocationId] = useState(defaults.received_location_id || '');
+    const [remark, setRemark] = useState('');
+    const [formLines, setFormLines] = useState([createEmptyArrivalLine()]);
+    const [submittingForm, setSubmittingForm] = useState(false);
+
+    // Order Mapping Right Drawer state
+    const [mappingArrivalLineId, setMappingArrivalLineId] = useState(null);
+    const [eligibleOrders, setEligibleOrders] = useState([]);
+    const [loadingEligible, setLoadingEligible] = useState(false);
+    const [mapQtyByOrderLine, setMapQtyByOrderLine] = useState({});
+    const [mappingOrderLineId, setMappingOrderLineId] = useState(null);
+    const [unmappingId, setUnmappingId] = useState(null);
+
+    const activeArrivalLine = useMemo(
+        () => arrivalLines.find((l) => l.id === mappingArrivalLineId) || null,
+        [arrivalLines, mappingArrivalLineId]
+    );
+
+    useEffect(() => {
+        if (search === (filters.search || '')) return;
+        const timer = setTimeout(() => {
+            router.get(
+                '/order/arrivals',
+                search ? { search } : {},
+                { preserveState: true, replace: true }
+            );
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [search, filters.search]);
+
+    const loadEligibleOrders = useCallback(async (arrivalLineId, remainingOverride = null) => {
+        if (!arrivalLineId) return;
+        setLoadingEligible(true);
+        try {
+            const res = await axios.get(`/order/arrivals/lines/${arrivalLineId}/eligible-orders`);
+            const orderLines = res.data?.order_lines || [];
+            const remaining =
+                remainingOverride !== null
+                    ? remainingOverride
+                    : Number(res.data?.arrival_line?.remaining_qty ?? 0);
+
+            setEligibleOrders(orderLines);
+            setMapQtyByOrderLine((prev) => {
+                const next = { ...prev };
+                orderLines.forEach((ol) => {
+                    const suggested = Math.max(
+                        1,
+                        Math.min(remaining > 0 ? remaining : 1, ol.remaining_needed > 0 ? ol.remaining_needed : ol.target_qty || 1)
+                    );
+                    next[ol.id] = remaining > 0 ? Math.min(suggested, remaining) : 0;
+                });
+                return next;
+            });
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to load eligible order lines.');
+            setEligibleOrders([]);
+        } finally {
+            setLoadingEligible(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (!mappingArrivalLineId) return;
+        loadEligibleOrders(mappingArrivalLineId);
+    }, [mappingArrivalLineId, loadEligibleOrders]);
+
+    useEffect(() => {
+        if (!mappingArrivalLineId) return;
+        const onKey = (e) => {
+            if (e.key === 'Escape') setMappingArrivalLineId(null);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [mappingArrivalLineId]);
+
+    const summary = useMemo(() => {
+        let totalArrived = 0;
+        let totalMapped = 0;
+        let totalReturn = 0;
+        arrivalLines.forEach((l) => {
+            totalArrived += Number(l.arrived_qty || 0);
+            totalMapped += Number(l.mapped_qty || 0);
+            totalReturn += Number(l.return_qty || 0);
+        });
+        return {
+            lineCount: arrivalLines.length,
+            totalArrived,
+            totalMapped,
+            totalRemaining: Math.max(0, totalArrived - totalMapped),
+            totalReturn,
+        };
+    }, [arrivalLines]);
+
+    const updateFormLine = (key, patch) => {
+        setFormLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+    };
+
+    const duplicateFormLine = (line) => {
+        setFormLines((prev) => [
+            ...prev,
+            {
+                ...line,
+                key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            },
+        ]);
+    };
+
+    const removeFormLine = (key) => {
+        setFormLines((prev) => (prev.length <= 1 ? prev : prev.filter((l) => l.key !== key)));
+    };
+
+    const handleSubmitArrival = async (e) => {
+        e.preventDefault();
+        if (!supplierId) {
+            toast.error('Please select a supplier.');
+            return;
+        }
+        if (!receivedBranchId || !receivedLocationId) {
+            toast.error('Please select received branch and location.');
+            return;
+        }
+
+        const invalidLine = formLines.find(
+            (l) => !l.product_id || Number(l.arrived_qty || 0) < 1 || Number(l.return_qty || 0) > Number(l.arrived_qty || 0)
+        );
+        if (invalidLine) {
+            toast.error('Each line requires a product, Arrived Qty >= 1, and Return Qty <= Arrived Qty.');
+            return;
+        }
+
+        setSubmittingForm(true);
+        try {
+            const payload = {
+                supplier_id: Number(supplierId),
+                arrival_date: arrivalDate,
+                received_branch_id: Number(receivedBranchId),
+                received_location_id: Number(receivedLocationId),
+                remark: remark.trim() || null,
+                lines: formLines.map((l) => ({
+                    product_id: Number(l.product_id),
+                    weight_min: l.weight_min === '' ? null : Number(l.weight_min),
+                    weight_max: l.weight_max === '' ? null : Number(l.weight_max),
+                    arrived_qty: Number(l.arrived_qty),
+                    return_qty: Number(l.return_qty || 0),
+                    note: l.note.trim() || null,
+                })),
+            };
+
+            const res = await axios.post('/order/arrivals', payload);
+            toast.success(res.data?.message || 'Arrival recorded.');
+            setRemark('');
+            setFormLines([createEmptyArrivalLine()]);
+            setActiveTab('list');
+            router.reload({ preserveScroll: true });
+        } catch (err) {
+            const msg =
+                err.response?.data?.message ||
+                Object.values(err.response?.data?.errors || {}).flat()[0] ||
+                'Failed to record arrival.';
+            toast.error(msg);
+        } finally {
+            setSubmittingForm(false);
+        }
+    };
+
+    const handleMapOrderLine = async (orderLine) => {
+        if (!activeArrivalLine || mappingOrderLineId !== null) return;
+        const remaining = Number(activeArrivalLine.remaining_qty || 0);
+        const qty = Number(mapQtyByOrderLine[orderLine.id] || 0);
+
+        if (remaining <= 0) {
+            toast.error('No remaining arrival qty available to map.');
+            return;
+        }
+        if (qty <= 0) {
+            toast.error('Please enter a valid quantity to map.');
+            return;
+        }
+        if (qty > remaining) {
+            toast.error(`Cannot exceed remaining arrival qty (${remaining} pcs).`);
+            return;
+        }
+
+        setMappingOrderLineId(orderLine.id);
+        try {
+            const res = await axios.post(`/order/arrivals/lines/${activeArrivalLine.id}/map`, {
+                order_line_id: orderLine.id,
+                mapped_qty: qty,
+            });
+            toast.success(res.data?.message || 'Mapped to order line.');
+            const nextRemaining = Math.max(0, remaining - qty);
+            await loadEligibleOrders(activeArrivalLine.id, nextRemaining);
+            router.reload({ preserveScroll: true });
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to map arrival to order line.');
+        } finally {
+            setMappingOrderLineId(null);
+        }
+    };
+
+    const handleUnmap = async (mappingId) => {
+        if (unmappingId !== null) return;
+        setUnmappingId(mappingId);
+        try {
+            const res = await axios.delete(`/order/arrivals/mappings/${mappingId}`);
+            toast.success(res.data?.message || 'Mapping removed.');
+            if (mappingArrivalLineId) {
+                await loadEligibleOrders(mappingArrivalLineId);
+            }
+            router.reload({ preserveScroll: true });
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to remove mapping.');
+        } finally {
+            setUnmappingId(null);
+        }
+    };
+
+    return (
+        <AppLayout
+            title="Order Arrivals"
+            fullWidth
+            header={
+                <div className="min-w-0">
+                    <h1 className="text-base sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
+                        Arrivals &amp; Order Fulfillment Mapping
+                    </h1>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                        Record warehouse arrivals, map arrived quantities to branch orders, and transfer to requester branch on order close.
+                    </p>
+                </div>
+            }
+            actions={
+                <div className="flex items-center gap-2">
+                    <div className="relative hidden sm:block w-56 lg:w-64">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                            type="text"
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            placeholder="Search arrival, supplier, product..."
+                            className="w-full h-9 pl-8 pr-7 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                        />
+                        {search && (
+                            <button
+                                type="button"
+                                onClick={() => setSearch('')}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                            >
+                                <X className="w-3.5 h-3.5" />
+                            </button>
+                        )}
+                    </div>
+                    <AppButton
+                        variant={activeTab === 'form' ? 'outline' : 'primary'}
+                        size="sm"
+                        leftIcon={<Plus className="w-3.5 h-3.5" />}
+                        onClick={() => setActiveTab((t) => (t === 'form' ? 'list' : 'form'))}
+                    >
+                        {activeTab === 'form' ? 'View Arrivals' : 'Record Arrival'}
+                    </AppButton>
+                    <AppButton
+                        variant="outline"
+                        size="sm"
+                        iconOnlyOnMobile
+                        title="Refresh"
+                        aria-label="Refresh"
+                        leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                        onClick={() => router.reload()}
+                    >
+                        Refresh
+                    </AppButton>
+                </div>
+            }
+        >
+            <div className="space-y-5">
+                {/* Summary Strip */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+                        <div className="text-xs text-slate-500 flex items-center gap-1.5">
+                            <Package className="w-4 h-4 text-indigo-500" />
+                            Arrival Lines
+                        </div>
+                        <div className="mt-1.5 text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                            {summary.lineCount}
+                        </div>
+                    </div>
+                    <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+                        <div className="text-xs text-slate-500 flex items-center gap-1.5">
+                            <Truck className="w-4 h-4 text-sky-500" />
+                            Total Arrived Qty
+                        </div>
+                        <div className="mt-1.5 flex items-baseline gap-2">
+                            <span className="text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                                {summary.totalArrived} pcs
+                            </span>
+                            {summary.totalReturn > 0 && (
+                                <span className="text-[11px] font-semibold text-rose-500">
+                                    ({summary.totalReturn} return)
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                    <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-white dark:bg-slate-900 p-4">
+                        <div className="text-xs text-slate-500 flex items-center gap-1.5">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                            Mapped to Orders
+                        </div>
+                        <div className="mt-1.5 text-2xl font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                            {summary.totalMapped} pcs
+                        </div>
+                    </div>
+                    <div className="rounded-2xl border border-amber-200/80 dark:border-amber-900/60 bg-white dark:bg-slate-900 p-4">
+                        <div className="text-xs text-slate-500 flex items-center gap-1.5">
+                            <Link2 className="w-4 h-4 text-amber-500" />
+                            Remaining Unmapped
+                        </div>
+                        <div className="mt-1.5 text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                            {summary.totalRemaining} pcs
+                        </div>
+                    </div>
+                </div>
+
+                {/* Tabs */}
+                <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 dark:border-slate-800">
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('list')}
+                        className={`px-4 py-2.5 text-xs font-bold border-b-2 transition ${
+                            activeTab === 'list'
+                                ? 'border-indigo-600 text-indigo-700 dark:text-indigo-300'
+                                : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                        }`}
+                    >
+                        Arrival List &amp; Order Mapping ({arrivalLines.length})
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('form')}
+                        className={`px-4 py-2.5 text-xs font-bold border-b-2 transition ${
+                            activeTab === 'form'
+                                ? 'border-indigo-600 text-indigo-700 dark:text-indigo-300'
+                                : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                        }`}
+                    >
+                        + Record New Arrival
+                    </button>
+                </div>
+
+                {activeTab === 'form' ? (
+                    <form onSubmit={handleSubmitArrival} className="space-y-5">
+                        {/* Top Header Card */}
+                        <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs space-y-4">
+                            <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                                Arrival Details
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                                <div>
+                                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        Supplier Name <span className="text-rose-500">*</span>
+                                    </label>
+                                    <select
+                                        required
+                                        value={supplierId}
+                                        onChange={(e) => setSupplierId(e.target.value)}
+                                        className="w-full h-9 px-2.5 text-xs rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                                    >
+                                        <option value="">Select supplier...</option>
+                                        {suppliers.map((s) => (
+                                            <option key={s.id} value={s.id}>
+                                                {s.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        Arrival Date <span className="text-rose-500">*</span>
+                                    </label>
+                                    <input
+                                        type="date"
+                                        required
+                                        value={arrivalDate}
+                                        onChange={(e) => setArrivalDate(e.target.value)}
+                                        className="w-full h-9 px-2.5 text-xs rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        Received Branch <span className="text-rose-500">*</span>
+                                    </label>
+                                    <select
+                                        required
+                                        value={receivedBranchId}
+                                        onChange={(e) => setReceivedBranchId(e.target.value)}
+                                        className="w-full h-9 px-2.5 text-xs rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                                    >
+                                        <option value="">Select branch...</option>
+                                        {branches.map((b) => (
+                                            <option key={b.id} value={b.id}>
+                                                {b.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        Received Location <span className="text-rose-500">*</span>
+                                    </label>
+                                    <select
+                                        required
+                                        value={receivedLocationId}
+                                        onChange={(e) => setReceivedLocationId(e.target.value)}
+                                        className="w-full h-9 px-2.5 text-xs rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                                    >
+                                        <option value="">Select location (e.g. Main Warehouse)...</option>
+                                        {locations.map((loc) => (
+                                            <option key={loc.id} value={loc.id}>
+                                                {loc.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                    Remark (Optional)
+                                </label>
+                                <input
+                                    type="text"
+                                    value={remark}
+                                    onChange={(e) => setRemark(e.target.value)}
+                                    placeholder="Delivery voucher #, batch note, etc..."
+                                    className="w-full h-9 px-3 text-xs rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                                />
+                            </div>
+                        </div>
+
+                        {/* Arrival Product Lines Card */}
+                        <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+                            <div className="px-5 py-3.5 border-b border-stone-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                                <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                                    Arrived Products ({formLines.length})
+                                </span>
+                                <AppButton
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    leftIcon={<Plus className="w-3.5 h-3.5" />}
+                                    onClick={() => setFormLines((prev) => [...prev, createEmptyArrivalLine()])}
+                                >
+                                    Add Product Line
+                                </AppButton>
+                            </div>
+
+                            <div className="overflow-x-auto">
+                                <table className="min-w-full divide-y divide-stone-200 dark:divide-slate-800 text-xs">
+                                    <thead className="bg-stone-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300">
+                                        <tr>
+                                            <th className="px-3 py-2.5 text-left font-semibold w-10">#</th>
+                                            <th className="px-3 py-2.5 text-left font-semibold min-w-[260px]">
+                                                Product Name <span className="text-rose-500">*</span>
+                                            </th>
+                                            <th className="px-3 py-2.5 text-left font-semibold min-w-[180px]">
+                                                Gram Range (g)
+                                            </th>
+                                            <th className="px-3 py-2.5 text-center font-semibold w-28">
+                                                Arrived Qty <span className="text-rose-500">*</span>
+                                            </th>
+                                            <th className="px-3 py-2.5 text-center font-semibold w-28">
+                                                Return Qty
+                                            </th>
+                                            <th className="px-3 py-2.5 text-left font-semibold min-w-[160px]">
+                                                Note
+                                            </th>
+                                            <th className="px-3 py-2.5 text-right font-semibold w-20">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-stone-100 dark:divide-slate-800">
+                                        {formLines.map((line, idx) => (
+                                            <tr key={line.key} className="align-top">
+                                                <td className="px-3 py-3 font-semibold text-slate-400 tabular-nums">
+                                                    {idx + 1}
+                                                </td>
+                                                <td className="px-3 py-2.5">
+                                                    <ProductSelect
+                                                        initialProducts={products}
+                                                        initialFilterOptions={productFilterOptions}
+                                                        value={line.product_id}
+                                                        selectedProduct={line.product}
+                                                        clearable={false}
+                                                        showFilters
+                                                        className="min-w-[240px]"
+                                                        onChange={(p) =>
+                                                            updateFormLine(line.key, {
+                                                                product_id: p?.id || '',
+                                                                product: p || null,
+                                                            })
+                                                        }
+                                                    />
+                                                </td>
+                                                <td className="px-3 py-2.5">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <input
+                                                            type="number"
+                                                            step="0.001"
+                                                            min={0}
+                                                            placeholder="Min g"
+                                                            value={line.weight_min}
+                                                            onChange={(e) =>
+                                                                updateFormLine(line.key, { weight_min: e.target.value })
+                                                            }
+                                                            className="w-20 h-9 px-2 text-xs rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 tabular-nums"
+                                                        />
+                                                        <span className="text-slate-400">–</span>
+                                                        <input
+                                                            type="number"
+                                                            step="0.001"
+                                                            min={0}
+                                                            placeholder="Max g"
+                                                            value={line.weight_max}
+                                                            onChange={(e) =>
+                                                                updateFormLine(line.key, { weight_max: e.target.value })
+                                                            }
+                                                            className="w-20 h-9 px-2 text-xs rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 tabular-nums"
+                                                        />
+                                                    </div>
+                                                </td>
+                                                <td className="px-3 py-2.5 text-center">
+                                                    <input
+                                                        type="number"
+                                                        min={1}
+                                                        required
+                                                        value={line.arrived_qty}
+                                                        onChange={(e) =>
+                                                            updateFormLine(line.key, { arrived_qty: e.target.value })
+                                                        }
+                                                        className="w-20 h-9 px-2 text-center text-xs font-bold rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50/40 dark:bg-indigo-950/30 text-indigo-800 dark:text-indigo-200 tabular-nums"
+                                                    />
+                                                </td>
+                                                <td className="px-3 py-2.5 text-center">
+                                                    <input
+                                                        type="number"
+                                                        min={0}
+                                                        max={line.arrived_qty || 0}
+                                                        value={line.return_qty}
+                                                        onChange={(e) =>
+                                                            updateFormLine(line.key, { return_qty: e.target.value })
+                                                        }
+                                                        className="w-20 h-9 px-2 text-center text-xs rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 tabular-nums"
+                                                    />
+                                                </td>
+                                                <td className="px-3 py-2.5">
+                                                    <input
+                                                        type="text"
+                                                        value={line.note}
+                                                        onChange={(e) =>
+                                                            updateFormLine(line.key, { note: e.target.value })
+                                                        }
+                                                        placeholder="Line note..."
+                                                        className="w-full h-9 px-2.5 text-xs rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+                                                    />
+                                                </td>
+                                                <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                                                    <div className="inline-flex items-center gap-1">
+                                                        <button
+                                                            type="button"
+                                                            title="Duplicate line"
+                                                            onClick={() => duplicateFormLine(line)}
+                                                            className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                                                        >
+                                                            <Copy className="w-3.5 h-3.5" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            title="Remove line"
+                                                            disabled={formLines.length <= 1}
+                                                            onClick={() => removeFormLine(line.key)}
+                                                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-30"
+                                                        >
+                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div className="px-5 py-3.5 border-t border-stone-200 dark:border-slate-800 bg-stone-50/70 dark:bg-slate-800/40 flex items-center justify-end gap-2">
+                                <AppButton
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setActiveTab('list')}
+                                >
+                                    Cancel
+                                </AppButton>
+                                <AppButton
+                                    type="submit"
+                                    variant="primary"
+                                    size="sm"
+                                    disabled={submittingForm}
+                                    leftIcon={
+                                        submittingForm ? (
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                            <CheckCircle2 className="w-3.5 h-3.5" />
+                                        )
+                                    }
+                                >
+                                    {submittingForm ? 'Saving Arrival...' : 'Save Arrival'}
+                                </AppButton>
+                            </div>
+                        </div>
+                    </form>
+                ) : arrivalLines.length === 0 ? (
+                    <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-12 text-center space-y-3">
+                        <Package className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
+                        <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                            No arrivals recorded yet
+                        </h3>
+                        <p className="text-xs text-slate-500 max-w-md mx-auto">
+                            Record incoming supplier shipments to your warehouse first, then map arrived quantities to specific branch order lines.
+                        </p>
+                        <div>
+                            <AppButton
+                                variant="primary"
+                                size="sm"
+                                leftIcon={<Plus className="w-3.5 h-3.5" />}
+                                onClick={() => setActiveTab('form')}
+                            >
+                                Record First Arrival
+                            </AppButton>
+                        </div>
+                    </div>
+                ) : (
+                    <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+                        <div className="overflow-x-auto">
+                            <table className="min-w-full divide-y divide-stone-200 dark:divide-slate-800 text-xs">
+                                <thead className="bg-stone-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300">
+                                    <tr>
+                                        <th className="px-4 py-3 text-left font-semibold">Arrival / Supplier / Location</th>
+                                        <th className="px-4 py-3 text-left font-semibold">Product &amp; Gram Range</th>
+                                        <th className="px-3 py-3 text-center font-semibold">Arrived / Return</th>
+                                        <th className="px-3 py-3 text-center font-semibold">Mapping Quota</th>
+                                        <th className="px-4 py-3 text-left font-semibold">Mapped Orders</th>
+                                        <th className="px-4 py-3 text-right font-semibold">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-stone-100 dark:divide-slate-800">
+                                    {arrivalLines.map((line) => {
+                                        const pct =
+                                            line.arrived_qty > 0
+                                                ? Math.min(100, Math.round((line.mapped_qty / line.arrived_qty) * 100))
+                                                : 0;
+
+                                        return (
+                                            <tr
+                                                key={line.id}
+                                                className="hover:bg-stone-50/70 dark:hover:bg-slate-800/40 align-top"
+                                            >
+                                                <td className="px-4 py-3 whitespace-nowrap space-y-1">
+                                                    <div className="font-bold text-indigo-700 dark:text-indigo-300">
+                                                        {line.arrival_number}
+                                                    </div>
+                                                    <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-800 dark:text-slate-200">
+                                                        <Truck className="w-3 h-3 text-slate-400" />
+                                                        <span>{line.supplier_name}</span>
+                                                    </div>
+                                                    <div className="flex items-center gap-1 text-[10px] text-slate-500">
+                                                        <Calendar className="w-3 h-3 text-slate-400" />
+                                                        <span>{line.arrival_date || '-'}</span>
+                                                    </div>
+                                                    <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 text-[10px] font-semibold">
+                                                        <MapPin className="w-3 h-3" />
+                                                        <span>
+                                                            {line.received_branch_name} · {line.received_location_name}
+                                                        </span>
+                                                    </div>
+                                                </td>
+
+                                                <td className="px-4 py-3 min-w-[240px]">
+                                                    <div className="flex items-start gap-2.5">
+                                                        {line.image_path ? (
+                                                            <img
+                                                                src={`/storage/${line.image_path}`}
+                                                                alt=""
+                                                                className="w-9 h-9 rounded-lg object-cover border border-stone-200 dark:border-slate-700 shrink-0"
+                                                            />
+                                                        ) : (
+                                                            <div className="w-9 h-9 rounded-lg bg-stone-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 shrink-0">
+                                                                <Package className="w-4 h-4" />
+                                                            </div>
+                                                        )}
+                                                        <div className="min-w-0 space-y-0.5">
+                                                            <div className="font-semibold text-slate-900 dark:text-white leading-snug">
+                                                                {line.length && (
+                                                                    <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-bold">
+                                                                        {line.length}
+                                                                    </span>
+                                                                )}
+                                                                {line.odoo_reference && (
+                                                                    <span className="text-indigo-600 dark:text-indigo-400 font-bold mr-1">
+                                                                        [{line.odoo_reference}]
+                                                                    </span>
+                                                                )}
+                                                                {line.product_name}
+                                                            </div>
+                                                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                                                                {line.gold_type && (
+                                                                    <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-semibold">
+                                                                        {line.gold_type}
+                                                                    </span>
+                                                                )}
+                                                                {line.item_name && <span>{line.item_name}</span>}
+                                                            </div>
+                                                            <div className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
+                                                                Gram: <strong>{formatGramRange(line.weight_min, line.weight_max)}</strong>
+                                                            </div>
+                                                            {line.note && (
+                                                                <div className="text-[10px] text-slate-400 italic">
+                                                                    {line.note}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </td>
+
+                                                <td className="px-3 py-3 text-center whitespace-nowrap tabular-nums">
+                                                    <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                                                        {line.arrived_qty} pcs
+                                                    </div>
+                                                    {line.return_qty > 0 && (
+                                                        <div className="text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+                                                            Return: {line.return_qty}
+                                                        </div>
+                                                    )}
+                                                </td>
+
+                                                <td className="px-3 py-3 text-center whitespace-nowrap min-w-[130px]">
+                                                    <div className="text-xs font-bold tabular-nums text-slate-800 dark:text-slate-200">
+                                                        {line.mapped_qty} / {line.arrived_qty} mapped
+                                                    </div>
+                                                    <div className="w-full h-1.5 rounded-full bg-stone-200 dark:bg-slate-700 overflow-hidden my-1">
+                                                        <div
+                                                            className={`h-full rounded-full transition-all ${
+                                                                line.remaining_qty === 0
+                                                                    ? 'bg-emerald-500'
+                                                                    : 'bg-indigo-500'
+                                                            }`}
+                                                            style={{ width: `${pct}%` }}
+                                                        />
+                                                    </div>
+                                                    <span
+                                                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                                            line.remaining_qty === 0
+                                                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                                        }`}
+                                                    >
+                                                        {line.remaining_qty === 0
+                                                            ? 'Fully Mapped'
+                                                            : `${line.remaining_qty} pcs left`}
+                                                    </span>
+                                                </td>
+
+                                                <td className="px-4 py-3 min-w-[240px]">
+                                                    {(line.mappings || []).length === 0 ? (
+                                                        <span className="text-[11px] text-slate-400">
+                                                            Not mapped to any order yet
+                                                        </span>
+                                                    ) : (
+                                                        <div className="space-y-1.5">
+                                                            {line.mappings.map((m) => (
+                                                                <div
+                                                                    key={m.id}
+                                                                    className="flex items-center justify-between gap-2 rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50/70 dark:bg-slate-800/50 px-2.5 py-1.5"
+                                                                >
+                                                                    <div className="min-w-0">
+                                                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                                                            <Link
+                                                                                href={`/order/orders/${m.order_id}`}
+                                                                                className="font-bold text-indigo-700 dark:text-indigo-300 hover:underline"
+                                                                            >
+                                                                                {m.order_number}
+                                                                            </Link>
+                                                                            <span className="font-extrabold text-slate-900 dark:text-white tabular-nums">
+                                                                                {m.mapped_qty} pcs
+                                                                            </span>
+                                                                            {m.transferred_at ? (
+                                                                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-[9px] font-bold">
+                                                                                    <ArrowRightLeft className="w-2.5 h-2.5" />
+                                                                                    Transferred
+                                                                                </span>
+                                                                            ) : (
+                                                                                <span className="px-1.5 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[9px] font-semibold">
+                                                                                    {m.order_status_name}
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+                                                                        <div className="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5">
+                                                                            <Building2 className="w-2.5 h-2.5" />
+                                                                            <span>{m.requester_branch_name}</span>
+                                                                            {m.transferred_to_location_name && (
+                                                                                <span>→ {m.transferred_to_location_name}</span>
+                                                                            )}
+                                                                        </div>
+                                                                    </div>
+                                                                    {m.can_unmap && (
+                                                                        <button
+                                                                            type="button"
+                                                                            title="Remove mapping"
+                                                                            disabled={unmappingId === m.id}
+                                                                            onClick={() => handleUnmap(m.id)}
+                                                                            className="p-1 rounded hover:bg-rose-100 dark:hover:bg-rose-950/50 text-slate-400 hover:text-rose-600 shrink-0"
+                                                                        >
+                                                                            <X className="w-3 h-3" />
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </td>
+
+                                                <td className="px-4 py-3 text-right whitespace-nowrap">
+                                                    <AppButton
+                                                        variant={line.remaining_qty > 0 ? 'primary' : 'outline'}
+                                                        size="sm"
+                                                        leftIcon={<Link2 className="w-3.5 h-3.5" />}
+                                                        onClick={() => setMappingArrivalLineId(line.id)}
+                                                    >
+                                                        {line.remaining_qty > 0 ? 'Map to Orders' : 'View Mappings'}
+                                                    </AppButton>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                )}
+            </div>
+
+            {/* Right Slide-Over Order Mapping Drawer */}
+            {mappingArrivalLineId !== null && activeArrivalLine && typeof document !== 'undefined'
+                ? createPortal(
+                      <>
+                          <div
+                              onClick={() => setMappingArrivalLineId(null)}
+                              className="fixed inset-0 !m-0 z-[1400] bg-slate-900/35 dark:bg-black/55 backdrop-blur-sm"
+                          />
+                          <aside
+                              aria-label="Map Arrival to Orders"
+                              className="fixed top-0 right-0 bottom-0 !m-0 z-[1410] w-full max-w-2xl bg-[#FAF8F5] dark:bg-slate-900 border-l border-stone-200 dark:border-slate-800 shadow-2xl flex flex-col"
+                          >
+                              {/* Drawer Header */}
+                              <div className="px-5 py-4 border-b border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-start justify-between gap-3">
+                                  <div className="min-w-0">
+                                      <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                                          {activeArrivalLine.arrival_number} · {activeArrivalLine.supplier_name}
+                                      </div>
+                                      <h2 className="text-base font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                                          {activeArrivalLine.odoo_reference && `[${activeArrivalLine.odoo_reference}] `}
+                                          {activeArrivalLine.product_name}
+                                      </h2>
+                                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                                          <span>
+                                              Gram: <strong>{formatGramRange(activeArrivalLine.weight_min, activeArrivalLine.weight_max)}</strong>
+                                          </span>
+                                          <span>·</span>
+                                          <span className="inline-flex items-center gap-1">
+                                              <MapPin className="w-3 h-3 text-sky-500" />
+                                              {activeArrivalLine.received_branch_name} ({activeArrivalLine.received_location_name})
+                                          </span>
+                                      </div>
+                                  </div>
+                                  <button
+                                      type="button"
+                                      onClick={() => setMappingArrivalLineId(null)}
+                                      className="p-1.5 rounded-lg text-slate-400 hover:bg-stone-100 dark:hover:bg-slate-800 hover:text-slate-700"
+                                  >
+                                      <X className="w-4 h-4" />
+                                  </button>
+                              </div>
+
+                              {/* Quota Strip */}
+                              <div className="px-5 py-3 bg-indigo-50/70 dark:bg-indigo-950/30 border-b border-indigo-100 dark:border-indigo-900/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                  <div className="flex items-center gap-4 tabular-nums">
+                                      <span>
+                                          Arrived: <strong className="text-slate-900 dark:text-white">{activeArrivalLine.arrived_qty}</strong>
+                                      </span>
+                                      <span>
+                                          Mapped: <strong className="text-emerald-700 dark:text-emerald-300">{activeArrivalLine.mapped_qty}</strong>
+                                      </span>
+                                      <span>
+                                          Remaining:{' '}
+                                          <strong
+                                              className={
+                                                  activeArrivalLine.remaining_qty > 0
+                                                      ? 'text-indigo-700 dark:text-indigo-300'
+                                                      : 'text-slate-500'
+                                              }
+                                          >
+                                              {activeArrivalLine.remaining_qty} pcs
+                                          </strong>
+                                      </span>
+                                  </div>
+                                  <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                                      Transfers to requester branch automatically on Order Close
+                                  </span>
+                              </div>
+
+                              {/* Drawer Body */}
+                              <div className="flex-1 overflow-y-auto p-5 space-y-5">
+                                  {/* Existing Mappings */}
+                                  <div className="space-y-2">
+                                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                                          Mapped Orders ({(activeArrivalLine.mappings || []).length})
+                                      </h3>
+                                      {(activeArrivalLine.mappings || []).length === 0 ? (
+                                          <div className="rounded-xl border border-dashed border-stone-300 dark:border-slate-700 p-4 text-center text-xs text-slate-400">
+                                              No orders mapped to this arrival line yet.
+                                          </div>
+                                      ) : (
+                                          <div className="space-y-2">
+                                              {activeArrivalLine.mappings.map((m) => (
+                                                  <div
+                                                      key={m.id}
+                                                      className="rounded-xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 p-3 flex items-center justify-between gap-3"
+                                                  >
+                                                      <div className="min-w-0">
+                                                          <div className="flex items-center gap-2 flex-wrap text-xs">
+                                                              <Link
+                                                                  href={`/order/orders/${m.order_id}`}
+                                                                  className="font-bold text-indigo-700 dark:text-indigo-300 hover:underline"
+                                                              >
+                                                                  {m.order_number}
+                                                              </Link>
+                                                              <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-bold text-[11px] tabular-nums">
+                                                                  {m.mapped_qty} pcs
+                                                              </span>
+                                                              {m.transferred_at ? (
+                                                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-[10px] font-bold">
+                                                                      <ArrowRightLeft className="w-3 h-3" />
+                                                                      Transferred ({m.transferred_at})
+                                                                  </span>
+                                                              ) : (
+                                                                  <span className="px-2 py-0.5 rounded-full bg-stone-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-semibold">
+                                                                      {m.order_status_name}
+                                                                  </span>
+                                                              )}
+                                                          </div>
+                                                          <div className="mt-1 text-[11px] text-slate-500">
+                                                              Requester Branch: <strong>{m.requester_branch_name}</strong>
+                                                              {m.product_detail ? ` · Detail: ${m.product_detail}` : ''}
+                                                          </div>
+                                                      </div>
+                                                      {m.can_unmap && (
+                                                          <AppButton
+                                                              variant="outline"
+                                                              size="sm"
+                                                              disabled={unmappingId === m.id}
+                                                              onClick={() => handleUnmap(m.id)}
+                                                          >
+                                                              {unmappingId === m.id ? '...' : 'Remove'}
+                                                          </AppButton>
+                                                      )}
+                                                  </div>
+                                              ))}
+                                          </div>
+                                      )}
+                                  </div>
+
+                                  {/* Eligible Order Lines */}
+                                  <div className="space-y-2">
+                                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                                          Open Order Lines for this Product ({eligibleOrders.length})
+                                      </h3>
+
+                                      {activeArrivalLine.remaining_qty <= 0 && (
+                                          <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-3 text-xs text-emerald-800 dark:text-emerald-300 font-medium">
+                                              All {activeArrivalLine.arrived_qty} arrived pcs on this arrival line are mapped. Remove an un-transferred mapping above if you need to re-allocate.
+                                          </div>
+                                      )}
+
+                                      {loadingEligible ? (
+                                          <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-400">
+                                              <Loader2 className="w-4 h-4 animate-spin text-indigo-500" />
+                                              Loading matching order lines...
+                                          </div>
+                                      ) : eligibleOrders.length === 0 ? (
+                                          <div className="rounded-xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 p-6 text-center text-xs text-slate-400">
+                                              No open order lines found for this product.
+                                          </div>
+                                      ) : (
+                                          <div className="space-y-2.5">
+                                              {eligibleOrders.map((ol) => {
+                                                  const canMap = activeArrivalLine.remaining_qty > 0;
+                                                  const isMapping = mappingOrderLineId === ol.id;
+                                                  const inputVal = mapQtyByOrderLine[ol.id] ?? '';
+
+                                                  return (
+                                                      <div
+                                                          key={ol.id}
+                                                          className="rounded-xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 p-3.5 flex flex-wrap items-center justify-between gap-3"
+                                                      >
+                                                          <div className="min-w-0 flex-1 space-y-1">
+                                                              <div className="flex items-center gap-2 flex-wrap text-xs">
+                                                                  <Link
+                                                                      href={`/order/orders/${ol.order_id}`}
+                                                                      className="font-bold text-indigo-700 dark:text-indigo-300 hover:underline"
+                                                                  >
+                                                                      {ol.order_number}
+                                                                  </Link>
+                                                                  <span className="px-1.5 py-0.5 rounded-full bg-stone-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-semibold">
+                                                                      {ol.order_status_name}
+                                                                  </span>
+                                                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                                                                      <Building2 className="w-3 h-3 text-slate-400" />
+                                                                      {ol.branch_name}
+                                                                  </span>
+                                                              </div>
+                                                              <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums">
+                                                                  <span>
+                                                                      Order Qty: <strong className="text-slate-800 dark:text-slate-200">{ol.target_qty}</strong>
+                                                                  </span>
+                                                                  <span>
+                                                                      Arrived: <strong className="text-emerald-600 dark:text-emerald-400">{ol.arrived_qty}</strong>
+                                                                  </span>
+                                                                  <span>
+                                                                      Remaining Needed:{' '}
+                                                                      <strong className="text-amber-600 dark:text-amber-400">
+                                                                          {ol.remaining_needed}
+                                                                      </strong>
+                                                                  </span>
+                                                                  <span>
+                                                                      Gram: {formatGramRange(ol.weight_min, ol.weight_max)}
+                                                                  </span>
+                                                              </div>
+                                                              {ol.product_detail && (
+                                                                  <div className="text-[10px] text-slate-400">
+                                                                      Detail: {ol.product_detail}
+                                                                  </div>
+                                                              )}
+                                                          </div>
+
+                                                          <div className="flex items-center gap-2 shrink-0">
+                                                              <input
+                                                                  type="number"
+                                                                  min={1}
+                                                                  max={activeArrivalLine.remaining_qty}
+                                                                  disabled={!canMap || isMapping}
+                                                                  value={inputVal}
+                                                                  onChange={(e) => {
+                                                                      const raw = e.target.value;
+                                                                      if (raw === '') {
+                                                                          setMapQtyByOrderLine((prev) => ({
+                                                                              ...prev,
+                                                                              [ol.id]: '',
+                                                                          }));
+                                                                          return;
+                                                                      }
+                                                                      const clamped = Math.min(
+                                                                          activeArrivalLine.remaining_qty,
+                                                                          Math.max(1, parseInt(raw, 10) || 1)
+                                                                      );
+                                                                      setMapQtyByOrderLine((prev) => ({
+                                                                          ...prev,
+                                                                          [ol.id]: clamped,
+                                                                      }));
+                                                                  }}
+                                                                  className="w-16 h-8 px-2 text-center text-xs font-bold rounded-lg border border-indigo-300 dark:border-indigo-700 bg-indigo-50/40 dark:bg-indigo-950/30 text-indigo-800 dark:text-indigo-200 tabular-nums disabled:opacity-40"
+                                                              />
+                                                              <AppButton
+                                                                  variant="primary"
+                                                                  size="sm"
+                                                                  disabled={!canMap || isMapping || !inputVal || Number(inputVal) < 1}
+                                                                  onClick={() => handleMapOrderLine(ol)}
+                                                              >
+                                                                  {isMapping ? 'Mapping...' : 'Map'}
+                                                              </AppButton>
+                                                          </div>
+                                                      </div>
+                                                  );
+                                              })}
+                                          </div>
+                                      )}
+                                  </div>
+                              </div>
+                          </aside>
+                      </>,
+                      document.body
+                  )
+                : null}
+        </AppLayout>
+    );
+}

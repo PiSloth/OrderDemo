@@ -153,6 +153,13 @@ export const NAV_GROUPS = [
                 inertia: true,
             },
             {
+                id: 'order-arrivals',
+                title: 'Arrivals',
+                href: '/order/arrivals',
+                icon: 'package',
+                inertia: true,
+            },
+            {
                 id: 'order-analysis',
                 title: 'Order Analysis',
                 href: '/order/analysis',

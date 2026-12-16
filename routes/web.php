@@ -220,6 +220,11 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::post('/purchases/supplier/{supplier}/apply', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'applyOrder'])->name('orders.purchases.apply');
     Route::get('/purchases/spo/{spo}', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'showSpo'])->name('orders.purchases.spo.show');
     Route::post('/purchases/spo/{spo}/receive', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'receiveSpo'])->name('orders.purchases.spo.receive');
+    Route::get('/arrivals', [\App\Http\Controllers\Order\OrderArrivalController::class, 'index'])->name('orders.arrivals.index');
+    Route::post('/arrivals', [\App\Http\Controllers\Order\OrderArrivalController::class, 'store'])->name('orders.arrivals.store');
+    Route::get('/arrivals/lines/{arrivalLine}/eligible-orders', [\App\Http\Controllers\Order\OrderArrivalController::class, 'eligibleOrderLines'])->name('orders.arrivals.eligible_orders');
+    Route::post('/arrivals/lines/{arrivalLine}/map', [\App\Http\Controllers\Order\OrderArrivalController::class, 'mapToOrderLine'])->name('orders.arrivals.map');
+    Route::delete('/arrivals/mappings/{mapping}', [\App\Http\Controllers\Order\OrderArrivalController::class, 'unmap'])->name('orders.arrivals.unmap');
     Route::get('/analysis/data', [\App\Http\Controllers\Order\OrderAnalysisController::class, 'data'])->name('orders.analysis.data');
     Route::get('/movements', [\App\Http\Controllers\Order\ProductMovementController::class, 'index'])->name('orders.movements.index');
     Route::post('/movements/direct-arrival', [\App\Http\Controllers\Order\ProductMovementController::class, 'storeDirectArrival'])->name('orders.movements.direct_arrival');
