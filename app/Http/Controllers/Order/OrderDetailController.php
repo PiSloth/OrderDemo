@@ -72,7 +72,7 @@ class OrderDetailController extends Controller
             'parentOrder:id,status_id,created_at',
             'childOrders:id,parent_order_id,status_id,is_scheduled,scheduled_for,backorder_reason,qty,created_at',
             'childOrders.status:id,name',
-            'lines.product:id,source_product_key,odoo_reference,product_name,length,image_path,details,category,gold_type',
+            'lines.product:id,source_product_key,odoo_reference,product_name,item_name,length,image_path,details,category,gold_type',
             'lines.qtyHistories.changedBy:id,name',
             'lines.qtyHistories.approvedBy:id,name',
             'histories.user:id,name',

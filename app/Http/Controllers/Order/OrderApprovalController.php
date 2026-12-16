@@ -273,7 +273,7 @@ class OrderApprovalController extends Controller
             ->with([
                 'order.branch:id,name',
                 'order.lines:id,order_id,line_status',
-                'product:id,source_product_key,odoo_reference,product_name,image_path,category,gold_type',
+                'product:id,source_product_key,odoo_reference,product_name,item_name,length,image_path,category,gold_type',
                 'approvedOrder.supplierProduct.supplier:id,name',
                 'requestedOrders.supplierProduct.supplier:id,name',
             ])
@@ -345,7 +345,7 @@ class OrderApprovalController extends Controller
             ->with([
                 'order.branch:id,name',
                 'order.lines:id,order_id,line_status',
-                'product:id,source_product_key,odoo_reference,product_name,image_path,category,gold_type',
+                'product:id,source_product_key,odoo_reference,product_name,item_name,length,image_path,category,gold_type',
                 'approvedOrder.supplierProduct.supplier:id,name',
                 'requestedOrders.supplierProduct.supplier:id,name',
             ])
@@ -441,9 +441,18 @@ class OrderApprovalController extends Controller
                     'id' => $line->product->id,
                     'odoo_reference' => $line->product->odoo_reference,
                     'product_name' => $line->product->product_name,
+                    'item_name' => $line->product->item_name,
+                    'length' => $line->product->length,
+                    'image_path' => $line->product->image_path,
                     'gold_type' => $line->product->gold_type,
                     'category' => $line->product->category,
                 ] : null,
+                'item_name' => $line->product?->item_name,
+                'length' => $line->product?->length,
+                'gold_type' => $line->product?->gold_type,
+                'category' => $line->product?->category,
+                'image_path' => $line->product?->image_path,
+                'note' => $line->note,
                 'product_name_snapshot' => $line->product_name_snapshot,
                 'line_status' => $line->line_status,
                 'can_reassign_product' => (

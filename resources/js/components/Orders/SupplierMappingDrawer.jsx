@@ -7,6 +7,7 @@ import {
     CheckCircle2,
     Edit3,
     Lock,
+    Package,
     Plus,
     Save,
     Search,
@@ -412,37 +413,140 @@ export default function SupplierMappingDrawer({
                 aria-label="Supplier Attach Drawer"
                 className="fixed top-0 right-0 bottom-0 !m-0 z-[1410] w-full max-w-2xl bg-[#FAF8F5] dark:bg-slate-900 border-l border-stone-200 dark:border-slate-800 shadow-2xl flex flex-col"
             >
-                {/* Header */}
-                <div className="px-5 py-4 border-b border-stone-200/80 dark:border-slate-800 flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-xs font-bold text-indigo-600 dark:text-indigo-400">
-                            <Truck className="w-4 h-4 shrink-0" />
-                            <span>Supplier Mapping · Line #{line.id}</span>
-                            {isLocked && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold">
-                                    <Lock className="w-3 h-3" />
-                                    Price Locked
-                                </span>
-                            )}
+                {/* Header with Full Product Info */}
+                {(() => {
+                    const prodImage = line.image_path || line.product?.image_path || null;
+                    const prodLength = line.length || line.product?.length || null;
+                    const prodOdooRef = line.odoo_reference || line.odoo_reference_snapshot || line.product?.odoo_reference || null;
+                    const prodName = line.product_name || line.product_name_snapshot || line.product?.product_name || 'Product';
+                    const prodGoldType = line.gold_type || line.product?.gold_type || null;
+                    const prodItemName = line.item_name || line.product?.item_name || null;
+                    const prodCategory = line.category || line.product?.category || null;
+                    const displayQty = line.confirmed_qty ?? line.effective_qty ?? line.requested_qty ?? line.qty ?? 0;
+
+                    return (
+                        <div className="px-5 py-4 border-b border-stone-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
+                            <div className="flex items-start justify-between gap-3">
+                                <div className="flex items-start gap-3 min-w-0">
+                                    {prodImage ? (
+                                        <img
+                                            src={`/storage/${prodImage}`}
+                                            alt=""
+                                            className="w-12 h-12 rounded-xl object-cover border border-stone-200 dark:border-slate-700 shrink-0"
+                                        />
+                                    ) : (
+                                        <div className="w-12 h-12 rounded-xl bg-stone-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 shrink-0">
+                                            <Package className="w-5 h-5" />
+                                        </div>
+                                    )}
+                                    <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                                            <Truck className="w-3.5 h-3.5 shrink-0" />
+                                            <span>
+                                                Supplier Mapping · {order?.order_number ? `${order.order_number} · ` : ''}Line #{line.id}
+                                            </span>
+                                            {isLocked && (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold">
+                                                    <Lock className="w-3 h-3" />
+                                                    Price Locked
+                                                </span>
+                                            )}
+                                        </div>
+                                        <h3 className="mt-1 text-base font-extrabold text-slate-900 dark:text-white leading-snug">
+                                            {prodLength && (
+                                                <span className="inline-flex items-center px-1.5 py-0.5 mr-1.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[11px] font-bold align-middle">
+                                                    {prodLength}
+                                                </span>
+                                            )}
+                                            {prodOdooRef && (
+                                                <span className="text-indigo-600 dark:text-indigo-400 mr-1">
+                                                    [{prodOdooRef}]
+                                                </span>
+                                            )}
+                                            {prodName}
+                                        </h3>
+                                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                                            {prodGoldType && (
+                                                <span className="px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-semibold text-[10px]">
+                                                    {prodGoldType}
+                                                </span>
+                                            )}
+                                            {prodItemName && (
+                                                <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-[10px]">
+                                                    {prodItemName}
+                                                </span>
+                                            )}
+                                            {prodCategory && (
+                                                <span className="px-2 py-0.5 rounded-full bg-stone-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px]">
+                                                    {prodCategory}
+                                                </span>
+                                            )}
+                                            {line.branch_name && (
+                                                <span className="px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold text-[10px]">
+                                                    Branch: {line.branch_name}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={onClose}
+                                    aria-label="Close supplier drawer"
+                                    className="p-1.5 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 hover:bg-stone-100 dark:text-slate-300 dark:hover:bg-slate-700 transition shrink-0"
+                                >
+                                    <X className="w-4 h-4" />
+                                </button>
+                            </div>
+
+                            {/* Full Product Spec Strip */}
+                            <div className="rounded-xl border border-stone-200/80 dark:border-slate-800 bg-stone-50/80 dark:bg-slate-800/50 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+                                    <span>
+                                        Weight:{' '}
+                                        <strong className="text-slate-900 dark:text-white">
+                                            {line.weight_min ?? '-'} – {line.weight_max ?? '-'} g
+                                        </strong>
+                                    </span>
+                                    {(line.size_min || line.size_max) && (
+                                        <span>
+                                            Size:{' '}
+                                            <strong className="text-slate-900 dark:text-white">
+                                                {line.size_min || '-'} – {line.size_max || '-'}
+                                            </strong>
+                                        </span>
+                                    )}
+                                    <span>
+                                        Qty:{' '}
+                                        <strong className="text-indigo-700 dark:text-indigo-300">
+                                            {displayQty} pcs
+                                        </strong>
+                                    </span>
+                                    {line.counter_stock !== undefined && line.counter_stock !== null && (
+                                        <span>
+                                            Stock: <strong className="text-slate-900 dark:text-white">{line.counter_stock}</strong>
+                                        </span>
+                                    )}
+                                    {line.sell_rate !== undefined && line.sell_rate !== null && (
+                                        <span>
+                                            Sale/Mo: <strong className="text-slate-900 dark:text-white">{line.sell_rate}</strong>
+                                        </span>
+                                    )}
+                                </div>
+                                {line.product_detail && (
+                                    <div>
+                                        Detail: <strong className="text-slate-900 dark:text-white">{line.product_detail}</strong>
+                                    </div>
+                                )}
+                                {line.note && (
+                                    <div className="italic text-slate-500 dark:text-slate-400">
+                                        Line Note: {line.note}
+                                    </div>
+                                )}
+                            </div>
                         </div>
-                        <h3 className="mt-1 text-base font-extrabold text-slate-900 dark:text-white truncate">
-                            {line.odoo_reference_snapshot ? `[${line.odoo_reference_snapshot}] ` : ''}
-                            {line.product_name_snapshot || line.product?.product_name || 'Product'}
-                        </h3>
-                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                            {line.product_detail ? `Detail: ${line.product_detail} · ` : ''}
-                            Weight: {line.weight_min}–{line.weight_max} g · Qty: {line.effective_qty ?? line.qty}
-                        </p>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        aria-label="Close supplier drawer"
-                        className="p-1.5 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 hover:bg-stone-100 dark:text-slate-300 dark:hover:bg-slate-700 transition"
-                    >
-                        <X className="w-4 h-4" />
-                    </button>
-                </div>
+                    );
+                })()}
 
                 {/* Body */}
                 <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
