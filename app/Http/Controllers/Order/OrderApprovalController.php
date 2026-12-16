@@ -10,6 +10,7 @@ use App\Models\OrderHistory;
 use App\Models\OrderLine;
 use App\Models\OrderLineQtyHistory;
 use App\Models\Product;
+use App\Models\ProductSupplierOrderHistory;
 use App\Models\Quality;
 use App\Models\Supplier;
 use App\Models\SupplierProduct;
@@ -522,9 +523,7 @@ class OrderApprovalController extends Controller
             'qualities' => $qualities,
             'designs' => $designs,
             'supplierProducts' => $supplierProducts,
-            'products' => Product::orderBy('product_name')
-                ->limit(250)
-                ->get(['id', 'odoo_reference', 'product_name', 'item_name', 'length', 'image_path', 'details', 'category', 'gold_type']),
+            'products' => Product::pickupList(250),
             'productFilterOptions' => Product::filterOptions(),
         ]);
     }
@@ -595,13 +594,14 @@ class OrderApprovalController extends Controller
                 $approvedQty = (int) $input['approved_qty'];
                 $oldQty = (int) ($line->approved_qty ?? $line->confirmed_qty ?? $line->requested_qty ?? $line->qty ?? 0);
 
-                // Save locked price snapshot on ApprovedOrder
-                ApprovedOrder::updateOrCreate(
+                // Save locked price snapshot on ApprovedOrder (including product_id)
+                $approvedOrder = ApprovedOrder::updateOrCreate(
                     [
                         'order_id' => $line->order_id,
                         'order_line_id' => $line->id,
                     ],
                     [
+                        'product_id' => $line->product_id ?? $sp->product_id,
                         'supplier_product_id' => $sp->id,
                         'to_order_date' => $today,
                         'expected_arrival_date' => null, // starts when Ordered (Status 5)
@@ -610,6 +610,16 @@ class OrderApprovalController extends Controller
                         'youktwat_in_kpy' => $sp->youktwat_in_kpy ?? '',
                         'laukkha' => $sp->laukkha ?? 0,
                     ]
+                );
+
+                // Record permanent product-supplier order price history trace
+                ProductSupplierOrderHistory::recordForApproval(
+                    $line,
+                    $sp,
+                    $approvedOrder,
+                    $user,
+                    $approvedQty,
+                    $approveNote
                 );
 
                 $line->approved_qty = $approvedQty;

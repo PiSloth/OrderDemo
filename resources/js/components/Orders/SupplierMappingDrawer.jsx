@@ -265,8 +265,8 @@ export default function SupplierMappingDrawer({
     const stageAddNewQuote = (e) => {
         e.preventDefault();
         if (isLocked) return;
-        if (!newForm.supplier_id || !newForm.detail.trim() || !newForm.weight || !newForm.lead_time_days) {
-            toast.error('Supplier, detail, weight, and lead time (days) are required.');
+        if (!newForm.supplier_id || !newForm.detail.trim() || !newForm.lead_time_days) {
+            toast.error('Supplier, detail, and lead time (days) are required.');
             return;
         }
         const supplierObj = suppliers.find((s) => String(s.id) === String(newForm.supplier_id));
@@ -275,6 +275,7 @@ export default function SupplierMappingDrawer({
             ...prev,
             {
                 ...newForm,
+                weight: newForm.weight !== '' && newForm.weight !== null ? newForm.weight : (line?.weight_min ?? 0),
                 temp_key: tempKey,
                 supplier_name: supplierObj?.name || 'Supplier',
                 lead_time_days: Number(newForm.lead_time_days),
@@ -600,31 +601,21 @@ export default function SupplierMappingDrawer({
                                                 )}
                                             </div>
 
-                                            {/* Inline Edit Panel for Supplier Price & Lead Time (Detail & Weight locked to trigger product) */}
+                                            {/* Inline Edit Panel for Supplier Detail, Price, Lead Time & Remark (Gram hidden) */}
                                             {isEditing && !isLocked && (
                                                 <div className="mt-3 pt-3 border-t border-stone-200 dark:border-slate-700 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                                                     <div className="col-span-2 sm:col-span-3">
                                                         <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                                                            Detail (Locked)
+                                                            Supplier Detail
                                                         </label>
                                                         <input
                                                             type="text"
-                                                            readOnly
-                                                            disabled
                                                             value={q.detail}
-                                                            className="w-full rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-100 dark:bg-slate-800/70 px-2.5 py-1 text-xs text-slate-600 dark:text-slate-400 cursor-not-allowed"
-                                                        />
-                                                    </div>
-                                                    <div>
-                                                        <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                                                            Weight (g) (Locked)
-                                                        </label>
-                                                        <input
-                                                            type="number"
-                                                            readOnly
-                                                            disabled
-                                                            value={q.weight}
-                                                            className="no-spinner w-full rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-100 dark:bg-slate-800/70 px-2.5 py-1 text-xs text-slate-600 dark:text-slate-400 cursor-not-allowed"
+                                                            onChange={(e) =>
+                                                                updateStagedQuoteField(q, 'detail', e.target.value)
+                                                            }
+                                                            placeholder="Enter supplier detail..."
+                                                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs text-slate-900 dark:text-white"
                                                         />
                                                     </div>
                                                     <div>
@@ -669,7 +660,7 @@ export default function SupplierMappingDrawer({
                                                             className="no-spinner w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
                                                         />
                                                     </div>
-                                                    <div className="col-span-2">
+                                                    <div className="col-span-2 sm:col-span-3">
                                                         <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
                                                             Remark
                                                         </label>
@@ -679,6 +670,7 @@ export default function SupplierMappingDrawer({
                                                             onChange={(e) =>
                                                                 updateStagedQuoteField(q, 'product_remark', e.target.value)
                                                             }
+                                                            placeholder="Enter supplier remark..."
                                                             className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
                                                         />
                                                     </div>
@@ -885,15 +877,16 @@ export default function SupplierMappingDrawer({
                                             </select>
                                         </div>
                                         <div>
-                                            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                                                Detail (Read-Only)
+                                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                                Supplier Detail <span className="text-rose-500">*</span>
                                             </label>
                                             <input
                                                 type="text"
-                                                readOnly
-                                                disabled
+                                                required
                                                 value={newForm.detail}
-                                                className="w-full rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-100 dark:bg-slate-800/70 px-2.5 py-1.5 text-xs text-slate-600 dark:text-slate-400 cursor-not-allowed"
+                                                onChange={(e) => setNewForm({ ...newForm, detail: e.target.value })}
+                                                placeholder="Enter supplier detail..."
+                                                className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-900 dark:text-white"
                                             />
                                         </div>
                                         <div>
@@ -929,18 +922,6 @@ export default function SupplierMappingDrawer({
                                                     </option>
                                                 ))}
                                             </select>
-                                        </div>
-                                        <div>
-                                            <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                                                Weight (g) (Read-Only)
-                                            </label>
-                                            <input
-                                                type="number"
-                                                readOnly
-                                                disabled
-                                                value={newForm.weight}
-                                                className="no-spinner w-full rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-100 dark:bg-slate-800/70 px-2.5 py-1.5 text-xs text-slate-600 dark:text-slate-400 cursor-not-allowed"
-                                            />
                                         </div>
                                         <div>
                                             <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">

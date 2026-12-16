@@ -11,6 +11,7 @@ use App\Models\OrderLine;
 use App\Models\OrderLineQtyHistory;
 use App\Models\Product;
 use App\Models\ProductMovement;
+use App\Models\ProductSupplierOrderHistory;
 use App\Models\Quality;
 use App\Models\RequestedOrder;
 use App\Models\Status;
@@ -184,9 +185,7 @@ class OrderDetailController extends Controller
             'qualities' => $canViewSupplierInfo ? Quality::orderBy('name')->get(['id', 'name']) : [],
             'designs' => $canViewSupplierInfo ? Design::orderBy('name')->get(['id', 'name']) : [],
             'supplierProducts' => $supplierProducts,
-            'products' => Product::orderBy('product_name')
-                ->limit(250)
-                ->get(['id', 'odoo_reference', 'product_name', 'item_name', 'length', 'image_path', 'details', 'category', 'gold_type']),
+            'products' => Product::pickupList(250),
             'productFilterOptions' => Product::filterOptions(),
             'users' => $users,
         ]);
@@ -944,12 +943,17 @@ class OrderDetailController extends Controller
             }
         }
 
+        $orderLine = !empty($validated['order_line_id'])
+            ? OrderLine::find((int) $validated['order_line_id'])
+            : $order->lines()->first();
+
         $approved = ApprovedOrder::updateOrCreate(
             [
                 'order_id' => $order->id,
                 'order_line_id' => $validated['order_line_id'] ?? null,
             ],
             [
+                'product_id' => $orderLine?->product_id ?? $sp->product_id,
                 'supplier_product_id' => $sp->id,
                 'to_order_date' => $validated['to_order_date'],
                 'expected_arrival_date' => $expectedArrival,
@@ -959,6 +963,17 @@ class OrderDetailController extends Controller
                 'laukkha' => $sp->laukkha,
             ]
         );
+
+        if ($orderLine) {
+            ProductSupplierOrderHistory::recordForApproval(
+                $orderLine,
+                $sp,
+                $approved,
+                $request->user(),
+                null,
+                $validated['approve_note'] ?? ''
+            );
+        }
 
         return response()->json([
             'message' => 'Approved supplier saved.',
@@ -997,7 +1012,7 @@ class OrderDetailController extends Controller
             'new_quotes.*.design_id' => ['nullable', 'exists:designs,id'],
             'new_quotes.*.detail' => ['required', 'string', 'max:255'],
             'new_quotes.*.color' => ['nullable', 'string', 'max:100'],
-            'new_quotes.*.weight' => ['required', 'numeric', 'min:0'],
+            'new_quotes.*.weight' => ['nullable', 'numeric', 'min:0'],
             'new_quotes.*.weight_in_kpy' => ['nullable', 'string', 'max:100'],
             'new_quotes.*.youktwat' => ['nullable', 'numeric', 'min:0'],
             'new_quotes.*.youktwat_in_kpy' => ['nullable', 'string', 'max:100'],
@@ -1007,7 +1022,7 @@ class OrderDetailController extends Controller
             'quote_updates' => ['nullable', 'array'],
             'quote_updates.*.supplier_product_id' => ['required', 'integer', 'exists:supplier_products,id'],
             'quote_updates.*.detail' => ['required', 'string', 'max:255'],
-            'quote_updates.*.weight' => ['required', 'numeric', 'min:0'],
+            'quote_updates.*.weight' => ['nullable', 'numeric', 'min:0'],
             'quote_updates.*.youktwat' => ['nullable', 'numeric', 'min:0'],
             'quote_updates.*.youktwat_in_kpy' => ['nullable', 'string', 'max:100'],
             'quote_updates.*.laukkha' => ['nullable', 'numeric', 'min:0'],
@@ -1024,8 +1039,9 @@ class OrderDetailController extends Controller
 
         $defaultQualityId = Quality::first()?->id;
         $defaultDesignId = Design::first()?->id;
+        $actor = $request->user();
 
-        DB::transaction(function () use ($order, $line, $validated, $defaultQualityId, $defaultDesignId) {
+        DB::transaction(function () use ($order, $line, $validated, $defaultQualityId, $defaultDesignId, $actor) {
             $tempKeyToSpId = [];
 
             // 1. Create any newly staged quotes
@@ -1040,7 +1056,7 @@ class OrderDetailController extends Controller
                     'design_id' => $nq['design_id'] ?? $defaultDesignId,
                     'detail' => $nq['detail'],
                     'color' => $nq['color'] ?? '',
-                    'weight' => $nq['weight'],
+                    'weight' => $nq['weight'] ?? ($line->weight_min ?? 0),
                     'weight_in_kpy' => $nq['weight_in_kpy'] ?? '',
                     'youktwat' => $nq['youktwat'] ?? 0,
                     'youktwat_in_kpy' => $nq['youktwat_in_kpy'] ?? '',
@@ -1076,7 +1092,7 @@ class OrderDetailController extends Controller
 
                 $sp->update([
                     'detail' => $upd['detail'],
-                    'weight' => $upd['weight'],
+                    'weight' => array_key_exists('weight', $upd) && $upd['weight'] !== null ? $upd['weight'] : $sp->weight,
                     'youktwat' => $newYouktwat,
                     'youktwat_in_kpy' => $upd['youktwat_in_kpy'] ?? $sp->youktwat_in_kpy,
                     'laukkha' => $newLaukkha,
@@ -1136,12 +1152,13 @@ class OrderDetailController extends Controller
                         }
                     }
 
-                    ApprovedOrder::updateOrCreate(
+                    $approvedOrder = ApprovedOrder::updateOrCreate(
                         [
                             'order_id' => $order->id,
                             'order_line_id' => $line->id,
                         ],
                         [
+                            'product_id' => $line->product_id ?? $sp->product_id,
                             'supplier_product_id' => $sp->id,
                             'to_order_date' => $toOrderDate->toDateString(),
                             'expected_arrival_date' => $expectedArrival,
@@ -1151,6 +1168,15 @@ class OrderDetailController extends Controller
                             'youktwat_in_kpy' => $approvedInput['youktwat_in_kpy'] ?? $sp->youktwat_in_kpy ?? '',
                             'laukkha' => $approvedInput['laukkha'] ?? $sp->laukkha ?? 0,
                         ]
+                    );
+
+                    ProductSupplierOrderHistory::recordForApproval(
+                        $line,
+                        $sp,
+                        $approvedOrder,
+                        $actor,
+                        null,
+                        $approvedInput['approve_note'] ?? ''
                     );
                 }
             } else {

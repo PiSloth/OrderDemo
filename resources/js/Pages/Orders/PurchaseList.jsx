@@ -800,7 +800,7 @@ export default function PurchaseList({
                                             </td>
                                             <td className="px-4 py-3 text-right whitespace-nowrap">
                                                 <Link
-                                                    href={`/order/purchases/spo/${spo.id}`}
+                                                    href={`/order/arrivals?tab=form${spo.supplier_id ? `&supplier_id=${spo.supplier_id}` : ''}${spo.spo_number ? `&spo=${encodeURIComponent(spo.spo_number)}` : ''}`}
                                                     className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
                                                 >
                                                     Receive / Return

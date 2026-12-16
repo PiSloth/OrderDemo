@@ -26,6 +26,11 @@ class ApprovedOrder extends Model
         return $this->belongsTo(OrderLine::class);
     }
 
+    public function product()
+    {
+        return $this->belongsTo(Product::class);
+    }
+
     public function supplierProduct()
     {
         return $this->belongsTo(SupplierProduct::class);

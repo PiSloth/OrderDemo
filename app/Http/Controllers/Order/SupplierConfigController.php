@@ -54,9 +54,7 @@ class SupplierConfigController extends Controller
             'supplierProducts' => $supplierProducts,
             'qualities' => Quality::orderBy('name')->get(['id', 'name']),
             'designs' => Design::orderBy('name')->get(['id', 'name']),
-            'products' => Product::orderBy('product_name')
-                ->limit(300)
-                ->get(['id', 'odoo_reference', 'product_name', 'image_path', 'category', 'gold_type']),
+            'products' => Product::pickupList(300),
             'filters' => [
                 'search' => $search,
                 'supplier_id' => $supplierId ? (string) $supplierId : '',

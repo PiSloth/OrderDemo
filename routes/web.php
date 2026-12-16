@@ -183,6 +183,9 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::get('/products', [\App\Http\Controllers\Order\OrderProductController::class, 'index'])
         ->middleware('can:product.view')
         ->name('orders.products.index');
+    Route::get('/products/{product}/order-history', [\App\Http\Controllers\Order\OrderProductController::class, 'orderHistory'])
+        ->middleware('can:product.view')
+        ->name('orders.products.order_history');
     Route::post('/products', [\App\Http\Controllers\Order\OrderProductController::class, 'store'])
         ->middleware('can:product.create')
         ->name('orders.products.store');

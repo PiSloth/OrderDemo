@@ -42,7 +42,7 @@ class ProductMovementController extends Controller
             'movements' => $movements,
             'summary' => $this->movementService->getProductOrderVsArrivalSummary($filters)->values(),
             'filters' => $filters,
-            'products' => Product::orderBy('product_name')->limit(300)->get(['id', 'odoo_reference', 'product_name', 'image_path']),
+            'products' => Product::pickupList(300),
             'departments' => Department::orderBy('name')->get(['id', 'name']),
             'branches' => Branch::orderBy('name')->get(['id', 'name']),
         ]);

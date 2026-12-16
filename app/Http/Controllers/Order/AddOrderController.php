@@ -88,10 +88,8 @@ class AddOrderController extends Controller
             'qualities' => Quality::orderBy('name')->get(['id', 'name']),
             'designs' => Design::orderBy('name')->get(['id', 'name']),
             'departments' => Department::orderBy('name')->get(['id', 'name']),
-            'products' => Product::orderBy('product_name')
-                ->limit(250)
-                ->get(['id', 'odoo_reference', 'product_name', 'item_name', 'length', 'image_path', 'details', 'category', 'gold_type']),
-            'productFilterOptions' => $this->resolveProductFilterOptions(),
+            'products' => Product::pickupList(250),
+            'productFilterOptions' => Product::filterOptions(),
             'userBranch' => $user?->branch ? [
                 'id' => $user->branch->id,
                 'name' => $user->branch->name,
@@ -117,6 +115,7 @@ class AddOrderController extends Controller
         $includeFilters = $request->boolean('include_filters', false);
 
         $products = Product::query()
+            ->uniqueForPickup()
             ->when($q !== '', function ($query) use ($q) {
                 $query->where(function ($sub) use ($q) {
                     $sub->where('odoo_reference', 'like', "%{$q}%")
@@ -136,44 +135,10 @@ class AddOrderController extends Controller
         $payload = ['products' => $products];
 
         if ($includeFilters) {
-            $payload['filters'] = $this->resolveProductFilterOptions($goldType, $itemName, $length);
+            $payload['filters'] = Product::filterOptions($goldType, $itemName, $length, $q);
         }
 
         return response()->json($payload);
-    }
-
-    private function resolveProductFilterOptions(
-        string $goldType = '',
-        string $itemName = '',
-        string $length = ''
-    ): array {
-        $distinctValues = function (string $column, array $constraints, string $selectedValue): array {
-            $values = Product::query()
-                ->whereNotNull($column)
-                ->where($column, '!=', '')
-                ->when(isset($constraints['gold_type']) && $constraints['gold_type'] !== '', fn ($q) => $q->where('gold_type', $constraints['gold_type']))
-                ->when(isset($constraints['item_name']) && $constraints['item_name'] !== '', fn ($q) => $q->where('item_name', $constraints['item_name']))
-                ->when(isset($constraints['length']) && $constraints['length'] !== '', fn ($q) => $q->where('length', $constraints['length']))
-                ->distinct()
-                ->orderBy($column)
-                ->pluck($column)
-                ->map(fn ($v) => (string) $v)
-                ->values()
-                ->all();
-
-            if ($selectedValue !== '' && ! in_array($selectedValue, $values, true)) {
-                $values[] = $selectedValue;
-                sort($values, SORT_NATURAL | SORT_FLAG_CASE);
-            }
-
-            return $values;
-        };
-
-        return [
-            'gold_types' => $distinctValues('gold_type', ['item_name' => $itemName, 'length' => $length], $goldType),
-            'item_names' => $distinctValues('item_name', ['gold_type' => $goldType, 'length' => $length], $itemName),
-            'lengths' => $distinctValues('length', ['gold_type' => $goldType, 'item_name' => $itemName], $length),
-        ];
     }
 
     public function addProductDetail(Request $request, Product $product): JsonResponse

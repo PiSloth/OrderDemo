@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -48,17 +49,58 @@ class Product extends Model
     }
 
     /**
-     * Distinct Gold Type, Item Name, and Length options for the ProductSelect picker.
+     * Deduplicate products for pickup lists by (product_name, length, category, gold_type),
+     * ignoring supplier/goldsmith differences and keeping only the first row (MIN(id)) per group.
+     */
+    public function scopeUniqueForPickup(Builder $query): Builder
+    {
+        return $query->whereIn('products.id', function ($sub) {
+            $sub->selectRaw('MIN(id)')
+                ->from('products')
+                ->groupByRaw(
+                    "LOWER(TRIM(COALESCE(product_name, ''))), LOWER(TRIM(COALESCE(length, ''))), LOWER(TRIM(COALESCE(category, ''))), LOWER(TRIM(COALESCE(gold_type, '')))"
+                );
+        });
+    }
+
+    /**
+     * Standard deduplicated product list for ProductSelect pickers.
+     */
+    public static function pickupList(int $limit = 250)
+    {
+        return static::query()
+            ->uniqueForPickup()
+            ->orderBy('product_name')
+            ->limit($limit)
+            ->get(['id', 'odoo_reference', 'product_name', 'item_name', 'length', 'image_path', 'details', 'category', 'gold_type']);
+    }
+
+    /**
+     * Distinct Gold Type, Item Name, and Length options for the ProductSelect picker,
+     * dynamically scoped to the current search query and active sibling filters.
      */
     public static function filterOptions(
         string $goldType = '',
         string $itemName = '',
-        string $length = ''
+        string $length = '',
+        string $search = ''
     ): array {
-        $distinctValues = function (string $column, array $constraints, string $selectedValue): array {
+        $search = trim($search);
+
+        $distinctValues = function (string $column, array $constraints, string $selectedValue) use ($search): array {
             $values = static::query()
+                ->uniqueForPickup()
                 ->whereNotNull($column)
                 ->where($column, '!=', '')
+                ->when($search !== '', function ($query) use ($search) {
+                    $query->where(function ($sub) use ($search) {
+                        $sub->where('odoo_reference', 'like', "%{$search}%")
+                            ->orWhere('product_name', 'like', "%{$search}%")
+                            ->orWhere('item_name', 'like', "%{$search}%")
+                            ->orWhere('length', 'like', "%{$search}%")
+                            ->orWhere('gold_type', 'like', "%{$search}%");
+                    });
+                })
                 ->when(isset($constraints['gold_type']) && $constraints['gold_type'] !== '', fn ($q) => $q->where('gold_type', $constraints['gold_type']))
                 ->when(isset($constraints['item_name']) && $constraints['item_name'] !== '', fn ($q) => $q->where('item_name', $constraints['item_name']))
                 ->when(isset($constraints['length']) && $constraints['length'] !== '', fn ($q) => $q->where('length', $constraints['length']))
@@ -107,5 +149,10 @@ class Product extends Model
     public function supplierProducts(): HasMany
     {
         return $this->hasMany(SupplierProduct::class);
+    }
+
+    public function supplierOrderHistories(): HasMany
+    {
+        return $this->hasMany(ProductSupplierOrderHistory::class);
     }
 }

@@ -127,22 +127,27 @@ class OrderArrivalController extends Controller
             })
             ->values();
 
+        $tab = $request->query('tab') === 'form' ? 'form' : 'list';
+        $prefillSupplierId = $request->query('supplier_id') ? (string) ((int) $request->query('supplier_id')) : '';
+        $prefillSpo = trim((string) $request->query('spo', ''));
+
         return Inertia::render('Orders/ArrivalList', [
             'arrivalLines' => $arrivalLines,
             'suppliers' => Supplier::orderBy('name')->get(['id', 'name']),
             'branches' => Branch::orderBy('name')->get(['id', 'name']),
             'locations' => Location::orderBy('name')->get(['id', 'name']),
-            'products' => Product::orderBy('product_name')
-                ->limit(250)
-                ->get(['id', 'odoo_reference', 'product_name', 'item_name', 'length', 'image_path', 'details', 'category', 'gold_type']),
+            'products' => Product::pickupList(250),
             'productFilterOptions' => Product::filterOptions(),
             'defaults' => [
                 'arrival_date' => now()->toDateString(),
                 'received_branch_id' => $user?->branch_id ? (string) $user->branch_id : '',
                 'received_location_id' => $user?->location_id ? (string) $user->location_id : '',
+                'supplier_id' => $prefillSupplierId,
+                'remark' => $prefillSpo !== '' ? "SPO: {$prefillSpo}" : '',
             ],
             'filters' => [
                 'search' => $search,
+                'tab' => $tab,
             ],
         ]);
     }

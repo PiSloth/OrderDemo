@@ -1,9 +1,10 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { router } from '@inertiajs/react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { Link, router } from '@inertiajs/react';
+import axios from 'axios';
 import toast from 'react-hot-toast';
 import { AppListPage } from '../../Components/Business/AppListPage';
 import { AppButton } from '../../Components/UI/AppButton';
-import { Package, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Building2, Clock, History, Loader2, Package, Pencil, Plus, Trash2, Truck, X } from 'lucide-react';
 
 const BLANK_FORM = {
     product_name: '',
@@ -38,6 +39,52 @@ export default function ProductList({
     const [editing, setEditing] = useState(null);
     const [form, setForm] = useState(BLANK_FORM);
     const [saving, setSaving] = useState(false);
+
+    // Product Supplier Order & Price History Right Drawer
+    const [historyProduct, setHistoryProduct] = useState(null);
+    const [historyLoading, setHistoryLoading] = useState(false);
+    const [historySummary, setHistorySummary] = useState(null);
+    const [historyRows, setHistoryRows] = useState([]);
+    const [historySupplierFilter, setHistorySupplierFilter] = useState('');
+
+    const openHistoryDrawer = useCallback(async (product) => {
+        setHistoryProduct(product);
+        setHistorySupplierFilter('');
+        setHistoryRows([]);
+        setHistorySummary(null);
+        setHistoryLoading(true);
+        try {
+            const res = await axios.get(`/order/products/${product.id}/order-history`);
+            setHistorySummary(res.data?.summary || null);
+            setHistoryRows(res.data?.histories || []);
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to load order price history.');
+        } finally {
+            setHistoryLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (!historyProduct) return;
+        const onKey = (e) => {
+            if (e.key === 'Escape') setHistoryProduct(null);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [historyProduct]);
+
+    const historySuppliers = useMemo(() => {
+        const set = new Set();
+        historyRows.forEach((r) => {
+            if (r.supplier_name) set.add(r.supplier_name);
+        });
+        return Array.from(set).sort((a, b) => a.localeCompare(b));
+    }, [historyRows]);
+
+    const filteredHistoryRows = useMemo(() => {
+        if (!historySupplierFilter) return historyRows;
+        return historyRows.filter((r) => r.supplier_name === historySupplierFilter);
+    }, [historyRows, historySupplierFilter]);
 
     const visitWithFilters = (patch, resetPage = true) => {
         const next = {
@@ -213,46 +260,59 @@ export default function ProductList({
             },
         ];
 
-        if (can.edit || can.delete) {
-            cols.push({
-                id: 'actions',
-                header: 'Actions',
-                meta: { align: 'right' },
-                cell: ({ row }) => {
-                    const p = row.original;
-                    return (
-                        <div
-                            className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap"
-                            onClick={(e) => e.stopPropagation()}
+        cols.push({
+            id: 'actions',
+            header: 'Actions',
+            meta: { align: 'right' },
+            cell: ({ row }) => {
+                const p = row.original;
+                const historyCount = Number(p.supplier_order_histories_count || 0);
+                return (
+                    <div
+                        className="inline-flex items-center justify-end gap-1.5 whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <button
+                            type="button"
+                            onClick={() => openHistoryDrawer(p)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition"
+                            title="View supplier order & price history"
                         >
-                            {can.edit && (
-                                <button
-                                    type="button"
-                                    onClick={() => openDrawer(p)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition"
-                                >
-                                    <Pencil className="w-3.5 h-3.5" />
-                                    Edit
-                                </button>
+                            <History className="w-3.5 h-3.5" />
+                            <span>History</span>
+                            {historyCount > 0 && (
+                                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200">
+                                    {historyCount}
+                                </span>
                             )}
-                            {can.delete && (
-                                <button
-                                    type="button"
-                                    onClick={() => handleDelete(p)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
-                                >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    Delete
-                                </button>
-                            )}
-                        </div>
-                    );
-                },
-            });
-        }
+                        </button>
+                        {can.edit && (
+                            <button
+                                type="button"
+                                onClick={() => openDrawer(p)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition"
+                            >
+                                <Pencil className="w-3.5 h-3.5" />
+                                Edit
+                            </button>
+                        )}
+                        {can.delete && (
+                            <button
+                                type="button"
+                                onClick={() => handleDelete(p)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                            >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Delete
+                            </button>
+                        )}
+                    </div>
+                );
+            },
+        });
 
         return cols;
-    }, [can.edit, can.delete]);
+    }, [can.edit, can.delete, openHistoryDrawer]);
 
     const filterContent = (
         <>
@@ -396,6 +456,210 @@ export default function ProductList({
                             </AppButton>
                         </div>
                     </form>
+                </div>
+            )}
+
+            {/* Product Supplier Order & Price History Right Drawer */}
+            {historyProduct && (
+                <div
+                    className="fixed inset-0 z-[1400] flex justify-end bg-black/40 backdrop-blur-[2px]"
+                    onMouseDown={(e) => e.target === e.currentTarget && setHistoryProduct(null)}
+                >
+                    <aside
+                        aria-label="Product Order & Price History"
+                        className="flex h-full w-full max-w-2xl flex-col bg-[#FAF8F5] dark:bg-slate-900 shadow-2xl border-l border-stone-200 dark:border-slate-800"
+                    >
+                        <div className="flex items-start justify-between gap-3 border-b border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-4">
+                            <div className="min-w-0">
+                                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                                    <History className="w-3.5 h-3.5" />
+                                    Supplier Order &amp; Price History
+                                </div>
+                                <h2 className="text-base font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                                    {historyProduct.length && (
+                                        <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-bold">
+                                            {historyProduct.length}
+                                        </span>
+                                    )}
+                                    {historyProduct.odoo_reference && (
+                                        <span className="text-indigo-600 dark:text-indigo-400 mr-1">
+                                            [{historyProduct.odoo_reference}]
+                                        </span>
+                                    )}
+                                    {historyProduct.product_name}
+                                </h2>
+                                <div className="mt-0.5 text-[11px] text-slate-500 flex flex-wrap items-center gap-2">
+                                    {historyProduct.gold_type && <span>{historyProduct.gold_type}</span>}
+                                    {historyProduct.category && <span>· {historyProduct.category}</span>}
+                                    {historyProduct.item_name && <span>· {historyProduct.item_name}</span>}
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setHistoryProduct(null)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:bg-stone-100 dark:hover:bg-slate-800 hover:text-slate-700"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        {/* Summary Strip */}
+                        {historySummary && (
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 px-5 py-3 bg-white/80 dark:bg-slate-900/80 border-b border-stone-200 dark:border-slate-800 text-xs">
+                                <div className="rounded-xl border border-stone-200 dark:border-slate-800 px-3 py-2">
+                                    <div className="text-[10px] text-slate-500">Approved Orders</div>
+                                    <div className="font-bold text-slate-900 dark:text-white tabular-nums">
+                                        {historySummary.record_count}
+                                    </div>
+                                </div>
+                                <div className="rounded-xl border border-stone-200 dark:border-slate-800 px-3 py-2">
+                                    <div className="text-[10px] text-slate-500">Total Qty</div>
+                                    <div className="font-bold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                                        {historySummary.total_qty} pcs
+                                    </div>
+                                </div>
+                                <div className="rounded-xl border border-stone-200 dark:border-slate-800 px-3 py-2">
+                                    <div className="text-[10px] text-slate-500">Total Grams</div>
+                                    <div className="font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                                        {Number(historySummary.total_grams || 0).toLocaleString()} g
+                                    </div>
+                                </div>
+                                <div className="rounded-xl border border-stone-200 dark:border-slate-800 px-3 py-2">
+                                    <div className="text-[10px] text-slate-500">Suppliers Used</div>
+                                    <div className="font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                                        {historySummary.supplier_count}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Filter by supplier inside drawer */}
+                        {historySuppliers.length > 1 && (
+                            <div className="px-5 py-2.5 border-b border-stone-200 dark:border-slate-800 bg-stone-50/70 dark:bg-slate-800/40 flex items-center justify-between gap-2 text-xs">
+                                <span className="text-slate-500 font-medium">Filter Supplier:</span>
+                                <select
+                                    value={historySupplierFilter}
+                                    onChange={(e) => setHistorySupplierFilter(e.target.value)}
+                                    className="h-8 px-2.5 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white"
+                                >
+                                    <option value="">All Suppliers ({historySuppliers.length})</option>
+                                    {historySuppliers.map((sup) => (
+                                        <option key={sup} value={sup}>
+                                            {sup}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+
+                        {/* History List */}
+                        <div className="flex-1 overflow-y-auto p-5 space-y-3">
+                            {historyLoading ? (
+                                <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-400">
+                                    <Loader2 className="w-4 h-4 animate-spin text-indigo-500" />
+                                    Loading supplier order history...
+                                </div>
+                            ) : filteredHistoryRows.length === 0 ? (
+                                <div className="rounded-2xl border border-dashed border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800/50 p-10 text-center space-y-1.5">
+                                    <History className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
+                                    <div className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                                        No approved supplier order history yet
+                                    </div>
+                                    <p className="text-[11px] text-slate-500">
+                                        History is recorded automatically whenever an approver confirms a supplier to order this product.
+                                    </p>
+                                </div>
+                            ) : (
+                                filteredHistoryRows.map((h) => (
+                                    <div
+                                        key={h.id}
+                                        className="rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-800/80 p-3.5 space-y-2 text-xs shadow-2xs"
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                                    <Truck className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                                                    <span className="truncate">{h.supplier_name}</span>
+                                                </div>
+                                                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                                                    <Link
+                                                        href={`/order/orders/${h.order_id}`}
+                                                        className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                                                    >
+                                                        {h.order_number}
+                                                    </Link>
+                                                    <span className="inline-flex items-center gap-0.5">
+                                                        <Building2 className="w-3 h-3" />
+                                                        {h.branch_name}
+                                                    </span>
+                                                    <span className="px-1.5 py-0.5 rounded-full bg-stone-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-semibold">
+                                                        {h.order_status_name}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                            <div className="text-right shrink-0">
+                                                <div className="inline-flex items-center gap-1 text-[11px] text-slate-500 tabular-nums">
+                                                    <Clock className="w-3 h-3" />
+                                                    {h.approved_at || '-'}
+                                                </div>
+                                                <div className="text-[10px] text-slate-400">
+                                                    by {h.approved_by_name}
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-stone-100 dark:border-slate-700/70 tabular-nums">
+                                            <div>
+                                                <span className="block text-[10px] text-slate-400">Qty</span>
+                                                <span className="font-bold text-slate-900 dark:text-white">
+                                                    {h.qty} pcs
+                                                </span>
+                                            </div>
+                                            <div>
+                                                <span className="block text-[10px] text-slate-400">အလျော့တွက်</span>
+                                                <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                                    {h.youktwat} g
+                                                    {h.youktwat_in_kpy ? ` (${h.youktwat_in_kpy})` : ''}
+                                                </span>
+                                            </div>
+                                            <div>
+                                                <span className="block text-[10px] text-slate-400">လက်ခ / Unit</span>
+                                                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                                    {Number(h.laukkha || 0).toLocaleString()}
+                                                </span>
+                                            </div>
+                                            <div>
+                                                <span className="block text-[10px] text-slate-400">Total လက်ခ</span>
+                                                <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                                                    {Number(h.total_laukkha || 0).toLocaleString()}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        {(h.supplier_detail || h.remark || h.total_grams > 0) && (
+                                            <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5 pt-1">
+                                                {h.total_grams > 0 && (
+                                                    <div>
+                                                        Est. Total Grams: <strong>{Number(h.total_grams).toLocaleString()} g</strong>
+                                                        {(h.weight_min !== null || h.weight_max !== null) &&
+                                                            ` (${h.weight_min ?? '-'} – ${h.weight_max ?? '-'} g/unit)`}
+                                                    </div>
+                                                )}
+                                                {h.supplier_detail && (
+                                                    <div>
+                                                        Detail: <span className="text-slate-700 dark:text-slate-300">{h.supplier_detail}</span>
+                                                    </div>
+                                                )}
+                                                {h.remark && (
+                                                    <div className="italic text-slate-400">Remark: {h.remark}</div>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    </aside>
                 </div>
             )}
         </>

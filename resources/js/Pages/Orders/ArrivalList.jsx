@@ -58,17 +58,17 @@ export default function ArrivalList({
     defaults = {},
     filters = {},
 }) {
-    const [activeTab, setActiveTab] = useState('list'); // 'list' | 'form'
+    const [activeTab, setActiveTab] = useState(filters.tab === 'form' ? 'form' : 'list'); // 'list' | 'form'
     const [search, setSearch] = useState(filters.search || '');
 
     // New Arrival Form state
-    const [supplierId, setSupplierId] = useState('');
+    const [supplierId, setSupplierId] = useState(defaults.supplier_id || '');
     const [arrivalDate, setArrivalDate] = useState(
         defaults.arrival_date || new Date().toISOString().slice(0, 10)
     );
     const [receivedBranchId, setReceivedBranchId] = useState(defaults.received_branch_id || '');
     const [receivedLocationId, setReceivedLocationId] = useState(defaults.received_location_id || '');
-    const [remark, setRemark] = useState('');
+    const [remark, setRemark] = useState(defaults.remark || '');
     const [formLines, setFormLines] = useState([createEmptyArrivalLine()]);
     const [submittingForm, setSubmittingForm] = useState(false);
 
