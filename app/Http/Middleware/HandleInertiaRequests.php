@@ -136,12 +136,32 @@ class HandleInertiaRequests extends Middleware
                         || $request->user()->isAdmin()
                         || $request->user()->can('customer.export')
                     ) : false,
+                    'aiAccess' => $request->user() && ! (bool) ($request->user()->suspended ?? false)
+                        ? (! config('ai.require_permission', true)
+                            || $request->user()->hasRole('super_admin')
+                            || $request->user()->can((string) config('ai.permission_name', 'ai.access')))
+                        : false,
+                    'aiDashboardView' => $request->user() && ! (bool) ($request->user()->suspended ?? false)
+                        ? ($request->user()->hasRole('super_admin')
+                            || $request->user()->can((string) config('ai.dashboard_permission', 'ai.dashboard.view'))
+                            || $request->user()->can((string) config('ai.settings_permission', 'ai.settings.manage')))
+                        : false,
                 ],
             ],
             'flash' => [
                 'message' => fn () => $request->session()->get('message'),
                 'error' => fn () => $request->session()->get('error'),
             ],
+            'ai' => fn () => $request->user() && ! (bool) ($request->user()->suspended ?? false)
+                ? [
+                    'enabled' => ! config('ai.require_permission', true)
+                        || $request->user()->hasRole('super_admin')
+                        || $request->user()->can((string) config('ai.permission_name', 'ai.access')),
+                    'defaultModel' => app(\App\AI\Services\AIService::class)->defaultModel(),
+                    'models' => app(\App\AI\Services\AIService::class)->availableModels(),
+                    'maxMessageLength' => (int) config('ai.max_message_length', 12000),
+                ]
+                : ['enabled' => false],
             'itSatisfactionSurvey' => fn () => $request->user() ? self::getActiveSurveyForUser($request->user()) : null,
         ];
     }

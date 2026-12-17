@@ -5,6 +5,23 @@
 
 export const FREQUENT_NAV_ITEMS = [
     {
+        id: 'ai-assistant',
+        title: 'AI Assistant',
+        href: '/ai',
+        icon: 'sparkles',
+        color: '#2563eb',
+        can: 'aiAccess',
+        inertia: true,
+    },
+    {
+        id: 'stt-drive',
+        title: 'STT Drive',
+        href: '/document-intelligence',
+        icon: 'hard-drive',
+        color: '#0284c7',
+        inertia: true,
+    },
+    {
         id: 'new-todo',
         title: 'New Todo',
         href: '/todo/list?createTask=1',
@@ -473,6 +490,13 @@ export const NAV_GROUPS = [
                 inertia: true,
             },
             {
+                id: 'doc-intelligence',
+                title: 'STT Drive',
+                href: '/document-intelligence',
+                icon: 'hard-drive',
+                inertia: true,
+            },
+            {
                 id: 'doc-create',
                 title: 'New Document',
                 href: '/document/library/create',
@@ -716,6 +740,14 @@ export const NAV_GROUPS = [
                 title: 'Help',
                 href: '/help',
                 icon: 'help-circle',
+                inertia: true,
+            },
+            {
+                id: 'ai-usage-dashboard',
+                title: 'AI Usage Dashboard',
+                href: '/ai/usage-dashboard',
+                icon: 'bar-chart',
+                can: 'aiDashboardView',
                 inertia: true,
             },
             {

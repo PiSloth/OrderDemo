@@ -3,6 +3,113 @@
     "file": "assets/apexcharts.common-af4a2e15.js",
     "isDynamicEntry": true
   },
+  "_en-US-a8a566ff.js": {
+    "file": "assets/en-US-a8a566ff.js"
+  },
+  "_facade-2ba946b2.js": {
+    "file": "assets/facade-2ba946b2.js",
+    "imports": [
+      "_merge-29dd4196.js",
+      "_apexcharts.common-af4a2e15.js"
+    ]
+  },
+  "_facade-f7eed7df.js": {
+    "dynamicImports": [
+      "node_modules/@univerjs/engine-render/lib/es/af-CYmDZ4fF.js",
+      "node_modules/@univerjs/engine-render/lib/es/as-Hwl1DGzz.js",
+      "node_modules/@univerjs/engine-render/lib/es/be-BgqsjH7X.js",
+      "node_modules/@univerjs/engine-render/lib/es/bg-Dr9AqrKw.js",
+      "node_modules/@univerjs/engine-render/lib/es/bn-CSXZX5iN.js",
+      "node_modules/@univerjs/engine-render/lib/es/ca-IXHA7IHe.js",
+      "node_modules/@univerjs/engine-render/lib/es/cop-B5tK6J-Z.js",
+      "node_modules/@univerjs/engine-render/lib/es/cs-5GDhZ_Ce.js",
+      "node_modules/@univerjs/engine-render/lib/es/cu-BSm1hoGS.js",
+      "node_modules/@univerjs/engine-render/lib/es/cy-C9DIxPZF.js",
+      "node_modules/@univerjs/engine-render/lib/es/da-BsG0TGcE.js",
+      "node_modules/@univerjs/engine-render/lib/es/de-1901-qqf2iWLB.js",
+      "node_modules/@univerjs/engine-render/lib/es/de-1996-LtGglqob.js",
+      "node_modules/@univerjs/engine-render/lib/es/de-ch-1901-COn1CKDv.js",
+      "node_modules/@univerjs/engine-render/lib/es/el-monoton-pORtlC9P.js",
+      "node_modules/@univerjs/engine-render/lib/es/el-polyton-CDXn9JCY.js",
+      "node_modules/@univerjs/engine-render/lib/es/en-gb-BGHhUzDC.js",
+      "node_modules/@univerjs/engine-render/lib/es/es-PSvYPNjB.js",
+      "node_modules/@univerjs/engine-render/lib/es/et-CYUTaVWy.js",
+      "node_modules/@univerjs/engine-render/lib/es/eu-CRNA9JLT.js",
+      "node_modules/@univerjs/engine-render/lib/es/fi-DNiE_U0X.js",
+      "node_modules/@univerjs/engine-render/lib/es/fr-BIgh4Hkw.js",
+      "node_modules/@univerjs/engine-render/lib/es/fur-CoXvgQfx.js",
+      "node_modules/@univerjs/engine-render/lib/es/ga-D54K6YtG.js",
+      "node_modules/@univerjs/engine-render/lib/es/gl-Cx_3wrqA.js",
+      "node_modules/@univerjs/engine-render/lib/es/grc-gFF6GbE6.js",
+      "node_modules/@univerjs/engine-render/lib/es/gu-9bPoO3RA.js",
+      "node_modules/@univerjs/engine-render/lib/es/hi-GilZHMjg.js",
+      "node_modules/@univerjs/engine-render/lib/es/hr-DowcKODH.js",
+      "node_modules/@univerjs/engine-render/lib/es/hsb-D_AuBPC_.js",
+      "node_modules/@univerjs/engine-render/lib/es/hu-DghCDVxq.js",
+      "node_modules/@univerjs/engine-render/lib/es/hy-UUaeTG5g.js",
+      "node_modules/@univerjs/engine-render/lib/es/ia-CvHYTdA2.js",
+      "node_modules/@univerjs/engine-render/lib/es/id-Dpxs7amD.js",
+      "node_modules/@univerjs/engine-render/lib/es/is-CJ1vxS9j.js",
+      "node_modules/@univerjs/engine-render/lib/es/it-CpWMQzhA.js",
+      "node_modules/@univerjs/engine-render/lib/es/ka-CCxCVfU6.js",
+      "node_modules/@univerjs/engine-render/lib/es/kmr-dEjewOAw.js",
+      "node_modules/@univerjs/engine-render/lib/es/kn-Bjy8QS2v.js",
+      "node_modules/@univerjs/engine-render/lib/es/la-AGdXyFmb.js",
+      "node_modules/@univerjs/engine-render/lib/es/la-x-classic-DcM9aTVI.js",
+      "node_modules/@univerjs/engine-render/lib/es/la-x-liturgic-DZCmbwFj.js",
+      "node_modules/@univerjs/engine-render/lib/es/lt-CN8ITi7t.js",
+      "node_modules/@univerjs/engine-render/lib/es/lv-C-JuXj31.js",
+      "node_modules/@univerjs/engine-render/lib/es/ml-BM2UBzMU.js",
+      "node_modules/@univerjs/engine-render/lib/es/mn-cyrl-CyRDZzA3.js",
+      "node_modules/@univerjs/engine-render/lib/es/mn-cyrl-x-lmc-DbCWj2Po.js",
+      "node_modules/@univerjs/engine-render/lib/es/mr-BrkCTYf9.js",
+      "node_modules/@univerjs/engine-render/lib/es/mul-ethi-D9YZ9OXl.js",
+      "node_modules/@univerjs/engine-render/lib/es/nb-DgKeJnSd.js",
+      "node_modules/@univerjs/engine-render/lib/es/nl-BIDJBXRA.js",
+      "node_modules/@univerjs/engine-render/lib/es/nn-C4Gas4NI.js",
+      "node_modules/@univerjs/engine-render/lib/es/no-CSP8-4c2.js",
+      "node_modules/@univerjs/engine-render/lib/es/oc-CyJ2Q9k9.js",
+      "node_modules/@univerjs/engine-render/lib/es/or-DUhKxVse.js",
+      "node_modules/@univerjs/engine-render/lib/es/pa-NDvVySYt.js",
+      "node_modules/@univerjs/engine-render/lib/es/pi-znB0BT6g.js",
+      "node_modules/@univerjs/engine-render/lib/es/pl-CaFvP4tu.js",
+      "node_modules/@univerjs/engine-render/lib/es/pms-92V70vZ4.js",
+      "node_modules/@univerjs/engine-render/lib/es/pt-BKB_-X0N.js",
+      "node_modules/@univerjs/engine-render/lib/es/rm-C1letx81.js",
+      "node_modules/@univerjs/engine-render/lib/es/ro-BUzliR9z.js",
+      "node_modules/@univerjs/engine-render/lib/es/ru-B591x1qT.js",
+      "node_modules/@univerjs/engine-render/lib/es/sa-JnsT9B1R.js",
+      "node_modules/@univerjs/engine-render/lib/es/sh-cyrl-CLuomLGP.js",
+      "node_modules/@univerjs/engine-render/lib/es/sh-latn-DdZKFFaE.js",
+      "node_modules/@univerjs/engine-render/lib/es/sk-A3STIA2C.js",
+      "node_modules/@univerjs/engine-render/lib/es/sl-DjmW7S7C.js",
+      "node_modules/@univerjs/engine-render/lib/es/sr-cyrl-DzA2myNl.js",
+      "node_modules/@univerjs/engine-render/lib/es/sv-B01JFt6B.js",
+      "node_modules/@univerjs/engine-render/lib/es/ta-biPP5NX3.js",
+      "node_modules/@univerjs/engine-render/lib/es/te-DdPqCRaf.js",
+      "node_modules/@univerjs/engine-render/lib/es/th-C4s1cxFT.js",
+      "node_modules/@univerjs/engine-render/lib/es/tk-BfqDjfTh.js",
+      "node_modules/@univerjs/engine-render/lib/es/tr-C2sIij-w.js",
+      "node_modules/@univerjs/engine-render/lib/es/uk-DBx0redY.js",
+      "node_modules/@univerjs/engine-render/lib/es/zh-latn-pinyin-CIit9tZA.js"
+    ],
+    "file": "assets/facade-f7eed7df.js",
+    "imports": [
+      "_facade-2ba946b2.js",
+      "_merge-29dd4196.js",
+      "resources/js/app.jsx"
+    ]
+  },
+  "_merge-29dd4196.js": {
+    "file": "assets/merge-29dd4196.js"
+  },
+  "_set-01a25b2a.js": {
+    "file": "assets/set-01a25b2a.js",
+    "imports": [
+      "_merge-29dd4196.js",
+      "_facade-2ba946b2.js"
+    ]
+  },
   "node_modules/@fontsource/roboto/files/roboto-latin-300-normal.woff": {
     "file": "assets/roboto-latin-300-normal-560569f5.woff",
     "src": "node_modules/@fontsource/roboto/files/roboto-latin-300-normal.woff"
@@ -35,8 +142,453 @@
     "file": "assets/roboto-latin-700-normal-b9d66d17.woff2",
     "src": "node_modules/@fontsource/roboto/files/roboto-latin-700-normal.woff2"
   },
+  "node_modules/@univerjs/engine-render/lib/es/af-CYmDZ4fF.js": {
+    "file": "assets/af-CYmDZ4fF-31e9776a.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/af-CYmDZ4fF.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/as-Hwl1DGzz.js": {
+    "file": "assets/as-Hwl1DGzz-1e1a621d.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/as-Hwl1DGzz.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/be-BgqsjH7X.js": {
+    "file": "assets/be-BgqsjH7X-2bf3d9ce.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/be-BgqsjH7X.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/bg-Dr9AqrKw.js": {
+    "file": "assets/bg-Dr9AqrKw-35c41413.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/bg-Dr9AqrKw.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/bn-CSXZX5iN.js": {
+    "file": "assets/bn-CSXZX5iN-1dcdcaad.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/bn-CSXZX5iN.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/ca-IXHA7IHe.js": {
+    "file": "assets/ca-IXHA7IHe-9f8af01f.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/ca-IXHA7IHe.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/cop-B5tK6J-Z.js": {
+    "file": "assets/cop-B5tK6J-Z-4d17db26.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/cop-B5tK6J-Z.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/cs-5GDhZ_Ce.js": {
+    "file": "assets/cs-5GDhZ_Ce-c046004d.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/cs-5GDhZ_Ce.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/cu-BSm1hoGS.js": {
+    "file": "assets/cu-BSm1hoGS-86a184d2.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/cu-BSm1hoGS.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/cy-C9DIxPZF.js": {
+    "file": "assets/cy-C9DIxPZF-a631ca6b.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/cy-C9DIxPZF.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/da-BsG0TGcE.js": {
+    "file": "assets/da-BsG0TGcE-a9d3638d.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/da-BsG0TGcE.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/de-1901-qqf2iWLB.js": {
+    "file": "assets/de-1901-qqf2iWLB-8f443810.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/de-1901-qqf2iWLB.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/de-1996-LtGglqob.js": {
+    "file": "assets/de-1996-LtGglqob-073bfa7f.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/de-1996-LtGglqob.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/de-ch-1901-COn1CKDv.js": {
+    "file": "assets/de-ch-1901-COn1CKDv-69fb324f.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/de-ch-1901-COn1CKDv.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/el-monoton-pORtlC9P.js": {
+    "file": "assets/el-monoton-pORtlC9P-6b086e5e.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/el-monoton-pORtlC9P.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/el-polyton-CDXn9JCY.js": {
+    "file": "assets/el-polyton-CDXn9JCY-8709b2de.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/el-polyton-CDXn9JCY.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/en-gb-BGHhUzDC.js": {
+    "file": "assets/en-gb-BGHhUzDC-e020976d.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/en-gb-BGHhUzDC.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/es-PSvYPNjB.js": {
+    "file": "assets/es-PSvYPNjB-b7169834.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/es-PSvYPNjB.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/et-CYUTaVWy.js": {
+    "file": "assets/et-CYUTaVWy-5ae092f8.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/et-CYUTaVWy.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/eu-CRNA9JLT.js": {
+    "file": "assets/eu-CRNA9JLT-ae5e3821.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/eu-CRNA9JLT.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/fi-DNiE_U0X.js": {
+    "file": "assets/fi-DNiE_U0X-a6e7c36e.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/fi-DNiE_U0X.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/fr-BIgh4Hkw.js": {
+    "file": "assets/fr-BIgh4Hkw-d304cb7e.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/fr-BIgh4Hkw.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/fur-CoXvgQfx.js": {
+    "file": "assets/fur-CoXvgQfx-8bbcd85b.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/fur-CoXvgQfx.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/ga-D54K6YtG.js": {
+    "file": "assets/ga-D54K6YtG-cffb9dd4.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/ga-D54K6YtG.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/gl-Cx_3wrqA.js": {
+    "file": "assets/gl-Cx_3wrqA-caff859c.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/gl-Cx_3wrqA.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/grc-gFF6GbE6.js": {
+    "file": "assets/grc-gFF6GbE6-e13405b0.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/grc-gFF6GbE6.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/gu-9bPoO3RA.js": {
+    "file": "assets/gu-9bPoO3RA-63c44ae5.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/gu-9bPoO3RA.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/hi-GilZHMjg.js": {
+    "file": "assets/hi-GilZHMjg-343bd8c1.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/hi-GilZHMjg.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/hr-DowcKODH.js": {
+    "file": "assets/hr-DowcKODH-738b0aac.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/hr-DowcKODH.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/hsb-D_AuBPC_.js": {
+    "file": "assets/hsb-D_AuBPC_-5d78ffdf.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/hsb-D_AuBPC_.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/hu-DghCDVxq.js": {
+    "file": "assets/hu-DghCDVxq-236d301a.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/hu-DghCDVxq.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/hy-UUaeTG5g.js": {
+    "file": "assets/hy-UUaeTG5g-1f308c0f.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/hy-UUaeTG5g.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/ia-CvHYTdA2.js": {
+    "file": "assets/ia-CvHYTdA2-3b7b68bb.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/ia-CvHYTdA2.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/id-Dpxs7amD.js": {
+    "file": "assets/id-Dpxs7amD-7307e557.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/id-Dpxs7amD.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/is-CJ1vxS9j.js": {
+    "file": "assets/is-CJ1vxS9j-bbcd08d6.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/is-CJ1vxS9j.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/it-CpWMQzhA.js": {
+    "file": "assets/it-CpWMQzhA-86bbe9f2.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/it-CpWMQzhA.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/ka-CCxCVfU6.js": {
+    "file": "assets/ka-CCxCVfU6-9242fc45.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/ka-CCxCVfU6.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/kmr-dEjewOAw.js": {
+    "file": "assets/kmr-dEjewOAw-4852b7c7.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/kmr-dEjewOAw.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/kn-Bjy8QS2v.js": {
+    "file": "assets/kn-Bjy8QS2v-794b66fc.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/kn-Bjy8QS2v.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/la-AGdXyFmb.js": {
+    "file": "assets/la-AGdXyFmb-a1ffd222.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/la-AGdXyFmb.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/la-x-classic-DcM9aTVI.js": {
+    "file": "assets/la-x-classic-DcM9aTVI-e8e65720.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/la-x-classic-DcM9aTVI.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/la-x-liturgic-DZCmbwFj.js": {
+    "file": "assets/la-x-liturgic-DZCmbwFj-d6c3d362.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/la-x-liturgic-DZCmbwFj.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/lt-CN8ITi7t.js": {
+    "file": "assets/lt-CN8ITi7t-2a6650ec.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/lt-CN8ITi7t.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/lv-C-JuXj31.js": {
+    "file": "assets/lv-C-JuXj31-96324b68.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/lv-C-JuXj31.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/ml-BM2UBzMU.js": {
+    "file": "assets/ml-BM2UBzMU-b6c5a2aa.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/ml-BM2UBzMU.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/mn-cyrl-CyRDZzA3.js": {
+    "file": "assets/mn-cyrl-CyRDZzA3-cc84cad6.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/mn-cyrl-CyRDZzA3.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/mn-cyrl-x-lmc-DbCWj2Po.js": {
+    "file": "assets/mn-cyrl-x-lmc-DbCWj2Po-1aa01691.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/mn-cyrl-x-lmc-DbCWj2Po.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/mr-BrkCTYf9.js": {
+    "file": "assets/mr-BrkCTYf9-d1fccf29.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/mr-BrkCTYf9.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/mul-ethi-D9YZ9OXl.js": {
+    "file": "assets/mul-ethi-D9YZ9OXl-51037b4b.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/mul-ethi-D9YZ9OXl.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/nb-DgKeJnSd.js": {
+    "file": "assets/nb-DgKeJnSd-60355bda.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/nb-DgKeJnSd.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/nl-BIDJBXRA.js": {
+    "file": "assets/nl-BIDJBXRA-cb592f83.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/nl-BIDJBXRA.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/nn-C4Gas4NI.js": {
+    "file": "assets/nn-C4Gas4NI-05589b37.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/nn-C4Gas4NI.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/no-CSP8-4c2.js": {
+    "file": "assets/no-CSP8-4c2-0b79a072.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/no-CSP8-4c2.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/oc-CyJ2Q9k9.js": {
+    "file": "assets/oc-CyJ2Q9k9-1c6136e7.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/oc-CyJ2Q9k9.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/or-DUhKxVse.js": {
+    "file": "assets/or-DUhKxVse-26e2fa2e.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/or-DUhKxVse.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/pa-NDvVySYt.js": {
+    "file": "assets/pa-NDvVySYt-e82f30e8.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/pa-NDvVySYt.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/pi-znB0BT6g.js": {
+    "file": "assets/pi-znB0BT6g-48db589b.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/pi-znB0BT6g.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/pl-CaFvP4tu.js": {
+    "file": "assets/pl-CaFvP4tu-c4c0c313.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/pl-CaFvP4tu.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/pms-92V70vZ4.js": {
+    "file": "assets/pms-92V70vZ4-796e3474.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/pms-92V70vZ4.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/pt-BKB_-X0N.js": {
+    "file": "assets/pt-BKB_-X0N-816bdd20.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/pt-BKB_-X0N.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/rm-C1letx81.js": {
+    "file": "assets/rm-C1letx81-53025bff.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/rm-C1letx81.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/ro-BUzliR9z.js": {
+    "file": "assets/ro-BUzliR9z-278114f0.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/ro-BUzliR9z.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/ru-B591x1qT.js": {
+    "file": "assets/ru-B591x1qT-47b8013c.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/ru-B591x1qT.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/sa-JnsT9B1R.js": {
+    "file": "assets/sa-JnsT9B1R-e6045389.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/sa-JnsT9B1R.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/sh-cyrl-CLuomLGP.js": {
+    "file": "assets/sh-cyrl-CLuomLGP-1ab90066.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/sh-cyrl-CLuomLGP.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/sh-latn-DdZKFFaE.js": {
+    "file": "assets/sh-latn-DdZKFFaE-e631e8c6.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/sh-latn-DdZKFFaE.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/sk-A3STIA2C.js": {
+    "file": "assets/sk-A3STIA2C-9371ec6d.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/sk-A3STIA2C.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/sl-DjmW7S7C.js": {
+    "file": "assets/sl-DjmW7S7C-422c9547.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/sl-DjmW7S7C.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/sr-cyrl-DzA2myNl.js": {
+    "file": "assets/sr-cyrl-DzA2myNl-cdc9d242.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/sr-cyrl-DzA2myNl.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/sv-B01JFt6B.js": {
+    "file": "assets/sv-B01JFt6B-72133a65.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/sv-B01JFt6B.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/ta-biPP5NX3.js": {
+    "file": "assets/ta-biPP5NX3-7face4c4.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/ta-biPP5NX3.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/te-DdPqCRaf.js": {
+    "file": "assets/te-DdPqCRaf-68eba13c.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/te-DdPqCRaf.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/th-C4s1cxFT.js": {
+    "file": "assets/th-C4s1cxFT-e7068b80.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/th-C4s1cxFT.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/tk-BfqDjfTh.js": {
+    "file": "assets/tk-BfqDjfTh-4f36844d.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/tk-BfqDjfTh.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/tr-C2sIij-w.js": {
+    "file": "assets/tr-C2sIij-w-db7a6764.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/tr-C2sIij-w.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/uk-DBx0redY.js": {
+    "file": "assets/uk-DBx0redY-15e9059a.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/uk-DBx0redY.js"
+  },
+  "node_modules/@univerjs/engine-render/lib/es/zh-latn-pinyin-CIit9tZA.js": {
+    "file": "assets/zh-latn-pinyin-CIit9tZA-fa4a2912.js",
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/engine-render/lib/es/zh-latn-pinyin-CIit9tZA.js"
+  },
+  "node_modules/@univerjs/preset-docs-core/lib/es/index.js": {
+    "file": "assets/index-0f35a2a5.js",
+    "imports": [
+      "_facade-f7eed7df.js",
+      "_facade-2ba946b2.js",
+      "_merge-29dd4196.js",
+      "_apexcharts.common-af4a2e15.js",
+      "resources/js/app.jsx"
+    ],
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/preset-docs-core/lib/es/index.js"
+  },
+  "node_modules/@univerjs/preset-docs-core/lib/es/locales/en-US.js": {
+    "file": "assets/en-US-c74ae2a6.js",
+    "imports": [
+      "_en-US-a8a566ff.js"
+    ],
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/preset-docs-core/lib/es/locales/en-US.js"
+  },
+  "node_modules/@univerjs/preset-docs-core/lib/index.css": {
+    "file": "assets/index-dab6e90b.css",
+    "src": "node_modules/@univerjs/preset-docs-core/lib/index.css"
+  },
+  "node_modules/@univerjs/preset-sheets-core/lib/es/index.js": {
+    "file": "assets/index-4207dc2f.js",
+    "imports": [
+      "_facade-f7eed7df.js",
+      "_facade-2ba946b2.js",
+      "_merge-29dd4196.js",
+      "resources/js/app.jsx",
+      "_set-01a25b2a.js",
+      "_apexcharts.common-af4a2e15.js"
+    ],
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/preset-sheets-core/lib/es/index.js"
+  },
+  "node_modules/@univerjs/preset-sheets-core/lib/es/locales/en-US.js": {
+    "file": "assets/en-US-cc09fb50.js",
+    "imports": [
+      "_en-US-a8a566ff.js"
+    ],
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/preset-sheets-core/lib/es/locales/en-US.js"
+  },
+  "node_modules/@univerjs/preset-sheets-core/lib/index.css": {
+    "file": "assets/index-ff072a2d.css",
+    "src": "node_modules/@univerjs/preset-sheets-core/lib/index.css"
+  },
+  "node_modules/@univerjs/presets/lib/es/index.js": {
+    "file": "assets/index-0e84a764.js",
+    "imports": [
+      "_facade-2ba946b2.js",
+      "_set-01a25b2a.js",
+      "_merge-29dd4196.js",
+      "_apexcharts.common-af4a2e15.js"
+    ],
+    "isDynamicEntry": true,
+    "src": "node_modules/@univerjs/presets/lib/es/index.js"
+  },
   "node_modules/canvg/lib/index.es.js": {
-    "file": "assets/index.es-4aa2f749.js",
+    "file": "assets/index.es-e799c84c.js",
     "imports": [
       "_apexcharts.common-af4a2e15.js",
       "resources/js/app.jsx"
@@ -44,13 +596,30 @@
     "isDynamicEntry": true,
     "src": "node_modules/canvg/lib/index.es.js"
   },
+  "node_modules/docx-preview/dist/docx-preview.mjs": {
+    "file": "assets/docx-preview-b4bee917.js",
+    "imports": [
+      "_apexcharts.common-af4a2e15.js"
+    ],
+    "isDynamicEntry": true,
+    "src": "node_modules/docx-preview/dist/docx-preview.mjs"
+  },
   "node_modules/dompurify/dist/purify.es.mjs": {
     "file": "assets/purify.es-267fe820.js",
     "isDynamicEntry": true,
     "src": "node_modules/dompurify/dist/purify.es.mjs"
   },
+  "node_modules/pdfjs-dist/build/pdf.mjs": {
+    "file": "assets/pdf-d967c54a.js",
+    "imports": [
+      "resources/js/app.jsx",
+      "_apexcharts.common-af4a2e15.js"
+    ],
+    "isDynamicEntry": true,
+    "src": "node_modules/pdfjs-dist/build/pdf.mjs"
+  },
   "resources/css/app.css": {
-    "file": "assets/app-0b523072.css",
+    "file": "assets/app-7bbfff76.css",
     "isEntry": true,
     "src": "resources/css/app.css"
   },
@@ -62,9 +631,10 @@
     "css": [
       "assets/app-d3ed812b.css"
     ],
-    "file": "assets/app-4c4a07c2.js",
+    "file": "assets/app-107b383b.js",
     "imports": [
-      "_apexcharts.common-af4a2e15.js"
+      "_apexcharts.common-af4a2e15.js",
+      "_merge-29dd4196.js"
     ],
     "isEntry": true,
     "src": "resources/js/app.js"
@@ -86,10 +656,21 @@
     "dynamicImports": [
       "node_modules/dompurify/dist/purify.es.mjs",
       "node_modules/canvg/lib/index.es.js",
+      "node_modules/@univerjs/presets/lib/es/index.js",
+      "node_modules/@univerjs/preset-sheets-core/lib/es/index.js",
+      "node_modules/@univerjs/preset-sheets-core/lib/es/locales/en-US.js",
+      "node_modules/pdfjs-dist/build/pdf.mjs",
+      "node_modules/docx-preview/dist/docx-preview.mjs",
+      "node_modules/@univerjs/presets/lib/es/index.js",
+      "node_modules/@univerjs/preset-sheets-core/lib/es/index.js",
+      "node_modules/@univerjs/preset-sheets-core/lib/es/locales/en-US.js",
+      "node_modules/@univerjs/presets/lib/es/index.js",
+      "node_modules/@univerjs/preset-docs-core/lib/es/index.js",
+      "node_modules/@univerjs/preset-docs-core/lib/es/locales/en-US.js",
       "_apexcharts.common-af4a2e15.js",
       "_apexcharts.common-af4a2e15.js"
     ],
-    "file": "assets/app-793756b1.js",
+    "file": "assets/app-a585ab00.js",
     "imports": [
       "_apexcharts.common-af4a2e15.js"
     ],

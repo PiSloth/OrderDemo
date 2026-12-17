@@ -201,6 +201,11 @@ input[type="number"] {
     body > .zoom-fullscreen-modal {
         zoom: 1.3333333333333333 !important;
     }
+
+    /* Counter-zoom Univer canvas host so mouse/cell selection coordinates stay 1:1 */
+    .univer-canvas-host {
+        zoom: 1.3333333333333333;
+    }
 }
 
 /* Fix MUI Tabs indicator position desynchronization caused by html zoom */
@@ -305,6 +310,41 @@ input[type="number"] {
 .dark .flatpickr-calendar.static:after {
     border-bottom-color: #0f172a !important;
 }
+
+/* STT Drive Live Word Document Editor (TipTap) */
+.word-doc-editor table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 1rem 0;
+    table-layout: fixed;
+}
+.word-doc-editor th,
+.word-doc-editor td {
+    border: 1px solid #cbd5e1;
+    padding: 0.45rem 0.65rem;
+    vertical-align: top;
+    min-width: 60px;
+}
+.word-doc-editor th {
+    background-color: #f8fafc;
+    font-weight: 600;
+    text-align: left;
+}
+.dark .word-doc-editor th,
+.dark .word-doc-editor td {
+    border-color: #334155;
+}
+.dark .word-doc-editor th {
+    background-color: #1e293b;
+}
+.word-doc-editor p.is-editor-empty:first-child::before {
+    color: #94a3b8;
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    pointer-events: none;
+}
+
 
 
 

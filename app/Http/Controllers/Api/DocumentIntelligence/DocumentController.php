@@ -1,0 +1,565 @@
+<?php
+
+namespace App\Http\Controllers\Api\DocumentIntelligence;
+
+use App\DocumentIntelligence\Documents\DocumentPermissionService;
+use App\DocumentIntelligence\Documents\DocumentService;
+use App\DocumentIntelligence\Documents\DocumentVersionService;
+use App\DocumentIntelligence\Jobs\ProcessDocumentVersionJob;
+use App\DocumentIntelligence\Preview\DocumentPreviewDataService;
+use App\DocumentIntelligence\SharedAvatarBuilder;
+use App\DocumentIntelligence\Sheets\KnowledgeSheetService;
+use App\DocumentIntelligence\WordDocs\WordDocumentService;
+use App\Http\Controllers\Controller;
+use App\Models\CompanyDocument;
+use App\Models\CompanyDocumentRevision;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class DocumentController extends Controller
+{
+    public function __construct(
+        protected DocumentService $documentService,
+        protected DocumentVersionService $versionService,
+        protected DocumentPermissionService $permissionService,
+        protected DocumentPreviewDataService $previewDataService,
+        protected KnowledgeSheetService $sheetService,
+        protected WordDocumentService $wordService,
+        protected SharedAvatarBuilder $avatarBuilder,
+    ) {}
+
+    public function index(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $paginator = $this->documentService->listForUser($user, $request->only([
+            'search', 'folder_id', 'department_id', 'category_id', 'status', 'ai_enabled', 'scope',
+        ]), (int) $request->integer('per_page', 20));
+
+        $rawItems = $paginator->items();
+        $lookups = $this->avatarBuilder->preloadLookups($rawItems);
+        $items = collect($rawItems)->map(fn (CompanyDocument $doc): array => $this->serializeDocument($doc, $user, false, $lookups))->values();
+
+        return response()->json([
+            'data' => $items,
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
+        ]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $this->permissionService->canUpload($user)) {
+            abort(403, 'You do not have permission to upload documents.');
+        }
+
+        $maxKb = (int) config('document_intelligence.max_upload_kb', 20480);
+        $allowedExt = implode(',', (array) config('document_intelligence.allowed_extensions', ['pdf', 'docx', 'txt']));
+
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'file' => ['required', 'file', "max:{$maxKb}", "mimes:{$allowedExt}"],
+            'company_document_type_id' => ['nullable', 'integer', 'exists:company_document_types,id'],
+            'folder_id' => ['nullable', 'integer', 'exists:company_document_folders,id'],
+            'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'status' => ['nullable', 'string', 'in:draft,review,approved'],
+            'visibility' => ['nullable', 'string', 'in:company,department,restricted'],
+            'ai_enabled' => ['nullable', 'boolean'],
+            'effective_date' => ['nullable', 'date'],
+            'review_date' => ['nullable', 'date'],
+            'change_notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        // Only managers can publish directly as approved
+        if (($validated['status'] ?? null) === CompanyDocument::STATUS_APPROVED && ! $this->permissionService->isGlobalManager($user)) {
+            $validated['status'] = CompanyDocument::STATUS_REVIEW;
+        }
+
+        $validated['ai_enabled'] = (bool) ($validated['ai_enabled'] ?? false);
+
+        $doc = $this->documentService->createFileDocument(
+            $user,
+            $validated,
+            $request->file('file'),
+            $validated['ai_enabled']
+        );
+
+        return response()->json([
+            'data' => $this->serializeDocument($doc, $user, true),
+        ], 201);
+    }
+
+    public function show(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        $doc = $this->documentService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canView($user, $doc)) {
+            abort(403, 'You do not have permission to view this document.');
+        }
+
+        return response()->json([
+            'data' => $this->serializeDocument($doc, $user, true),
+        ]);
+    }
+
+    public function update(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        $doc = $this->documentService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canManage($user, $doc)) {
+            abort(403, 'You do not have permission to manage this document.');
+        }
+
+        $validated = $request->validate([
+            'title' => ['sometimes', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'folder_id' => ['nullable', 'integer', 'exists:company_document_folders,id'],
+            'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'company_document_type_id' => ['nullable', 'integer', 'exists:company_document_types,id'],
+            'status' => ['sometimes', 'string', 'in:draft,review,approved,archived,superseded'],
+            'visibility' => ['sometimes', 'string', 'in:company,department,restricted'],
+            'ai_enabled' => ['sometimes', 'boolean'],
+            'live_edit_enabled' => ['sometimes', 'boolean'],
+            'effective_date' => ['nullable', 'date'],
+            'review_date' => ['nullable', 'date'],
+        ]);
+
+        $newStatus = $validated['status'] ?? null;
+        unset($validated['status']);
+
+        if ($validated !== []) {
+            CompanyDocument::withoutSyncingToSearch(function () use ($doc, $validated, $user): void {
+                $doc->fill($validated);
+                $doc->updated_by = $user->id;
+                $doc->save();
+            });
+        }
+
+        if ($newStatus !== null) {
+            $doc = $this->versionService->transitionStatus($doc, $newStatus, $user);
+        }
+
+        // If ai_enabled was switched on and current revision wasn't indexed yet, queue indexing
+        if (! empty($validated['ai_enabled']) && $doc->currentRevision && $doc->currentRevision->indexing_status !== CompanyDocumentRevision::INDEXING_COMPLETED) {
+            $doc->currentRevision->forceFill(['indexing_status' => CompanyDocumentRevision::INDEXING_PENDING])->save();
+            ProcessDocumentVersionJob::dispatch($doc->currentRevision->id);
+        }
+
+        $doc = $this->documentService->findByUuidOrFail($doc->uuid);
+
+        return response()->json([
+            'data' => $this->serializeDocument($doc, $user, true),
+        ]);
+    }
+
+    public function destroy(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        $doc = $this->documentService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canDelete($user, $doc)) {
+            abort(403, 'You can only delete files that you created.');
+        }
+
+        CompanyDocument::withoutSyncingToSearch(function () use ($doc, $user): void {
+            $doc->forceFill(['updated_by' => $user->id])->save();
+            $doc->delete();
+        });
+
+        return response()->json([
+            'message' => 'File moved to Bin.',
+        ]);
+    }
+
+    public function uploadVersion(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        $doc = $this->documentService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canManage($user, $doc)) {
+            abort(403, 'You do not have permission to upload a new version.');
+        }
+
+        $maxKb = (int) config('document_intelligence.max_upload_kb', 20480);
+        $allowedExt = implode(',', (array) config('document_intelligence.allowed_extensions', ['pdf', 'docx', 'txt']));
+
+        $validated = $request->validate([
+            'file' => ['required', 'file', "max:{$maxKb}", "mimes:{$allowedExt}"],
+            'status' => ['nullable', 'string', 'in:draft,review,approved'],
+            'change_notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $this->versionService->uploadNewVersion(
+            document: $doc,
+            file: $request->file('file'),
+            actor: $user,
+            status: $validated['status'] ?? $doc->status,
+            changeNotes: $validated['change_notes'] ?? null,
+            dispatchIndexing: true,
+        );
+
+        $fresh = $this->documentService->findByUuidOrFail($uuid);
+
+        return response()->json([
+            'data' => $this->serializeDocument($fresh, $user, true),
+        ], 201);
+    }
+
+    public function reindex(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        $doc = $this->documentService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canManage($user, $doc)) {
+            abort(403, 'You do not have permission to re-index this document.');
+        }
+
+        if (! $doc->currentRevision) {
+            return response()->json(['message' => 'No document version found to index.'], 422);
+        }
+
+        if (! $doc->ai_enabled) {
+            CompanyDocument::withoutSyncingToSearch(function () use ($doc, $user): void {
+                $doc->forceFill([
+                    'ai_enabled' => true,
+                    'updated_by' => $user->id,
+                ])->save();
+            });
+        }
+
+        $doc->currentRevision->forceFill([
+            'indexing_status' => CompanyDocumentRevision::INDEXING_PENDING,
+            'indexing_error' => null,
+        ])->save();
+
+        ProcessDocumentVersionJob::dispatch($doc->currentRevision->id);
+
+        $fresh = $this->documentService->findByUuidOrFail($doc->uuid);
+
+        return response()->json([
+            'message' => 'AI indexing queued.',
+            'indexing_status' => CompanyDocumentRevision::INDEXING_PENDING,
+            'data' => $this->serializeDocument($fresh, $user, true),
+        ]);
+    }
+
+    public function preview(Request $request, string $uuid): StreamedResponse
+    {
+        $user = $request->user();
+        $doc = $this->documentService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canView($user, $doc)) {
+            abort(403, 'You do not have permission to preview this document.');
+        }
+
+        $revision = $request->integer('version')
+            ? $doc->revisions()->where('version', $request->integer('version'))->firstOrFail()
+            : $doc->currentRevision;
+
+        if (! $revision) {
+            abort(404, 'Document file version not found.');
+        }
+
+        return $this->versionService->streamFile($revision, false, $request->boolean('raw'));
+    }
+
+    public function previewData(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        $doc = $this->documentService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canView($user, $doc)) {
+            abort(403, 'You do not have permission to preview this document.');
+        }
+
+        $revision = $request->integer('version')
+            ? $doc->revisions()->where('version', $request->integer('version'))->firstOrFail()
+            : $doc->currentRevision;
+
+        if (! $revision) {
+            abort(404, 'Document file version not found.');
+        }
+
+        return response()->json([
+            'data' => $this->previewDataService->buildPreviewPayload($doc, $revision),
+        ]);
+    }
+
+    public function saveEditedVersion(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        $doc = $this->documentService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canManage($user, $doc)) {
+            abort(403, 'You do not have permission to save a new version of this document.');
+        }
+
+        if (! (bool) $doc->live_edit_enabled) {
+            abort(403, 'Live editing is currently turned OFF for this file. Enable Live Edit in File Info first.');
+        }
+
+        $validated = $request->validate([
+            'mode' => ['required', 'string', 'in:sheet,doc'],
+            'workbook_data' => ['required_if:mode,sheet', 'array'],
+            'document_data' => ['required_if:mode,doc', 'array'],
+            'change_notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $safeBase = preg_replace('/[^a-zA-Z0-9_-]/', '_', $doc->title) ?: 'document';
+
+        if ($validated['mode'] === 'sheet') {
+            $binary = $this->previewDataService->buildXlsxBinaryFromUniverWorkbook($validated['workbook_data']);
+            $ext = 'xlsx';
+            $mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+        } else {
+            $binary = $this->previewDataService->buildDocxBinaryFromUniverDoc($validated['document_data'], $doc->title);
+            $ext = 'docx';
+            $mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        }
+
+        $tmpPath = tempnam(sys_get_temp_dir(), 'stt_live_ver_') . '.' . $ext;
+        file_put_contents($tmpPath, $binary);
+
+        try {
+            $uploaded = new UploadedFile(
+                $tmpPath,
+                "{$safeBase}.{$ext}",
+                $mime,
+                UPLOAD_ERR_OK,
+                true
+            );
+
+            $rev = $this->versionService->uploadNewVersion(
+                document: $doc,
+                file: $uploaded,
+                actor: $user,
+                status: $doc->status,
+                changeNotes: $validated['change_notes'] ?? 'Edited live in browser (Univer)',
+                dispatchIndexing: (bool) $doc->ai_enabled,
+            );
+        } finally {
+            @unlink($tmpPath);
+        }
+
+        $fresh = $this->documentService->findByUuidOrFail($uuid);
+
+        return response()->json([
+            'message' => "Saved as version v{$rev->version}.",
+            'version' => $rev->version,
+            'data' => $this->serializeDocument($fresh, $user, true),
+        ], 201);
+    }
+
+    public function openAsLive(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        $doc = $this->documentService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canView($user, $doc) || ! $this->permissionService->canUpload($user)) {
+            abort(403, 'You do not have permission to create a live copy of this file.');
+        }
+
+        $rev = $doc->currentRevision;
+        if (! $rev) {
+            abort(404, 'Document file version not found.');
+        }
+
+        $ext = strtolower((string) $rev->file_extension);
+
+        if (in_array($ext, ['xlsx', 'csv'], true)) {
+            $payload = $this->previewDataService->buildPreviewPayload($doc, $rev);
+            $sheet = $this->sheetService->create($user, [
+                'title' => $doc->title . ' (Live)',
+                'description' => $doc->description,
+                'folder_id' => $doc->folder_id,
+                'department_id' => $doc->department_id,
+                'visibility' => $doc->visibility,
+            ]);
+            if (is_array($payload['workbook_data'] ?? null)) {
+                $this->sheetService->autoSave($sheet, $user, [
+                    'workbook_data' => $payload['workbook_data'],
+                ]);
+            }
+
+            return response()->json([
+                'type' => 'sheet',
+                'uuid' => $sheet->uuid,
+                'url' => "/document-intelligence/sheets/{$sheet->uuid}",
+            ], 201);
+        }
+
+        if (in_array($ext, ['docx', 'txt'], true)) {
+            $html = $this->previewDataService->parseDocFileToHtml($doc, $rev);
+            $wordDoc = $this->wordService->create($user, [
+                'title' => $doc->title . ' (Live)',
+                'description' => $doc->description,
+                'folder_id' => $doc->folder_id,
+                'department_id' => $doc->department_id,
+                'visibility' => $doc->visibility,
+                'content_html' => $html,
+            ]);
+
+            return response()->json([
+                'type' => 'word',
+                'uuid' => $wordDoc->uuid,
+                'url' => "/document-intelligence/docs/{$wordDoc->uuid}",
+            ], 201);
+        }
+
+        return response()->json([
+            'message' => 'This file type cannot be converted to a Live Sheet or Live Word Document.',
+        ], 422);
+    }
+
+    public function download(Request $request, string $uuid): StreamedResponse
+    {
+        $user = $request->user();
+        $doc = $this->documentService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canDownload($user, $doc)) {
+            abort(403, 'You do not have download permission for this document.');
+        }
+
+        $revision = $request->integer('version')
+            ? $doc->revisions()->where('version', $request->integer('version'))->firstOrFail()
+            : $doc->currentRevision;
+
+        if (! $revision) {
+            abort(404, 'Document file version not found.');
+        }
+
+        return $this->versionService->streamFile($revision, true);
+    }
+
+    public function syncPermissions(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        $doc = $this->documentService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canShare($user, $doc)) {
+            abort(403, 'Only the document creator can share or change access permissions.');
+        }
+
+        $validated = $request->validate([
+            'visibility' => ['sometimes', 'string', 'in:company,department,restricted'],
+            'grants' => ['present', 'array'],
+            'grants.*.grantee_type' => ['required', 'string', 'in:user,department,role'],
+            'grants.*.grantee_id' => ['required', 'integer', 'min:1'],
+            'grants.*.can_view' => ['boolean'],
+            'grants.*.can_download' => ['boolean'],
+            'grants.*.can_summarize' => ['boolean'],
+            'grants.*.can_manage' => ['boolean'],
+        ]);
+
+        if (isset($validated['visibility'])) {
+            CompanyDocument::withoutSyncingToSearch(function () use ($doc, $validated, $user): void {
+                $doc->forceFill([
+                    'visibility' => $validated['visibility'],
+                    'updated_by' => $user->id,
+                ])->save();
+            });
+        }
+
+        $this->permissionService->syncPermissions($doc, $validated['grants'] ?? [], $user);
+
+        return response()->json([
+            'message' => 'Document permissions updated.',
+            'data' => $this->serializeDocument($this->documentService->findByUuidOrFail($uuid), $user, true),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function serializeDocument(CompanyDocument $doc, $user, bool $detailed = false, array $lookups = []): array
+    {
+        $rev = $doc->currentRevision;
+
+        $base = [
+            'uuid' => $doc->uuid,
+            'title' => $doc->title,
+            'description' => $doc->description,
+            'source_type' => $doc->source_type,
+            'status' => $doc->status,
+            'visibility' => $doc->visibility,
+            'ai_enabled' => (bool) $doc->ai_enabled,
+            'live_edit_enabled' => (bool) $doc->live_edit_enabled,
+            'shared_avatars' => $this->avatarBuilder->buildForItem($doc, $lookups),
+            'effective_date' => $doc->effective_date?->toDateString(),
+            'review_date' => $doc->review_date?->toDateString(),
+            'category' => $doc->type ? ['id' => $doc->type->id, 'name' => $doc->type->name] : null,
+            'department' => $doc->department ? ['id' => $doc->department->id, 'name' => $doc->department->name] : null,
+            'folder' => $doc->folder ? ['id' => $doc->folder->id, 'uuid' => $doc->folder->uuid, 'name' => $doc->folder->name] : null,
+            'owner' => $doc->owner ? ['id' => $doc->owner->id, 'name' => $doc->owner->name] : null,
+            'current_version' => $rev ? [
+                'id' => $rev->id,
+                'version' => $rev->version,
+                'status' => $rev->status,
+                'original_filename' => $rev->original_filename,
+                'file_extension' => $rev->file_extension,
+                'mime_type' => $rev->mime_type,
+                'file_size_bytes' => $rev->file_size_bytes,
+                'page_count' => $rev->page_count,
+                'indexing_status' => $rev->indexing_status,
+                'indexing_error' => $rev->indexing_error,
+                'indexed_at' => $rev->indexed_at?->toISOString(),
+                'change_notes' => $rev->change_notes,
+                'created_at' => $rev->created_at?->toISOString(),
+            ] : null,
+            'can' => [
+                'view' => $this->permissionService->canView($user, $doc),
+                'download' => $this->permissionService->canDownload($user, $doc),
+                'summarize' => $this->permissionService->canSummarize($user, $doc),
+                'manage' => $this->permissionService->canManage($user, $doc),
+                'share' => $this->permissionService->canShare($user, $doc),
+                'delete' => $this->permissionService->canDelete($user, $doc),
+            ],
+            'updated_at' => $doc->updated_at?->toISOString(),
+        ];
+
+        if ($detailed) {
+            $base['versions'] = $doc->revisions->map(static fn (CompanyDocumentRevision $r): array => [
+                'id' => $r->id,
+                'version' => $r->version,
+                'status' => $r->status,
+                'is_current' => (bool) $r->is_current,
+                'original_filename' => $r->original_filename,
+                'file_extension' => $r->file_extension,
+                'file_size_bytes' => $r->file_size_bytes,
+                'page_count' => $r->page_count,
+                'indexing_status' => $r->indexing_status,
+                'indexing_error' => $r->indexing_error,
+                'indexed_at' => $r->indexed_at?->toISOString(),
+                'change_notes' => $r->change_notes,
+                'editor_name' => $r->editor?->name,
+                'created_at' => $r->created_at?->toISOString(),
+            ])->values()->all();
+
+            if ($base['can']['manage']) {
+                $base['permissions'] = $doc->permissions->map(static fn ($p): array => [
+                    'id' => $p->id,
+                    'grantee_type' => $p->grantee_type,
+                    'grantee_id' => $p->grantee_id,
+                    'can_view' => (bool) $p->can_view,
+                    'can_download' => (bool) $p->can_download,
+                    'can_summarize' => (bool) $p->can_summarize,
+                    'can_manage' => (bool) $p->can_manage,
+                    'granted_by_name' => $p->grantedBy?->name ?? 'System',
+                    'created_at' => $p->created_at?->toISOString(),
+                    'updated_at' => $p->updated_at?->toISOString(),
+                ])->values()->all();
+            }
+        }
+
+        return $base;
+    }
+}

@@ -1,0 +1,2433 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Head, Link, router } from '@inertiajs/react';
+import axios from 'axios';
+import toast, { Toaster } from 'react-hot-toast';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import {
+    AlertCircle,
+    CheckCircle2,
+    ChevronRight,
+    Clock,
+    Download,
+    ExternalLink,
+    File,
+    FileSpreadsheet,
+    FileText,
+    Folder,
+    FolderPlus,
+    HardDrive,
+    Info,
+    LayoutGrid,
+    LayoutList,
+    Loader2,
+    Menu,
+    PanelLeft,
+    Plus,
+    Presentation,
+    RotateCcw,
+    Search,
+    Send,
+    Sparkles,
+    Trash2,
+    Upload,
+    Users,
+    X,
+} from 'lucide-react';
+import AppAsideBar from '../../components/navigation/AppAsideBar';
+import DriveFileDrawer from '../../components/documentIntelligence/DriveFileDrawer';
+import SheetInfoDrawer from '../../components/documentIntelligence/SheetInfoDrawer';
+import WordInfoDrawer from '../../components/documentIntelligence/WordInfoDrawer';
+import SharedAvatarStack from '../../components/documentIntelligence/SharedAvatarStack';
+import DocumentPasswordModal from '../../components/documentIntelligence/DocumentPasswordModal';
+import {
+    E2EE_MODE,
+    encryptJsonWithDek,
+    encryptStringWithDek,
+    generateUuidV4,
+} from '../../utils/documentCrypto';
+
+function formatBytes(bytes) {
+    const n = Number(bytes || 0);
+    if (!n) return '—';
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatDate(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function getFileTypeMeta(ext) {
+    const e = (ext || '').toLowerCase();
+    if (e === 'pdf') return { Icon: FileText, color: 'text-rose-600', bg: 'bg-rose-50 dark:bg-rose-500/15', label: 'PDF' };
+    if (e === 'docx' || e === 'doc') return { Icon: FileText, color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-500/15', label: 'WORD' };
+    if (e === 'xlsx' || e === 'xls') return { Icon: FileSpreadsheet, color: 'text-emerald-600', bg: 'bg-emerald-50 dark:bg-emerald-500/15', label: 'EXCEL' };
+    if (e === 'pptx' || e === 'ppt') return { Icon: Presentation, color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-500/15', label: 'SLIDES' };
+    if (e === 'txt' || e === 'md') return { Icon: FileText, color: 'text-slate-600', bg: 'bg-slate-100 dark:bg-slate-800', label: 'TEXT' };
+    return { Icon: File, color: 'text-indigo-600', bg: 'bg-indigo-50 dark:bg-indigo-500/15', label: (e || 'DOC').toUpperCase() };
+}
+
+function getIndexingBadge(status) {
+    if (status === 'completed') return { label: 'AI Indexed', cls: 'text-emerald-600 dark:text-emerald-400', Icon: CheckCircle2 };
+    if (status === 'processing' || status === 'pending') return { label: status === 'processing' ? 'Indexing...' : 'Queued', cls: 'text-blue-600 dark:text-blue-400', Icon: Clock };
+    if (status === 'failed') return { label: 'Failed', cls: 'text-rose-600 dark:text-rose-400', Icon: AlertCircle };
+    return { label: 'Storage', cls: 'text-slate-400', Icon: FileText };
+}
+
+function getStatusPill(status) {
+    const map = {
+        approved: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+        review: 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+        draft: 'bg-stone-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+        archived: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
+        superseded: 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300',
+    };
+    return map[status] || map.draft;
+}
+
+export default function Index({
+    folders: initialFolders = [],
+    departments = [],
+    categories = [],
+    users = [],
+    roles = [],
+    canUpload = false,
+    isManager = false,
+}) {
+    const [activeSection, setActiveSection] = useState('drive'); // 'drive' | 'ai_docs' | 'qa'
+    const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
+    const [showInspector, setShowInspector] = useState(false);
+    const [selectedDoc, setSelectedDoc] = useState(null);
+    const [inspectorType, setInspectorType] = useState('file'); // 'file' | 'sheet' | 'word'
+    const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+    const [newMenuOpen, setNewMenuOpen] = useState(false);
+    const [contextMenu, setContextMenu] = useState(null); // { x, y } | null
+
+    const [folders, setFolders] = useState(initialFolders);
+    const [selectedFolderId, setSelectedFolderId] = useState(null);
+    const [driveTreeExpanded, setDriveTreeExpanded] = useState(true);
+    const [expandedFolderIds, setExpandedFolderIds] = useState(() => new Set());
+
+    const [documents, setDocuments] = useState([]);
+    const [sheets, setSheets] = useState([]);
+    const [wordDocs, setWordDocs] = useState([]);
+    const [binItems, setBinItems] = useState([]);
+    const [loadingBin, setLoadingBin] = useState(false);
+    const [loadingDocs, setLoadingDocs] = useState(true);
+    const fetchSeqRef = useRef(0);
+    const [search, setSearch] = useState('');
+    const [departmentId, setDepartmentId] = useState('');
+    const [categoryId, setCategoryId] = useState('');
+    const [statusFilter, setStatusFilter] = useState('');
+
+    // Upload & Folder Modals
+    const [showUpload, setShowUpload] = useState(false);
+    const [uploading, setUploading] = useState(false);
+    const [dragActive, setDragActive] = useState(false);
+    const [uploadForm, setUploadForm] = useState({
+        title: '',
+        description: '',
+        file: null,
+        folder_id: '',
+        department_id: '',
+        company_document_type_id: '',
+        status: isManager ? 'approved' : 'review',
+        visibility: 'department',
+    });
+
+    const [showFolderModal, setShowFolderModal] = useState(false);
+    const [folderName, setFolderName] = useState('');
+    const [folderVisibility, setFolderVisibility] = useState('department');
+    const [creatingFolder, setCreatingFolder] = useState(false);
+
+    const [showSheetModal, setShowSheetModal] = useState(false);
+    const [sheetTitle, setSheetTitle] = useState('');
+    const [sheetVisibility, setSheetVisibility] = useState('department');
+    const [sheetEncrypted, setSheetEncrypted] = useState(false);
+    const [creatingSheet, setCreatingSheet] = useState(false);
+
+    const [showWordModal, setShowWordModal] = useState(false);
+    const [wordTitle, setWordTitle] = useState('');
+    const [wordVisibility, setWordVisibility] = useState('department');
+    const [wordTemplate, setWordTemplate] = useState('blank');
+    const [wordEncrypted, setWordEncrypted] = useState(false);
+    const [creatingWord, setCreatingWord] = useState(false);
+
+    // Pending password-protected creation (uses the exact same DocumentPasswordModal experience)
+    const [pendingEncryptedCreate, setPendingEncryptedCreate] = useState(null); // { type: 'word'|'sheet', uuid, title, visibility, template? }
+
+    // RAG Q&A state
+    const [qaConversationUuid, setQaConversationUuid] = useState(null);
+    const [qaHistory, setQaHistory] = useState([]);
+    const [qaQuestion, setQaQuestion] = useState('');
+    const [qaAsking, setQaAsking] = useState(false);
+
+    const fetchDocuments = useCallback(async ({ silent = false } = {}) => {
+        const seq = ++fetchSeqRef.current;
+        if (!silent) {
+            setLoadingDocs(true);
+        }
+        try {
+            const scopeParam = activeSection === 'shared' ? 'shared' : activeSection === 'drive' ? 'drive' : undefined;
+            const loadLiveItems = activeSection === 'drive' || activeSection === 'shared';
+
+            const [docRes, sheetRes, wordRes] = await Promise.all([
+                axios.get('/api/v1/di/documents', {
+                    params: {
+                        search: search || undefined,
+                        folder_id: activeSection === 'drive' && selectedFolderId ? selectedFolderId : undefined,
+                        department_id: departmentId || undefined,
+                        category_id: categoryId || undefined,
+                        status: statusFilter || undefined,
+                        ai_enabled: activeSection === 'ai_docs' ? 1 : undefined,
+                        scope: scopeParam,
+                    },
+                }),
+                loadLiveItems
+                    ? axios.get('/api/v1/di/sheets', {
+                          params: {
+                              search: search || undefined,
+                              folder_id: activeSection === 'drive' && selectedFolderId ? selectedFolderId : undefined,
+                              department_id: departmentId || undefined,
+                              scope: scopeParam,
+                          },
+                      })
+                    : Promise.resolve({ data: { data: [] } }),
+                loadLiveItems
+                    ? axios.get('/api/v1/di/word-docs', {
+                          params: {
+                              search: search || undefined,
+                              folder_id: activeSection === 'drive' && selectedFolderId ? selectedFolderId : undefined,
+                              department_id: departmentId || undefined,
+                              scope: scopeParam,
+                          },
+                      })
+                    : Promise.resolve({ data: { data: [] } }),
+            ]);
+            if (seq !== fetchSeqRef.current) return; // Ignore stale response from rapid folder switching
+            setDocuments(docRes.data?.data ?? []);
+            setSheets(sheetRes.data?.data ?? []);
+            setWordDocs(wordRes.data?.data ?? []);
+        } catch {
+            if (seq === fetchSeqRef.current) {
+                toast.error('Failed to load drive items.');
+            }
+        } finally {
+            if (seq === fetchSeqRef.current) {
+                setLoadingDocs(false);
+            }
+        }
+    }, [search, selectedFolderId, departmentId, categoryId, statusFilter, activeSection]);
+
+    const fetchBin = useCallback(async () => {
+        if (!isManager) return;
+        setLoadingBin(true);
+        try {
+            const res = await axios.get('/api/v1/di/bin', {
+                params: { search: search || undefined },
+            });
+            setBinItems(res.data?.data ?? []);
+        } catch {
+            toast.error('Failed to load Bin items.');
+        } finally {
+            setLoadingBin(false);
+        }
+    }, [isManager, search]);
+
+    useEffect(() => {
+        if (activeSection === 'bin') {
+            fetchBin();
+        } else if (activeSection !== 'qa') {
+            fetchDocuments();
+        }
+    }, [fetchDocuments, fetchBin, activeSection]);
+
+    useEffect(() => {
+        if (!contextMenu) return;
+        const close = () => setContextMenu(null);
+        const onKey = (e) => {
+            if (e.key === 'Escape') close();
+        };
+        window.addEventListener('keydown', onKey);
+        window.addEventListener('resize', close);
+        return () => {
+            window.removeEventListener('keydown', onKey);
+            window.removeEventListener('resize', close);
+        };
+    }, [contextMenu]);
+
+    const handlePaneContextMenu = (e) => {
+        if (activeSection !== 'drive') return;
+        e.preventDefault();
+        if (!canUpload) return;
+
+        // Ignore right-clicks directly on interactive items/buttons so it triggers on empty pane space
+        if (e.target.closest('[data-drive-item="true"]')) {
+            setContextMenu(null);
+            return;
+        }
+
+        const zoom = parseFloat(window.getComputedStyle(document.documentElement).zoom) || 1;
+        const menuW = 224;
+        const menuH = 190;
+        const rawX = e.clientX / zoom;
+        const rawY = e.clientY / zoom;
+        const maxX = window.innerWidth / zoom - menuW - 12;
+        const maxY = window.innerHeight / zoom - menuH - 12;
+
+        setContextMenu({
+            x: Math.max(12, Math.min(rawX, maxX)),
+            y: Math.max(12, Math.min(rawY, maxY)),
+        });
+    };
+
+    const currentFolder = useMemo(
+        () => folders.find((f) => Number(f.id) === Number(selectedFolderId)) || null,
+        [folders, selectedFolderId]
+    );
+
+    const { rootFolders, folderChildrenMap } = useMemo(() => {
+        const map = new Map();
+        const roots = [];
+        for (const f of folders) {
+            const pid = f.parent_id ? Number(f.parent_id) : null;
+            if (!pid) {
+                roots.push(f);
+            } else {
+                if (!map.has(pid)) map.set(pid, []);
+                map.get(pid).push(f);
+            }
+        }
+        return { rootFolders: roots, folderChildrenMap: map };
+    }, [folders]);
+
+    const breadcrumbFolders = useMemo(() => {
+        if (!selectedFolderId) return [];
+        const trail = [];
+        const guard = new Set();
+        let cursor = folders.find((f) => Number(f.id) === Number(selectedFolderId));
+        while (cursor && !guard.has(cursor.id)) {
+            guard.add(cursor.id);
+            trail.unshift(cursor);
+            cursor = cursor.parent_id ? folders.find((f) => Number(f.id) === Number(cursor.parent_id)) : null;
+        }
+        return trail;
+    }, [folders, selectedFolderId]);
+
+    const toggleSidebarFolder = (folderId) => {
+        setExpandedFolderIds((prev) => {
+            const next = new Set(prev);
+            const idNum = Number(folderId);
+            if (next.has(idNum)) next.delete(idNum);
+            else next.add(idNum);
+            return next;
+        });
+    };
+
+    const selectFolderWithPath = (folderId) => {
+        setActiveSection('drive');
+        setSelectedFolderId(folderId);
+        setSelectedDoc(null);
+        setShowInspector(false);
+        setMobileSidebarOpen(false);
+        if (folderId) {
+            setDriveTreeExpanded(true);
+            setExpandedFolderIds((prev) => {
+                const next = new Set(prev);
+                let cursor = folders.find((f) => Number(f.id) === Number(folderId));
+                const guard = new Set();
+                while (cursor && cursor.parent_id && !guard.has(cursor.id)) {
+                    guard.add(cursor.id);
+                    next.add(Number(cursor.parent_id));
+                    cursor = folders.find((f) => Number(f.id) === Number(cursor.parent_id));
+                }
+                return next;
+            });
+        }
+    };
+
+    const renderCascadingFolder = (folder, depth = 0) => {
+        const idNum = Number(folder.id);
+        const kids = folderChildrenMap.get(idNum) || [];
+        const hasKids = kids.length > 0;
+        const isExpanded = expandedFolderIds.has(idNum);
+        const isActive = activeSection === 'drive' && Number(selectedFolderId) === idNum;
+
+        return (
+            <div key={folder.id}>
+                <div
+                    onClick={() => selectFolderWithPath(folder.id)}
+                    style={{ paddingLeft: `${depth * 14 + 18}px` }}
+                    className={`group flex w-full items-center gap-1.5 rounded-full py-1.5 pr-3 text-[13px] cursor-pointer transition-colors ${
+                        isActive
+                            ? 'bg-blue-100/90 text-blue-800 font-medium ring-1 ring-blue-400/70 dark:bg-blue-500/20 dark:text-blue-200 dark:ring-blue-400/50'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+                    }`}
+                >
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            if (hasKids) toggleSidebarFolder(idNum);
+                        }}
+                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] ${
+                            hasKids
+                                ? 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
+                                : 'opacity-0 pointer-events-none'
+                        }`}
+                        title={isExpanded ? 'Collapse folder' : 'Expand folder'}
+                    >
+                        {isExpanded ? '▾' : '▸'}
+                    </button>
+                    <Folder
+                        className={`h-4 w-4 shrink-0 ${
+                            isActive
+                                ? 'text-blue-600 fill-blue-600/25 dark:text-blue-300'
+                                : 'text-slate-500 fill-slate-500/20 dark:text-slate-400'
+                        }`}
+                    />
+                    <span className="truncate flex-1">{folder.name}</span>
+                    {Number(folder.documents_count || 0) > 0 && (
+                        <span className="text-[10px] text-slate-400 tabular-nums">{folder.documents_count}</span>
+                    )}
+                </div>
+
+                {hasKids && isExpanded && (
+                    <div className="space-y-0.5 mt-0.5">
+                        {kids.map((child) => renderCascadingFolder(child, depth + 1))}
+                    </div>
+                )}
+            </div>
+        );
+    };
+
+    const visibleSubFolders = useMemo(() => {
+        if (activeSection !== 'drive') return [];
+        return folders.filter((f) =>
+            selectedFolderId ? Number(f.parent_id) === Number(selectedFolderId) : !f.parent_id
+        );
+    }, [folders, selectedFolderId, activeSection]);
+
+    const openUploadWithFile = (file) => {
+        if (!canUpload) {
+            toast.error('You do not have upload permission.');
+            return;
+        }
+        const baseTitle = file ? file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ') : '';
+        setUploadForm((prev) => ({
+            ...prev,
+            file: file || prev.file,
+            title: prev.title || baseTitle,
+            folder_id: selectedFolderId ? String(selectedFolderId) : prev.folder_id,
+        }));
+        setShowUpload(true);
+    };
+
+    const handleDrop = (e) => {
+        e.preventDefault();
+        setDragActive(false);
+        const dropped = e.dataTransfer?.files?.[0];
+        if (dropped) {
+            openUploadWithFile(dropped);
+        }
+    };
+
+    const handleUploadSubmit = async (e) => {
+        e.preventDefault();
+        if (!uploadForm.file || !uploadForm.title.trim()) {
+            toast.error('Please enter a title and select a file.');
+            return;
+        }
+
+        setUploading(true);
+        try {
+            const fd = new FormData();
+            fd.append('title', uploadForm.title.trim());
+            if (uploadForm.description) fd.append('description', uploadForm.description);
+            fd.append('file', uploadForm.file);
+            if (uploadForm.folder_id || selectedFolderId) {
+                fd.append('folder_id', uploadForm.folder_id || selectedFolderId);
+            }
+            if (uploadForm.department_id) fd.append('department_id', uploadForm.department_id);
+            if (uploadForm.company_document_type_id) fd.append('company_document_type_id', uploadForm.company_document_type_id);
+            fd.append('status', uploadForm.status);
+            fd.append('visibility', uploadForm.visibility);
+            fd.append('ai_enabled', '0');
+
+            const res = await axios.post('/api/v1/di/documents', fd, {
+                headers: { 'Content-Type': 'multipart/form-data' },
+            });
+
+            const created = res.data?.data;
+            if (created) {
+                const targetFolderId = uploadForm.folder_id || selectedFolderId || null;
+                if (Number(targetFolderId || 0) === Number(selectedFolderId || 0)) {
+                    setDocuments((prev) => [created, ...prev.filter((d) => d.uuid !== created.uuid)]);
+                }
+            }
+
+            toast.success('File uploaded to Drive.');
+            setShowUpload(false);
+            setUploadForm((prev) => ({ ...prev, title: '', description: '', file: null }));
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Upload failed.');
+        } finally {
+            setUploading(false);
+        }
+    };
+
+    const handleCreateFolder = async (e) => {
+        e.preventDefault();
+        if (!folderName.trim()) return;
+        setCreatingFolder(true);
+        try {
+            const res = await axios.post('/api/v1/di/folders', {
+                name: folderName.trim(),
+                parent_id: selectedFolderId || null,
+                visibility: folderVisibility,
+            });
+            if (res.data?.data) {
+                setFolders((prev) => [...prev, res.data.data]);
+                setDriveTreeExpanded(true);
+                if (selectedFolderId) {
+                    setExpandedFolderIds((prev) => new Set(prev).add(Number(selectedFolderId)));
+                }
+            }
+            setFolderName('');
+            setShowFolderModal(false);
+            toast.success('Folder created.');
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Failed to create folder.');
+        } finally {
+            setCreatingFolder(false);
+        }
+    };
+
+    const handleCreateSheet = async (e) => {
+        e.preventDefault();
+        if (!sheetTitle.trim()) return;
+        if (sheetEncrypted) {
+            setPendingEncryptedCreate({
+                type: 'sheet',
+                uuid: generateUuidV4(),
+                title: sheetTitle.trim(),
+                visibility: sheetVisibility,
+            });
+            setShowSheetModal(false);
+            return;
+        }
+        setCreatingSheet(true);
+        try {
+            const res = await axios.post('/api/v1/di/sheets', {
+                title: sheetTitle.trim(),
+                folder_id: selectedFolderId || null,
+                visibility: sheetVisibility,
+                is_encrypted: false,
+                encryption_mode: 'none',
+            });
+            const created = res.data?.data;
+            setSheetTitle('');
+            setShowSheetModal(false);
+            if (created?.uuid) {
+                setSheets((prev) => [created, ...prev.filter((s) => s.uuid !== created.uuid)]);
+                toast.success('Knowledge Sheet created.');
+                window.open(`/document-intelligence/sheets/${created.uuid}`, '_blank', 'noopener,noreferrer');
+            }
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Failed to create sheet.');
+        } finally {
+            setCreatingSheet(false);
+        }
+    };
+
+    const handleCreateWordDoc = async (e) => {
+        e.preventDefault();
+        if (!wordTitle.trim()) return;
+        if (wordEncrypted) {
+            setPendingEncryptedCreate({
+                type: 'word',
+                uuid: generateUuidV4(),
+                title: wordTitle.trim(),
+                visibility: wordVisibility,
+                template: wordTemplate,
+            });
+            setShowWordModal(false);
+            return;
+        }
+        setCreatingWord(true);
+        try {
+            const res = await axios.post('/api/v1/di/word-docs', {
+                title: wordTitle.trim(),
+                folder_id: selectedFolderId || null,
+                visibility: wordVisibility,
+                template: wordTemplate,
+                is_encrypted: false,
+                encryption_mode: 'none',
+            });
+            const created = res.data?.data;
+            setWordTitle('');
+            setWordTemplate('blank');
+            setShowWordModal(false);
+            if (created?.uuid) {
+                setWordDocs((prev) => [created, ...prev.filter((w) => w.uuid !== created.uuid)]);
+                toast.success('Word Document created.');
+                window.open(`/document-intelligence/docs/${created.uuid}`, '_blank', 'noopener,noreferrer');
+            }
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Failed to create Word document.');
+        } finally {
+            setCreatingWord(false);
+        }
+    };
+
+    const handleFinishEncryptedCreate = async ({ dek, encryptionMetadata }) => {
+        if (!pendingEncryptedCreate) return;
+        const item = pendingEncryptedCreate;
+        if (item.type === 'word') {
+            const starterHtml = `<h1>${item.title}</h1><p></p>`;
+            const ciphertext = await encryptStringWithDek({
+                dek,
+                uuid: item.uuid,
+                contentType: 'word_html',
+                plaintext: starterHtml,
+            });
+            const res = await axios.post('/api/v1/di/word-docs', {
+                uuid: item.uuid,
+                title: item.title,
+                folder_id: selectedFolderId || null,
+                visibility: item.visibility,
+                template: item.template || 'blank',
+                content_html: ciphertext,
+                word_count: item.title.split(/\s+/).filter(Boolean).length,
+                is_encrypted: true,
+                encryption_mode: E2EE_MODE,
+                encryption_metadata: encryptionMetadata,
+            });
+            const created = res.data?.data;
+            setWordTitle('');
+            setWordTemplate('blank');
+            setWordEncrypted(false);
+            setPendingEncryptedCreate(null);
+            if (created?.uuid) {
+                setWordDocs((prev) => [created, ...prev.filter((w) => w.uuid !== created.uuid)]);
+                toast.success('Password-encrypted Word Document created.');
+                window.open(`/document-intelligence/docs/${created.uuid}`, '_blank', 'noopener,noreferrer');
+            }
+        } else {
+            const starterWorkbook = {
+                id: item.uuid,
+                name: item.title,
+                sheetOrder: ['sheet-01'],
+                sheets: {
+                    'sheet-01': {
+                        id: 'sheet-01',
+                        name: 'Sheet 1',
+                        rowCount: 100,
+                        columnCount: 26,
+                        cellData: { 0: {} },
+                    },
+                },
+            };
+            const ciphertext = await encryptJsonWithDek({
+                dek,
+                uuid: item.uuid,
+                contentType: 'sheet_workbook',
+                data: starterWorkbook,
+            });
+            const res = await axios.post('/api/v1/di/sheets', {
+                uuid: item.uuid,
+                title: item.title,
+                folder_id: selectedFolderId || null,
+                visibility: item.visibility,
+                workbook_data: ciphertext,
+                is_encrypted: true,
+                encryption_mode: E2EE_MODE,
+                encryption_metadata: encryptionMetadata,
+            });
+            const created = res.data?.data;
+            setSheetTitle('');
+            setSheetEncrypted(false);
+            setPendingEncryptedCreate(null);
+            if (created?.uuid) {
+                setSheets((prev) => [created, ...prev.filter((s) => s.uuid !== created.uuid)]);
+                toast.success('Password-encrypted Knowledge Sheet created.');
+                window.open(`/document-intelligence/sheets/${created.uuid}`, '_blank', 'noopener,noreferrer');
+            }
+        }
+    };
+
+    const handleMoveItemToBin = async (type, uuid, title) => {
+        if (!window.confirm(`Move "${title}" to Bin? Only administrators can restore or permanently delete items from Bin.`)) {
+            return;
+        }
+        const endpoint =
+            type === 'file'
+                ? `/api/v1/di/documents/${uuid}`
+                : type === 'word'
+                  ? `/api/v1/di/word-docs/${uuid}`
+                  : `/api/v1/di/sheets/${uuid}`;
+        try {
+            await axios.delete(endpoint);
+            toast.success(`"${title}" moved to Bin.`);
+            if (selectedDoc?.uuid === uuid) {
+                setSelectedDoc(null);
+                setShowInspector(false);
+            }
+            if (type === 'file') {
+                setDocuments((prev) => prev.filter((d) => d.uuid !== uuid));
+            } else if (type === 'word') {
+                setWordDocs((prev) => prev.filter((w) => w.uuid !== uuid));
+            } else {
+                setSheets((prev) => prev.filter((s) => s.uuid !== uuid));
+            }
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Unable to move item to Bin.');
+        }
+    };
+
+    const handleRestoreBinItem = async (item) => {
+        try {
+            await axios.post(`/api/v1/di/bin/${item.type}/${item.uuid}/restore`);
+            toast.success(`Restored "${item.title}" to Company Drive.`);
+            fetchBin();
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Restore failed.');
+        }
+    };
+
+    const handleForceDeleteBinItem = async (item) => {
+        if (!window.confirm(`Permanently delete "${item.title}"? This action cannot be undone.`)) {
+            return;
+        }
+        try {
+            await axios.delete(`/api/v1/di/bin/${item.type}/${item.uuid}/force`);
+            toast.success(`"${item.title}" permanently deleted.`);
+            fetchBin();
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Permanent delete failed.');
+        }
+    };
+
+    const handleAskDocuments = async (e) => {
+        e.preventDefault();
+        const q = qaQuestion.trim();
+        if (!q || qaAsking) return;
+
+        setQaQuestion('');
+        setQaAsking(true);
+        setQaHistory((prev) => [...prev, { role: 'user', text: q }]);
+
+        try {
+            const res = await axios.post('/api/v1/di/qa/ask', {
+                question: q,
+                conversation_uuid: qaConversationUuid || undefined,
+                department_id: departmentId || undefined,
+                category_id: categoryId || undefined,
+            });
+            const data = res.data?.data;
+            if (data?.conversation_uuid) {
+                setQaConversationUuid(data.conversation_uuid);
+            }
+            setQaHistory((prev) => [
+                ...prev,
+                {
+                    role: 'assistant',
+                    text: data?.answer || '',
+                    insufficient: Boolean(data?.insufficient_evidence),
+                    citations: data?.citations ?? [],
+                },
+            ]);
+        } catch (err) {
+            const msg = err?.response?.data?.message || 'Unable to answer right now.';
+            toast.error(msg);
+            setQaHistory((prev) => [...prev, { role: 'assistant', text: msg, error: true, citations: [] }]);
+        } finally {
+            setQaAsking(false);
+        }
+    };
+
+    const sidebarContent = (
+        <div className="flex h-full flex-col bg-[#F8FAFD] dark:bg-slate-950 px-3 py-4 select-none">
+            {/* Brand Title */}
+            <div className="flex items-center justify-between px-2 mb-4">
+                <div className="flex items-center gap-2.5">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+                        <HardDrive className="h-4 w-4" />
+                    </div>
+                    <div>
+                        <div className="text-sm font-semibold text-slate-900 dark:text-white leading-tight">
+                            STT Drive
+                        </div>
+                        <div className="text-[10px] text-slate-500">Company Workspace</div>
+                    </div>
+                </div>
+                {mobileSidebarOpen && (
+                    <button type="button" onClick={() => setMobileSidebarOpen(false)} className="md:hidden p-1 text-slate-400">
+                        <X className="h-4 w-4" />
+                    </button>
+                )}
+            </div>
+
+            {/* Google Drive "+ New" Button */}
+            {canUpload && (
+                <div className="relative mb-4">
+                    <button
+                        type="button"
+                        onClick={() => setNewMenuOpen((v) => !v)}
+                        className="inline-flex items-center gap-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/90 dark:border-slate-700 px-5 py-3 text-sm font-medium text-slate-800 dark:text-white shadow-sm hover:shadow hover:bg-blue-50/40 dark:hover:bg-slate-800 transition-all"
+                    >
+                        <Plus className="h-5 w-5 text-blue-600" />
+                        <span>New</span>
+                    </button>
+
+                    {newMenuOpen && (
+                        <>
+                            <div className="fixed inset-0 z-20" onClick={() => setNewMenuOpen(false)} />
+                            <div className="absolute left-0 top-full mt-1.5 z-30 w-52 rounded-xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg py-1.5 text-xs">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setNewMenuOpen(false);
+                                        setShowFolderModal(true);
+                                    }}
+                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
+                                >
+                                    <FolderPlus className="h-4 w-4 text-slate-500" />
+                                    <span>New folder</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setNewMenuOpen(false);
+                                        openUploadWithFile(null);
+                                    }}
+                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
+                                >
+                                    <Upload className="h-4 w-4 text-blue-600" />
+                                    <span>File upload</span>
+                                </button>
+                                <div className="my-1 border-t border-stone-100 dark:border-slate-800" />
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setNewMenuOpen(false);
+                                        setShowWordModal(true);
+                                    }}
+                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
+                                >
+                                    <FileText className="h-4 w-4 text-blue-600" />
+                                    <span>New Word Document</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setNewMenuOpen(false);
+                                        setShowSheetModal(true);
+                                    }}
+                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
+                                >
+                                    <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                                    <span>New Knowledge Sheet</span>
+                                </button>
+                            </div>
+                        </>
+                    )}
+                </div>
+            )}
+
+            {/* Primary Drive Navigation + Google Drive Cascading Folder Tree */}
+            <nav className="flex-1 overflow-y-auto space-y-0.5 text-[13px] pr-0.5">
+                {/* Company Drive Root with Cascading Tree Toggle */}
+                <div>
+                    <div
+                        onClick={() => {
+                            setActiveSection('drive');
+                            setSelectedFolderId(null);
+                            setSelectedDoc(null);
+                            setShowInspector(false);
+                            setMobileSidebarOpen(false);
+                        }}
+                        className={`flex w-full items-center gap-1.5 rounded-full pl-2 pr-3.5 py-2 font-medium cursor-pointer transition-colors ${
+                            activeSection === 'drive' && !selectedFolderId
+                                ? 'bg-blue-100/90 text-blue-800 dark:bg-blue-500/25 dark:text-blue-200'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+                        }`}
+                    >
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setDriveTreeExpanded((v) => !v);
+                            }}
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] ${
+                                rootFolders.length > 0
+                                    ? 'text-slate-500 hover:text-slate-900 dark:text-slate-300'
+                                    : 'opacity-0 pointer-events-none'
+                            }`}
+                            title={driveTreeExpanded ? 'Collapse folders' : 'Expand folders'}
+                        >
+                            {driveTreeExpanded ? '▾' : '▸'}
+                        </button>
+                        <HardDrive className="h-4 w-4 shrink-0" />
+                        <span className="truncate">Company Drive</span>
+                    </div>
+
+                    {driveTreeExpanded && rootFolders.length > 0 && (
+                        <div className="mt-0.5 space-y-0.5">
+                            {rootFolders.map((folder) => renderCascadingFolder(folder, 0))}
+                        </div>
+                    )}
+                </div>
+
+                <div className="my-2 border-t border-stone-200/70 dark:border-slate-800/80" />
+
+                <button
+                    type="button"
+                    onClick={() => {
+                        setActiveSection('shared');
+                        setSelectedFolderId(null);
+                        setSelectedDoc(null);
+                        setShowInspector(false);
+                        setMobileSidebarOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-3 rounded-full px-3.5 py-2 font-medium transition-colors ${
+                        activeSection === 'shared'
+                            ? 'bg-blue-100/80 text-blue-800 dark:bg-blue-500/20 dark:text-blue-300'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+                    }`}
+                >
+                    <Users className="h-4 w-4 shrink-0 text-blue-600" />
+                    <span>Shared with me</span>
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => {
+                        setActiveSection('ai_docs');
+                        setSelectedFolderId(null);
+                        setSelectedDoc(null);
+                        setShowInspector(false);
+                        setMobileSidebarOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-3 rounded-full px-3.5 py-2 font-medium transition-colors ${
+                        activeSection === 'ai_docs'
+                            ? 'bg-blue-100/80 text-blue-800 dark:bg-blue-500/20 dark:text-blue-300'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+                    }`}
+                >
+                    <Sparkles className="h-4 w-4 shrink-0 text-indigo-500" />
+                    <span>AI-Indexed Files</span>
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => {
+                        setActiveSection('qa');
+                        setMobileSidebarOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-3 rounded-full px-3.5 py-2 font-medium transition-colors ${
+                        activeSection === 'qa'
+                            ? 'bg-blue-100/80 text-blue-800 dark:bg-blue-500/20 dark:text-blue-300'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+                    }`}
+                >
+                    <Sparkles className="h-4 w-4 shrink-0 text-blue-600" />
+                    <span>Ask Documents (Q&A)</span>
+                </button>
+
+                {isManager && (
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setActiveSection('bin');
+                            setSelectedFolderId(null);
+                            setShowInspector(false);
+                            setMobileSidebarOpen(false);
+                        }}
+                        className={`flex w-full items-center gap-3 rounded-full px-3.5 py-2 font-medium transition-colors ${
+                            activeSection === 'bin'
+                                ? 'bg-rose-100/80 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+                        }`}
+                    >
+                        <Trash2 className="h-4 w-4 shrink-0 text-rose-500" />
+                        <span>Bin</span>
+                    </button>
+                )}
+            </nav>
+        </div>
+    );
+
+    return (
+        <div className="fixed inset-0 flex overflow-hidden bg-[#F8FAFD] dark:bg-slate-950 text-slate-900 dark:text-slate-100 lg:pl-[84px]">
+            <Head title="STT Drive" />
+            <Toaster position="top-right" />
+            <AppAsideBar showMobileFloatingTrigger={false} />
+
+            {/* Desktop Drive Left Rail */}
+            <aside className="hidden md:block w-64 shrink-0 h-full">{sidebarContent}</aside>
+
+            {/* Mobile Drive Drawer */}
+            {mobileSidebarOpen && (
+                <div className="fixed inset-0 z-[230] md:hidden flex">
+                    <div className="fixed inset-0 bg-slate-950/40" onClick={() => setMobileSidebarOpen(false)} />
+                    <div className="relative z-10 w-64 max-w-[85vw] h-full shadow-xl">{sidebarContent}</div>
+                </div>
+            )}
+
+            {/* Main Right Area */}
+            <div className="flex flex-1 flex-col min-w-0 h-full pr-0 sm:pr-3 pb-0 sm:pb-3">
+                {/* Google Drive Top Search Bar */}
+                <header className="flex shrink-0 items-center justify-between gap-3 px-3 sm:px-4 py-2.5">
+                    <div className="flex items-center gap-1.5 flex-1 max-w-2xl">
+                        <button
+                            type="button"
+                            onClick={() => window.dispatchEvent(new CustomEvent('toggle-main-aside'))}
+                            className="inline-flex lg:hidden rounded-full p-2 text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800"
+                            aria-label="Open workspace navigation"
+                        >
+                            <Menu className="h-4 w-4" />
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setMobileSidebarOpen(true)}
+                            className="inline-flex md:hidden rounded-full p-2 text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800"
+                            aria-label="Open Drive folders"
+                        >
+                            <PanelLeft className="h-4 w-4" />
+                        </button>
+
+                        <div className="relative flex-1">
+                            <Search className="h-4 w-4 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2" />
+                            <input
+                                type="text"
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                                placeholder="Search in Company Drive..."
+                                className="w-full rounded-full border-0 bg-[#E9EEF6] dark:bg-slate-900 pl-11 pr-9 py-2.5 text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-500 focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-blue-500/40 transition-all"
+                            />
+                            {search && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSearch('')}
+                                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:text-slate-700"
+                                >
+                                    <X className="h-3.5 w-3.5" />
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Right Toolbar: View Toggle & Inspector */}
+                    {activeSection !== 'qa' && (
+                        <div className="flex shrink-0 items-center gap-1.5">
+                            <div className="inline-flex rounded-full border border-stone-300/80 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setViewMode('list')}
+                                    title="List layout"
+                                    className={`rounded-full p-1.5 transition-colors ${
+                                        viewMode === 'list' ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300' : 'text-slate-500'
+                                    }`}
+                                >
+                                    <LayoutList className="h-4 w-4" />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setViewMode('grid')}
+                                    title="Grid layout"
+                                    className={`rounded-full p-1.5 transition-colors ${
+                                        viewMode === 'grid' ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300' : 'text-slate-500'
+                                    }`}
+                                >
+                                    <LayoutGrid className="h-4 w-4" />
+                                </button>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={() => setShowInspector((v) => !v)}
+                                title="View details"
+                                className={`rounded-full p-2 transition-colors ${
+                                    showInspector
+                                        ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300'
+                                        : 'text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800'
+                                }`}
+                            >
+                                <Info className="h-4 w-4" />
+                            </button>
+                        </div>
+                    )}
+                </header>
+
+                {/* White Rounded Drive Surface + Optional Right Inspector */}
+                <div className="flex flex-1 min-h-0 gap-3">
+                    <main
+                        onDragOver={(e) => {
+                            if (canUpload && activeSection !== 'qa') {
+                                e.preventDefault();
+                                setDragActive(true);
+                            }
+                        }}
+                        onDragLeave={() => setDragActive(false)}
+                        onDrop={handleDrop}
+                        className={`relative flex-1 flex flex-col min-w-0 rounded-none sm:rounded-2xl bg-white dark:bg-slate-900 border border-stone-200/70 dark:border-slate-800 overflow-hidden ${
+                            dragActive ? 'ring-2 ring-blue-500 bg-blue-50/30' : ''
+                        }`}
+                    >
+                        {activeSection === 'qa' ? (
+                            /* RAG Q&A Surface */
+                            <div className="flex flex-1 flex-col min-h-0">
+                                <div className="flex items-center justify-between border-b border-stone-200/80 dark:border-slate-800 px-5 py-3">
+                                    <div className="flex items-center gap-2">
+                                        <Sparkles className="h-4 w-4 text-blue-600" />
+                                        <h1 className="text-sm font-semibold">Ask Documents (Grounded RAG Q&A)</h1>
+                                    </div>
+                                    <span className="text-[11px] text-slate-400">Only searches approved, authorized files</span>
+                                </div>
+
+                                <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                                    {qaHistory.length === 0 ? (
+                                        <div className="flex flex-col items-center justify-center h-full text-center py-12">
+                                            <div className="h-12 w-12 rounded-2xl bg-blue-50 dark:bg-blue-500/15 text-blue-600 flex items-center justify-center mb-3">
+                                                <Sparkles className="h-6 w-6" />
+                                            </div>
+                                            <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                                                Ask anything about your company documents
+                                            </h2>
+                                            <p className="mt-1 text-xs text-slate-500 max-w-md">
+                                                Answers include verified source citations with document version, page number, and section title.
+                                            </p>
+                                        </div>
+                                    ) : (
+                                        qaHistory.map((item, i) => (
+                                            <div key={i} className={`flex ${item.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                                                <div
+                                                    className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm ${
+                                                        item.role === 'user'
+                                                            ? 'bg-blue-600 text-white'
+                                                            : item.insufficient
+                                                                ? 'border border-amber-200 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-950/30'
+                                                                : 'border border-stone-200 dark:border-slate-800 bg-stone-50/70 dark:bg-slate-950/60'
+                                                    }`}
+                                                >
+                                                    <div className="prose prose-sm dark:prose-invert max-w-none">
+                                                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{item.text}</ReactMarkdown>
+                                                    </div>
+                                                    {Array.isArray(item.citations) && item.citations.length > 0 && (
+                                                        <div className="mt-3 pt-2.5 border-t border-stone-200/80 dark:border-slate-800 space-y-1.5">
+                                                            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                                                Verified Sources
+                                                            </div>
+                                                            {item.citations.map((cit) => (
+                                                                <a
+                                                                    key={`${cit.chunk_id}-${cit.source_index}`}
+                                                                    href={`/document-intelligence/${cit.document_uuid}`}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                    className="block rounded-lg border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 hover:border-blue-400 transition-colors"
+                                                                >
+                                                                    <div className="flex items-center justify-between gap-2 text-xs font-medium text-blue-700 dark:text-blue-400">
+                                                                        <span className="truncate">
+                                                                            [SOURCE {cit.source_index}] {cit.document_title} (v{cit.version})
+                                                                        </span>
+                                                                        <span className="shrink-0 text-[10px] text-slate-400">
+                                                                            {cit.page_number ? `Page ${cit.page_number}` : ''}
+                                                                            {cit.section_title ? ` · ${cit.section_title}` : ''}
+                                                                        </span>
+                                                                    </div>
+                                                                    <p className="mt-1 text-[11px] text-slate-500 line-clamp-2">{cit.excerpt}</p>
+                                                                </a>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        ))
+                                    )}
+                                    {qaAsking && (
+                                        <div className="flex items-center gap-2 text-xs text-slate-400">
+                                            <Loader2 className="h-4 w-4 animate-spin" /> Searching authorized documents...
+                                        </div>
+                                    )}
+                                </div>
+
+                                <form
+                                    onSubmit={handleAskDocuments}
+                                    className="border-t border-stone-200/80 dark:border-slate-800 p-3 flex items-center gap-2"
+                                >
+                                    <input
+                                        type="text"
+                                        value={qaQuestion}
+                                        onChange={(e) => setQaQuestion(e.target.value)}
+                                        placeholder="Ask a question about company policies, SOPs, or guidelines..."
+                                        disabled={qaAsking}
+                                        className="flex-1 rounded-full border border-stone-200 dark:border-slate-700 bg-stone-50 dark:bg-slate-950 px-4 py-2 text-sm focus:border-blue-500 focus:ring-0"
+                                    />
+                                    <button
+                                        type="submit"
+                                        disabled={qaAsking || !qaQuestion.trim()}
+                                        className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-40"
+                                    >
+                                        <Send className="h-4 w-4" /> Ask
+                                    </button>
+                                </form>
+                            </div>
+                        ) : activeSection === 'bin' && isManager ? (
+                            /* Admin-Only Drive Bin Surface */
+                            <div className="flex flex-1 flex-col min-h-0">
+                                <div className="shrink-0 px-5 pt-4 pb-3 border-b border-stone-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
+                                    <div>
+                                        <h2 className="text-lg font-medium text-slate-900 dark:text-white flex items-center gap-2">
+                                            <Trash2 className="h-5 w-5 text-rose-500" />
+                                            Bin (Admin Only)
+                                        </h2>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            Files deleted by employees are kept here. Only administrators can restore or permanently delete them.
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex-1 overflow-y-auto px-5 py-4">
+                                    {loadingBin ? (
+                                        <div className="flex items-center justify-center py-16 text-xs text-slate-400">
+                                            <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading Bin...
+                                        </div>
+                                    ) : binItems.length === 0 ? (
+                                        <div className="flex flex-col items-center justify-center py-20 text-center text-slate-400">
+                                            <Trash2 className="h-10 w-10 mb-2 opacity-30" />
+                                            <p className="text-sm font-medium text-slate-600 dark:text-slate-300">Bin is empty</p>
+                                            <p className="text-xs mt-1">Deleted files, Word documents, and Knowledge Sheets will appear here.</p>
+                                        </div>
+                                    ) : (
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-xs text-left">
+                                                <thead className="border-b border-stone-200 dark:border-slate-800 text-[11px] font-medium text-slate-500">
+                                                    <tr>
+                                                        <th className="py-2.5 pr-3">Name</th>
+                                                        <th className="py-2.5 px-2">Type</th>
+                                                        <th className="py-2.5 px-2">Owner</th>
+                                                        <th className="py-2.5 px-2">Department</th>
+                                                        <th className="py-2.5 px-2">Deleted At</th>
+                                                        <th className="py-2.5 pl-2 text-right">Admin Actions</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-stone-100 dark:divide-slate-800/70">
+                                                    {binItems.map((item) => (
+                                                        <tr key={`${item.type}-${item.uuid}`} className="hover:bg-stone-50 dark:hover:bg-slate-800/40">
+                                                            <td className="py-2.5 pr-3 font-medium text-slate-800 dark:text-slate-100">
+                                                                {item.title}
+                                                            </td>
+                                                            <td className="py-2.5 px-2">
+                                                                <span className="rounded-full bg-stone-100 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-600 dark:text-slate-300">
+                                                                    {item.type === 'word' ? 'Live Word' : item.type === 'sheet' ? 'Live Sheet' : (item.extension || 'File')}
+                                                                </span>
+                                                            </td>
+                                                            <td className="py-2.5 px-2 text-slate-500">{item.owner_name}</td>
+                                                            <td className="py-2.5 px-2 text-slate-500">{item.department_name}</td>
+                                                            <td className="py-2.5 px-2 text-slate-500">{formatDate(item.deleted_at)}</td>
+                                                            <td className="py-2.5 pl-2 text-right">
+                                                                <div className="inline-flex items-center gap-1.5">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleRestoreBinItem(item)}
+                                                                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-950/30 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
+                                                                    >
+                                                                        <RotateCcw className="h-3 w-3" /> Restore
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleForceDeleteBinItem(item)}
+                                                                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-950/30 px-2.5 py-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-100"
+                                                                    >
+                                                                        <Trash2 className="h-3 w-3" /> Delete Forever
+                                                                    </button>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        ) : (
+                            /* Google Drive Files & Folders Surface */
+                            <>
+                                {/* Breadcrumb + Filter Chips */}
+                                <div className="shrink-0 px-5 pt-4 pb-3 border-b border-stone-100 dark:border-slate-800/80 space-y-2.5">
+                                    <div className="flex items-center gap-1.5 text-lg font-normal text-slate-800 dark:text-slate-100">
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedFolderId(null)}
+                                            className="rounded-lg px-2 py-0.5 hover:bg-stone-100 dark:hover:bg-slate-800 transition-colors"
+                                        >
+                                            {activeSection === 'shared'
+                                                ? 'Shared with me'
+                                                : activeSection === 'ai_docs'
+                                                  ? 'AI-Indexed Files'
+                                                  : 'Company Drive'}
+                                        </button>
+                                        {breadcrumbFolders.map((bf, idx) => (
+                                            <React.Fragment key={bf.id}>
+                                                <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => selectFolderWithPath(bf.id)}
+                                                    className={`rounded-lg px-2 py-0.5 truncate max-w-[200px] hover:bg-stone-100 dark:hover:bg-slate-800 transition-colors ${
+                                                        idx === breadcrumbFolders.length - 1
+                                                            ? 'font-medium text-slate-900 dark:text-white'
+                                                            : 'text-slate-600 dark:text-slate-300'
+                                                    }`}
+                                                >
+                                                    {bf.name}
+                                                </button>
+                                            </React.Fragment>
+                                        ))}
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                                        <select
+                                            value={categoryId}
+                                            onChange={(e) => setCategoryId(e.target.value)}
+                                            className="rounded-lg border border-stone-300/80 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200"
+                                        >
+                                            <option value="">Type: All</option>
+                                            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                                        </select>
+                                        <select
+                                            value={departmentId}
+                                            onChange={(e) => setDepartmentId(e.target.value)}
+                                            className="rounded-lg border border-stone-300/80 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200"
+                                        >
+                                            <option value="">Department: All</option>
+                                            {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                                        </select>
+                                        <select
+                                            value={statusFilter}
+                                            onChange={(e) => setStatusFilter(e.target.value)}
+                                            className="rounded-lg border border-stone-300/80 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200"
+                                        >
+                                            <option value="">Status: All</option>
+                                            <option value="approved">Approved</option>
+                                            <option value="review">In Review</option>
+                                            <option value="draft">Draft</option>
+                                            <option value="archived">Archived</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                {/* Scrollable Drive Body (Right-click empty space for quick "+ New" menu) */}
+                                <div
+                                    onContextMenu={handlePaneContextMenu}
+                                    onClick={() => setContextMenu(null)}
+                                    onScroll={() => contextMenu && setContextMenu(null)}
+                                    className="flex-1 overflow-y-auto px-5 py-4 space-y-6"
+                                >
+                                    {/* Folders Row (Google Drive style) */}
+                                    {visibleSubFolders.length > 0 && (
+                                        <section>
+                                            <h2 className="text-xs font-medium text-slate-500 mb-2.5">Folders</h2>
+                                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+                                                {visibleSubFolders.map((folder) => (
+                                                    <button
+                                                        key={folder.id}
+                                                        type="button"
+                                                        data-drive-item="true"
+                                                        onClick={() => selectFolderWithPath(folder.id)}
+                                                        className="flex items-center justify-between gap-2 rounded-xl bg-[#F0F4F9] dark:bg-slate-800/80 px-3.5 py-3 text-left hover:bg-[#E2E9F3] dark:hover:bg-slate-800 transition-colors"
+                                                    >
+                                                        <div className="flex items-center gap-2.5 min-w-0">
+                                                            <Folder className="h-5 w-5 shrink-0 text-slate-600 dark:text-slate-300 fill-slate-500/20" />
+                                                            <span className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">
+                                                                {folder.name}
+                                                            </span>
+                                                        </div>
+                                                        <SharedAvatarStack avatars={folder.shared_avatars} maxVisible={2} />
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </section>
+                                    )}
+
+                                    {/* Live Word Documents & Knowledge Sheets Section */}
+                                    {!loadingDocs && (wordDocs.length > 0 || sheets.length > 0) && (
+                                        <section>
+                                            <h2 className="text-xs font-medium text-slate-500 mb-2.5">Live Docs &amp; Sheets</h2>
+                                            {viewMode === 'grid' ? (
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                                                    {wordDocs.map((wdoc) => {
+                                                        const isSelected = inspectorType === 'word' && selectedDoc?.uuid === wdoc.uuid;
+                                                        return (
+                                                            <div
+                                                                key={wdoc.uuid}
+                                                                data-drive-item="true"
+                                                                onClick={() => {
+                                                                    setInspectorType('word');
+                                                                    setSelectedDoc(wdoc);
+                                                                }}
+                                                                onDoubleClick={() => window.open(`/document-intelligence/docs/${wdoc.uuid}`, '_blank', 'noopener,noreferrer')}
+                                                                className={`group relative flex items-center gap-2 rounded-xl border px-3.5 py-3 cursor-pointer transition-colors ${
+                                                                    isSelected
+                                                                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-500/15'
+                                                                        : 'border-blue-200/70 dark:border-blue-500/30 bg-blue-50/40 dark:bg-blue-950/20 hover:bg-blue-50 dark:hover:bg-blue-950/40'
+                                                                }`}
+                                                            >
+                                                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                                                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+                                                                        <FileText className="h-4 w-4" />
+                                                                    </div>
+                                                                    <div className="min-w-0 flex-1">
+                                                                        <div className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+                                                                            {wdoc.title}
+                                                                        </div>
+                                                                        <div className="mt-0.5 flex items-center gap-2 text-[10px] text-slate-500">
+                                                                            <span>{wdoc.word_count ?? 0} words · Live Word</span>
+                                                                            <SharedAvatarStack avatars={wdoc.shared_avatars} maxVisible={2} />
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                                <div className="flex items-center gap-0.5 shrink-0">
+                                                                    <a
+                                                                        href={`/document-intelligence/docs/${wdoc.uuid}`}
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        onClick={(e) => e.stopPropagation()}
+                                                                        className={`${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} rounded-full p-1 text-slate-400 hover:bg-blue-100/80 hover:text-blue-600 transition-opacity`}
+                                                                        title="Open in new tab"
+                                                                    >
+                                                                        <ExternalLink className="h-3.5 w-3.5" />
+                                                                    </a>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            setInspectorType('word');
+                                                                            setSelectedDoc(wdoc);
+                                                                            setShowInspector(true);
+                                                                        }}
+                                                                        className={`${isSelected ? 'opacity-100' : 'opacity-70 group-hover:opacity-100'} rounded-full p-1 transition-colors ${
+                                                                            isSelected && showInspector
+                                                                                ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/30 dark:text-blue-200'
+                                                                                : 'text-slate-400 hover:bg-blue-100/80 hover:text-blue-600 dark:hover:bg-slate-800'
+                                                                        }`}
+                                                                        title="Word document info, organize folder, share & history"
+                                                                    >
+                                                                        <Info className="h-3.5 w-3.5" />
+                                                                    </button>
+                                                                    {wdoc.can?.delete && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={(e) => {
+                                                                                e.stopPropagation();
+                                                                                handleMoveItemToBin('word', wdoc.uuid, wdoc.title);
+                                                                            }}
+                                                                            className={`${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} rounded-full p-1 text-slate-400 hover:bg-rose-100 hover:text-rose-600 transition-opacity`}
+                                                                            title="Move to Bin"
+                                                                        >
+                                                                            <Trash2 className="h-3.5 w-3.5" />
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                    {sheets.map((sheet) => {
+                                                        const isSelected = inspectorType === 'sheet' && selectedDoc?.uuid === sheet.uuid;
+                                                        return (
+                                                            <div
+                                                                key={sheet.uuid}
+                                                                data-drive-item="true"
+                                                                onClick={() => {
+                                                                    setInspectorType('sheet');
+                                                                    setSelectedDoc(sheet);
+                                                                }}
+                                                                onDoubleClick={() => window.open(`/document-intelligence/sheets/${sheet.uuid}`, '_blank', 'noopener,noreferrer')}
+                                                                className={`group relative flex items-center gap-2 rounded-xl border px-3.5 py-3 cursor-pointer transition-colors ${
+                                                                    isSelected
+                                                                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/15'
+                                                                        : 'border-emerald-200/70 dark:border-emerald-500/30 bg-emerald-50/40 dark:bg-emerald-950/20 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                                                                }`}
+                                                            >
+                                                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                                                                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white">
+                                                                        <FileSpreadsheet className="h-4 w-4" />
+                                                                    </div>
+                                                                    <div className="min-w-0 flex-1">
+                                                                        <div className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+                                                                            {sheet.title}
+                                                                        </div>
+                                                                        <div className="mt-0.5 flex items-center gap-2 text-[10px] text-slate-500">
+                                                                            <span>{sheet.rows_count ?? 0} rows · Live Sheet</span>
+                                                                            <SharedAvatarStack avatars={sheet.shared_avatars} maxVisible={2} />
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                                <div className="flex items-center gap-0.5 shrink-0">
+                                                                    <a
+                                                                        href={`/document-intelligence/sheets/${sheet.uuid}`}
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        onClick={(e) => e.stopPropagation()}
+                                                                        className={`${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} rounded-full p-1 text-slate-400 hover:bg-emerald-100/80 hover:text-emerald-700 transition-opacity`}
+                                                                        title="Open in new tab"
+                                                                    >
+                                                                        <ExternalLink className="h-3.5 w-3.5" />
+                                                                    </a>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            setInspectorType('sheet');
+                                                                            setSelectedDoc(sheet);
+                                                                            setShowInspector(true);
+                                                                        }}
+                                                                        className={`${isSelected ? 'opacity-100' : 'opacity-70 group-hover:opacity-100'} rounded-full p-1 transition-colors ${
+                                                                            isSelected && showInspector
+                                                                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/30 dark:text-emerald-200'
+                                                                                : 'text-slate-400 hover:bg-emerald-100/80 hover:text-emerald-700 dark:hover:bg-slate-800'
+                                                                        }`}
+                                                                        title="Sheet info, organize folder, share & history"
+                                                                    >
+                                                                        <Info className="h-3.5 w-3.5" />
+                                                                    </button>
+                                                                    {sheet.can?.delete && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={(e) => {
+                                                                                e.stopPropagation();
+                                                                                handleMoveItemToBin('sheet', sheet.uuid, sheet.title);
+                                                                            }}
+                                                                            className={`${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} rounded-full p-1 text-slate-400 hover:bg-rose-100 hover:text-rose-600 transition-opacity`}
+                                                                            title="Move to Bin"
+                                                                        >
+                                                                            <Trash2 className="h-3.5 w-3.5" />
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            ) : (
+                                                <div className="overflow-x-auto">
+                                                    <table className="w-full text-xs text-left">
+                                                        <thead className="border-b border-stone-200 dark:border-slate-800 text-[11px] font-medium text-slate-500">
+                                                            <tr>
+                                                                <th className="py-2 pr-3">Name</th>
+                                                                <th className="py-2 px-2">Type</th>
+                                                                <th className="py-2 px-2">Department</th>
+                                                                <th className="py-2 px-2">Last modified</th>
+                                                                <th className="py-2 pl-2 text-right">Actions</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody className="divide-y divide-stone-100 dark:divide-slate-800/70">
+                                                            {wordDocs.map((wdoc) => (
+                                                                <tr
+                                                                    key={wdoc.uuid}
+                                                                    onClick={() => {
+                                                                        setInspectorType('word');
+                                                                        setSelectedDoc(wdoc);
+                                                                    }}
+                                                                    onDoubleClick={() => window.open(`/document-intelligence/docs/${wdoc.uuid}`, '_blank', 'noopener,noreferrer')}
+                                                                    className={`cursor-pointer ${
+                                                                        inspectorType === 'word' && selectedDoc?.uuid === wdoc.uuid
+                                                                            ? 'bg-blue-50/70 dark:bg-blue-500/15'
+                                                                            : 'hover:bg-stone-50 dark:hover:bg-slate-800/50'
+                                                                    }`}
+                                                                >
+                                                                    <td className="py-2 pr-3">
+                                                                        <a
+                                                                            href={`/document-intelligence/docs/${wdoc.uuid}`}
+                                                                            target="_blank"
+                                                                            rel="noopener noreferrer"
+                                                                            onClick={(e) => e.stopPropagation()}
+                                                                            className="inline-flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100 hover:text-blue-600"
+                                                                        >
+                                                                            <FileText className="h-4 w-4 text-blue-600 shrink-0" />
+                                                                            <span>{wdoc.title}</span>
+                                                                        </a>
+                                                                    </td>
+                                                                    <td className="py-2 px-2 text-blue-600 font-medium">Live Word Doc</td>
+                                                                    <td className="py-2 px-2 text-slate-500">
+                                                                        <div className="flex items-center gap-2">
+                                                                            <SharedAvatarStack avatars={wdoc.shared_avatars} maxVisible={3} />
+                                                                            <span className="truncate">{wdoc.department?.name || '—'}</span>
+                                                                        </div>
+                                                                    </td>
+                                                                    <td className="py-2 px-2 text-slate-500">{formatDate(wdoc.updated_at)}</td>
+                                                                    <td className="py-2 pl-2 text-right">
+                                                                        <div className="inline-flex items-center gap-1">
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={(e) => {
+                                                                                    e.stopPropagation();
+                                                                                    setInspectorType('word');
+                                                                                    setSelectedDoc(wdoc);
+                                                                                    setShowInspector(true);
+                                                                                }}
+                                                                                className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-600"
+                                                                                title="Info drawer"
+                                                                            >
+                                                                                <Info className="h-3.5 w-3.5" />
+                                                                            </button>
+                                                                            <a
+                                                                                href={`/document-intelligence/docs/${wdoc.uuid}`}
+                                                                                target="_blank"
+                                                                                rel="noopener noreferrer"
+                                                                                onClick={(e) => e.stopPropagation()}
+                                                                                className="rounded-lg p-1.5 text-slate-500 hover:bg-stone-200/70 hover:text-blue-600"
+                                                                                title="Open in new tab"
+                                                                            >
+                                                                                <ExternalLink className="h-3.5 w-3.5" />
+                                                                            </a>
+                                                                            {wdoc.can?.delete && (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={(e) => {
+                                                                                        e.stopPropagation();
+                                                                                        handleMoveItemToBin('word', wdoc.uuid, wdoc.title);
+                                                                                    }}
+                                                                                    className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-100 hover:text-rose-600"
+                                                                                    title="Move to Bin"
+                                                                                >
+                                                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                                                </button>
+                                                                            )}
+                                                                        </div>
+                                                                    </td>
+                                                                </tr>
+                                                            ))}
+                                                            {sheets.map((sheet) => (
+                                                                <tr
+                                                                    key={sheet.uuid}
+                                                                    onClick={() => {
+                                                                        setInspectorType('sheet');
+                                                                        setSelectedDoc(sheet);
+                                                                    }}
+                                                                    onDoubleClick={() => window.open(`/document-intelligence/sheets/${sheet.uuid}`, '_blank', 'noopener,noreferrer')}
+                                                                    className={`cursor-pointer ${
+                                                                        inspectorType === 'sheet' && selectedDoc?.uuid === sheet.uuid
+                                                                            ? 'bg-emerald-50/70 dark:bg-emerald-500/15'
+                                                                            : 'hover:bg-stone-50 dark:hover:bg-slate-800/50'
+                                                                    }`}
+                                                                >
+                                                                    <td className="py-2 pr-3">
+                                                                        <a
+                                                                            href={`/document-intelligence/sheets/${sheet.uuid}`}
+                                                                            target="_blank"
+                                                                            rel="noopener noreferrer"
+                                                                            onClick={(e) => e.stopPropagation()}
+                                                                            className="inline-flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100 hover:text-emerald-600"
+                                                                        >
+                                                                            <FileSpreadsheet className="h-4 w-4 text-emerald-600 shrink-0" />
+                                                                            <span>{sheet.title}</span>
+                                                                        </a>
+                                                                    </td>
+                                                                    <td className="py-2 px-2 text-emerald-600 font-medium">Live Sheet</td>
+                                                                    <td className="py-2 px-2 text-slate-500">
+                                                                        <div className="flex items-center gap-2">
+                                                                            <SharedAvatarStack avatars={sheet.shared_avatars} maxVisible={3} />
+                                                                            <span className="truncate">{sheet.department?.name || '—'}</span>
+                                                                        </div>
+                                                                    </td>
+                                                                    <td className="py-2 px-2 text-slate-500">{formatDate(sheet.updated_at)}</td>
+                                                                    <td className="py-2 pl-2 text-right">
+                                                                        <div className="inline-flex items-center gap-1">
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={(e) => {
+                                                                                    e.stopPropagation();
+                                                                                    setInspectorType('sheet');
+                                                                                    setSelectedDoc(sheet);
+                                                                                    setShowInspector(true);
+                                                                                }}
+                                                                                className="rounded-lg p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"
+                                                                                title="Info drawer"
+                                                                            >
+                                                                                <Info className="h-3.5 w-3.5" />
+                                                                            </button>
+                                                                            <a
+                                                                                href={`/document-intelligence/sheets/${sheet.uuid}`}
+                                                                                target="_blank"
+                                                                                rel="noopener noreferrer"
+                                                                                onClick={(e) => e.stopPropagation()}
+                                                                                className="rounded-lg p-1.5 text-slate-500 hover:bg-stone-200/70 hover:text-emerald-600"
+                                                                                title="Open in new tab"
+                                                                            >
+                                                                                <ExternalLink className="h-3.5 w-3.5" />
+                                                                            </a>
+                                                                            {sheet.can?.delete && (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={(e) => {
+                                                                                        e.stopPropagation();
+                                                                                        handleMoveItemToBin('sheet', sheet.uuid, sheet.title);
+                                                                                    }}
+                                                                                    className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-100 hover:text-rose-600"
+                                                                                    title="Move to Bin"
+                                                                                >
+                                                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                                                </button>
+                                                                            )}
+                                                                        </div>
+                                                                    </td>
+                                                                </tr>
+                                                            ))}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            )}
+                                        </section>
+                                    )}
+
+                                    {/* Files Section */}
+                                    <section>
+                                        <h2 className="text-xs font-medium text-slate-500 mb-2.5">Files</h2>
+
+                                        {loadingDocs ? (
+                                            viewMode === 'grid' ? (
+                                                <div className="space-y-5 animate-pulse">
+                                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                                                        {[1, 2, 3, 4].map((n) => (
+                                                            <div key={`live-sk-${n}`} className="flex items-center gap-3 rounded-xl border border-stone-200/70 dark:border-slate-800 bg-stone-50/70 dark:bg-slate-800/40 px-3.5 py-3">
+                                                                <div className="h-9 w-9 shrink-0 rounded-lg bg-stone-200 dark:bg-slate-700" />
+                                                                <div className="flex-1 space-y-2">
+                                                                    <div className="h-3 w-3/4 rounded bg-stone-200 dark:bg-slate-700" />
+                                                                    <div className="h-2.5 w-1/2 rounded bg-stone-200/70 dark:bg-slate-800" />
+                                                                </div>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+                                                        {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                                                            <div key={`file-sk-${n}`} className="rounded-2xl border border-stone-200/70 dark:border-slate-800 bg-[#F8FAFD] dark:bg-slate-800/40 p-3 space-y-2.5">
+                                                                <div className="flex items-center gap-2">
+                                                                    <div className="h-4 w-4 rounded bg-stone-200 dark:bg-slate-700" />
+                                                                    <div className="h-3 flex-1 rounded bg-stone-200 dark:bg-slate-700" />
+                                                                </div>
+                                                                <div className="h-28 rounded-xl bg-stone-200/70 dark:bg-slate-800" />
+                                                                <div className="flex items-center justify-between">
+                                                                    <div className="h-4 w-16 rounded-full bg-stone-200 dark:bg-slate-700" />
+                                                                    <div className="h-3 w-14 rounded bg-stone-200/70 dark:bg-slate-800" />
+                                                                </div>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="space-y-2.5 animate-pulse">
+                                                    {[1, 2, 3, 4, 5, 6].map((n) => (
+                                                        <div key={`row-sk-${n}`} className="flex items-center justify-between gap-4 rounded-lg border border-stone-100 dark:border-slate-800 px-3 py-3">
+                                                            <div className="flex items-center gap-3 flex-1">
+                                                                <div className="h-4 w-4 rounded bg-stone-200 dark:bg-slate-700" />
+                                                                <div className="h-3.5 w-48 rounded bg-stone-200 dark:bg-slate-700" />
+                                                            </div>
+                                                            <div className="h-3 w-24 rounded bg-stone-200/80 dark:bg-slate-800" />
+                                                            <div className="h-4 w-16 rounded-full bg-stone-200/80 dark:bg-slate-800" />
+                                                            <div className="h-3 w-20 rounded bg-stone-200/70 dark:bg-slate-800" />
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )
+                                        ) : documents.length === 0 ? (
+                                            <div className="flex flex-col items-center justify-center py-16 text-center rounded-2xl border border-dashed border-stone-300 dark:border-slate-700 bg-stone-50/50 dark:bg-slate-950/40">
+                                                {activeSection === 'shared' ? (
+                                                    <>
+                                                        <Users className="h-9 w-9 text-slate-300 dark:text-slate-600 mb-2.5" />
+                                                        <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                                                            No files explicitly shared with you yet
+                                                        </p>
+                                                        <p className="text-xs text-slate-400 mt-1">
+                                                            When teammates share restricted files, Word docs, or sheets with you, they appear here.
+                                                        </p>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <Upload className="h-9 w-9 text-slate-300 dark:text-slate-600 mb-2.5" />
+                                                        <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                                                            Drop files here or right-click to create / upload
+                                                        </p>
+                                                        <p className="text-xs text-slate-400 mt-1">
+                                                            Supports PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX), and TXT
+                                                        </p>
+                                                    </>
+                                                )}
+                                            </div>
+                                        ) : viewMode === 'grid' ? (
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+                                                {documents.map((doc) => {
+                                                    const rev = doc.current_version;
+                                                    const ft = getFileTypeMeta(rev?.file_extension);
+                                                    const FileIcon = ft.Icon;
+                                                    const idx = getIndexingBadge(rev?.indexing_status);
+                                                    const IdxIcon = idx.Icon;
+                                                    const isSelected = selectedDoc?.uuid === doc.uuid;
+
+                                                    return (
+                                                        <div
+                                                            key={doc.uuid}
+                                                            data-drive-item="true"
+                                                            onClick={() => {
+                                                                setInspectorType('file');
+                                                                setSelectedDoc(doc);
+                                                            }}
+                                                            onDoubleClick={() => window.open(`/document-intelligence/${doc.uuid}`, '_blank', 'noopener,noreferrer')}
+                                                            className={`group rounded-2xl border p-3 cursor-pointer transition-all ${
+                                                                isSelected
+                                                                    ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-500/10'
+                                                                    : 'border-stone-200/80 dark:border-slate-800 bg-[#F8FAFD] dark:bg-slate-800/40 hover:bg-[#EDF2FA] dark:hover:bg-slate-800/80'
+                                                            }`}
+                                                        >
+                                                            {/* Card Header */}
+                                                            <div className="flex items-center justify-between gap-1.5 mb-2.5">
+                                                                <div className="flex items-center gap-2 min-w-0">
+                                                                    <FileIcon className={`h-4 w-4 shrink-0 ${ft.color}`} />
+                                                                    <span className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">
+                                                                        {doc.title}
+                                                                    </span>
+                                                                </div>
+                                                                <div className="flex items-center gap-0.5 shrink-0">
+                                                                    <a
+                                                                        href={`/document-intelligence/${doc.uuid}`}
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        onClick={(e) => e.stopPropagation()}
+                                                                        className={`${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} rounded p-1 text-slate-400 hover:text-blue-600 transition-opacity`}
+                                                                        title="Open in new tab"
+                                                                    >
+                                                                        <ExternalLink className="h-3.5 w-3.5" />
+                                                                    </a>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            setInspectorType('file');
+                                                                            setSelectedDoc(doc);
+                                                                            setShowInspector(true);
+                                                                        }}
+                                                                        className={`rounded-full p-1 transition-colors ${
+                                                                            isSelected && showInspector
+                                                                                ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/25 dark:text-blue-300'
+                                                                                : 'text-slate-400 hover:bg-stone-200/70 hover:text-blue-600 dark:hover:bg-slate-700'
+                                                                        }`}
+                                                                        title="File properties, organize folder, share & AI index"
+                                                                    >
+                                                                        <Info className="h-3.5 w-3.5" />
+                                                                    </button>
+                                                                    {doc.can?.delete && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={(e) => {
+                                                                                e.stopPropagation();
+                                                                                handleMoveItemToBin('file', doc.uuid, doc.title);
+                                                                            }}
+                                                                            className={`${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} rounded-full p-1 text-slate-400 hover:bg-rose-100 hover:text-rose-600 transition-opacity`}
+                                                                            title="Move to Bin"
+                                                                        >
+                                                                            <Trash2 className="h-3.5 w-3.5" />
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+
+                                                            {/* Google Drive Thumbnail Preview Box */}
+                                                            <div className={`relative h-28 rounded-xl ${ft.bg} flex flex-col items-center justify-center border border-stone-200/60 dark:border-slate-700/60`}>
+                                                                {doc.ai_enabled && rev?.indexing_status === 'completed' && (
+                                                                    <span
+                                                                        title="Indexed & detectable by AI"
+                                                                        className="absolute top-2 right-2 inline-flex items-center gap-1 rounded-full bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm"
+                                                                    >
+                                                                        <Sparkles className="h-2.5 w-2.5" /> AI
+                                                                    </span>
+                                                                )}
+                                                                <FileIcon className={`h-9 w-9 ${ft.color} opacity-85`} />
+                                                                <span className={`mt-1.5 text-[10px] font-bold tracking-wider ${ft.color}`}>
+                                                                    {ft.label} · v{rev?.version ?? 1}
+                                                                </span>
+                                                            </div>
+
+                                                            {/* Card Footer */}
+                                                            <div className="mt-2.5 flex items-center justify-between gap-2 text-[10px]">
+                                                                <div className="flex items-center gap-1.5">
+                                                                    <span className={`rounded-full px-2 py-0.5 font-medium uppercase ${getStatusPill(doc.status)}`}>
+                                                                        {doc.status}
+                                                                    </span>
+                                                                    <SharedAvatarStack avatars={doc.shared_avatars} maxVisible={3} />
+                                                                </div>
+                                                                <span className={`inline-flex items-center gap-1 font-medium ${idx.cls}`}>
+                                                                    <IdxIcon className="h-3 w-3" />
+                                                                    {idx.label}
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        ) : (
+                                            /* Google Drive List Table View */
+                                            <div className="overflow-x-auto">
+                                                <table className="w-full text-xs text-left">
+                                                    <thead className="border-b border-stone-200 dark:border-slate-800 text-[11px] font-medium text-slate-500">
+                                                        <tr>
+                                                            <th className="py-2.5 pr-3">Name</th>
+                                                            <th className="py-2.5 px-2">Department</th>
+                                                            <th className="py-2.5 px-2">Status</th>
+                                                            <th className="py-2.5 px-2">AI Status</th>
+                                                            <th className="py-2.5 px-2">Last modified</th>
+                                                            <th className="py-2.5 px-2 text-right">File size</th>
+                                                            <th className="py-2.5 pl-2 text-right">Actions</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody className="divide-y divide-stone-100 dark:divide-slate-800/70">
+                                                        {documents.map((doc) => {
+                                                            const rev = doc.current_version;
+                                                            const ft = getFileTypeMeta(rev?.file_extension);
+                                                            const FileIcon = ft.Icon;
+                                                            const idx = getIndexingBadge(rev?.indexing_status);
+                                                            const IdxIcon = idx.Icon;
+                                                            const isSelected = selectedDoc?.uuid === doc.uuid;
+
+                                                            return (
+                                                                <tr
+                                                                    key={doc.uuid}
+                                                                    onClick={() => {
+                                                                        setInspectorType('file');
+                                                                        setSelectedDoc(doc);
+                                                                    }}
+                                                                    onDoubleClick={() => window.open(`/document-intelligence/${doc.uuid}`, '_blank', 'noopener,noreferrer')}
+                                                                    className={`cursor-pointer transition-colors ${
+                                                                        isSelected
+                                                                            ? 'bg-blue-50/70 dark:bg-blue-500/15'
+                                                                            : 'hover:bg-stone-50 dark:hover:bg-slate-800/50'
+                                                                    }`}
+                                                                >
+                                                                    <td className="py-2.5 pr-3">
+                                                                        <div className="flex items-center gap-2.5">
+                                                                            <FileIcon className={`h-4 w-4 shrink-0 ${ft.color}`} />
+                                                                            <a
+                                                                                href={`/document-intelligence/${doc.uuid}`}
+                                                                                target="_blank"
+                                                                                rel="noopener noreferrer"
+                                                                                onClick={(e) => e.stopPropagation()}
+                                                                                className="font-medium text-slate-800 dark:text-slate-100 hover:text-blue-600 truncate max-w-[260px]"
+                                                                            >
+                                                                                {doc.title}
+                                                                            </a>
+                                                                            <span className="text-[10px] text-slate-400">v{rev?.version ?? 1}</span>
+                                                                        </div>
+                                                                    </td>
+                                                                    <td className="py-2.5 px-2 text-slate-500">
+                                                                        <div className="flex items-center gap-2">
+                                                                            <SharedAvatarStack avatars={doc.shared_avatars} maxVisible={3} />
+                                                                            <span className="truncate">{doc.department?.name || '—'}</span>
+                                                                        </div>
+                                                                    </td>
+                                                                    <td className="py-2.5 px-2">
+                                                                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium uppercase ${getStatusPill(doc.status)}`}>
+                                                                            {doc.status}
+                                                                        </span>
+                                                                    </td>
+                                                                     <td className="py-2.5 px-2">
+                                                                        {doc.ai_enabled && rev?.indexing_status === 'completed' ? (
+                                                                            <span
+                                                                                title="Indexed & detectable by AI"
+                                                                                className="inline-flex items-center gap-1 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300 px-2 py-0.5 text-[10px] font-semibold"
+                                                                            >
+                                                                                <Sparkles className="h-3 w-3" /> AI Indexed
+                                                                            </span>
+                                                                        ) : (
+                                                                            <span className={`inline-flex items-center gap-1 font-medium ${idx.cls}`}>
+                                                                                <IdxIcon className="h-3 w-3" /> {idx.label}
+                                                                            </span>
+                                                                        )}
+                                                                    </td>
+                                                                    <td className="py-2.5 px-2 text-slate-500">{formatDate(doc.updated_at)}</td>
+                                                                    <td className="py-2.5 px-2 text-right text-slate-500">{formatBytes(rev?.file_size_bytes)}</td>
+                                                                    <td className="py-2.5 pl-2 text-right">
+                                                                        <div className="inline-flex items-center gap-1">
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={(e) => {
+                                                                                    e.stopPropagation();
+                                                                                    setInspectorType('file');
+                                                                                    setSelectedDoc(doc);
+                                                                                    setShowInspector(true);
+                                                                                }}
+                                                                                className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-600"
+                                                                                title="File info drawer"
+                                                                            >
+                                                                                <Info className="h-3.5 w-3.5" />
+                                                                            </button>
+                                                                            <a
+                                                                                href={`/document-intelligence/${doc.uuid}`}
+                                                                                target="_blank"
+                                                                                rel="noopener noreferrer"
+                                                                                onClick={(e) => e.stopPropagation()}
+                                                                                className="rounded-lg p-1.5 text-slate-500 hover:bg-stone-200/70 hover:text-blue-600"
+                                                                                title="Open in new tab"
+                                                                            >
+                                                                                <ExternalLink className="h-3.5 w-3.5" />
+                                                                            </a>
+                                                                            {doc.can?.download && rev?.original_filename && (
+                                                                                <a
+                                                                                    href={`/api/v1/di/documents/${doc.uuid}/download`}
+                                                                                    onClick={(e) => e.stopPropagation()}
+                                                                                    className="rounded-lg p-1.5 text-slate-500 hover:bg-stone-200/70 hover:text-slate-900"
+                                                                                    title="Download"
+                                                                                >
+                                                                                    <Download className="h-3.5 w-3.5" />
+                                                                                </a>
+                                                                            )}
+                                                                            {doc.can?.delete && (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={(e) => {
+                                                                                        e.stopPropagation();
+                                                                                        handleMoveItemToBin('file', doc.uuid, doc.title);
+                                                                                    }}
+                                                                                    className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-100 hover:text-rose-600"
+                                                                                    title="Move to Bin"
+                                                                                >
+                                                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                                                </button>
+                                                                            )}
+                                                                        </div>
+                                                                    </td>
+                                                                </tr>
+                                                            );
+                                                        })}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        )}
+                                    </section>
+                                </div>
+                            </>
+                        )}
+                    </main>
+
+                    {/* Google Drive Right Details / Organize / Share / AI Index Drawer */}
+                    {showInspector && activeSection !== 'qa' && activeSection !== 'bin' && (
+                        inspectorType === 'sheet' ? (
+                            <SheetInfoDrawer
+                                sheet={selectedDoc}
+                                folders={folders}
+                                departments={departments}
+                                users={users}
+                                roles={roles}
+                                showOpenButton={true}
+                                onClose={() => setShowInspector(false)}
+                                onSheetUpdated={(updated) => {
+                                    setSelectedDoc(updated);
+                                    if (Number(updated?.folder?.id || 0) !== Number(selectedFolderId || 0)) {
+                                        setSheets((prev) => prev.filter((s) => s.uuid !== updated.uuid));
+                                    } else {
+                                        setSheets((prev) => prev.map((s) => (s.uuid === updated.uuid ? updated : s)));
+                                    }
+                                }}
+                                onSheetDeleted={() => {
+                                    const deletedUuid = selectedDoc?.uuid;
+                                    setSelectedDoc(null);
+                                    setShowInspector(false);
+                                    if (deletedUuid) setSheets((prev) => prev.filter((s) => s.uuid !== deletedUuid));
+                                }}
+                                onFolderCreated={(created) => {
+                                    setFolders((prev) => [...prev, created]);
+                                }}
+                            />
+                        ) : inspectorType === 'word' ? (
+                            <WordInfoDrawer
+                                wordDoc={selectedDoc}
+                                folders={folders}
+                                departments={departments}
+                                users={users}
+                                roles={roles}
+                                onClose={() => setShowInspector(false)}
+                                onWordUpdated={(updated) => {
+                                    setSelectedDoc(updated);
+                                    if (Number(updated?.folder?.id || 0) !== Number(selectedFolderId || 0)) {
+                                        setWordDocs((prev) => prev.filter((w) => w.uuid !== updated.uuid));
+                                    } else {
+                                        setWordDocs((prev) => prev.map((w) => (w.uuid === updated.uuid ? updated : w)));
+                                    }
+                                }}
+                                onWordDeleted={() => {
+                                    const deletedUuid = selectedDoc?.uuid;
+                                    setSelectedDoc(null);
+                                    setShowInspector(false);
+                                    if (deletedUuid) setWordDocs((prev) => prev.filter((w) => w.uuid !== deletedUuid));
+                                }}
+                                onFolderCreated={(created) => {
+                                    setFolders((prev) => [...prev, created]);
+                                }}
+                            />
+                        ) : (
+                            <DriveFileDrawer
+                                doc={selectedDoc}
+                                folders={folders}
+                                departments={departments}
+                                users={users}
+                                roles={roles}
+                                onClose={() => setShowInspector(false)}
+                                onDocUpdated={(updated) => {
+                                    setSelectedDoc(updated);
+                                    if (activeSection === 'drive' && Number(updated?.folder?.id || 0) !== Number(selectedFolderId || 0)) {
+                                        setDocuments((prev) => prev.filter((d) => d.uuid !== updated.uuid));
+                                    } else {
+                                        setDocuments((prev) => prev.map((d) => (d.uuid === updated.uuid ? updated : d)));
+                                    }
+                                }}
+                                onDocDeleted={() => {
+                                    const deletedUuid = selectedDoc?.uuid;
+                                    setSelectedDoc(null);
+                                    setShowInspector(false);
+                                    if (deletedUuid) setDocuments((prev) => prev.filter((d) => d.uuid !== deletedUuid));
+                                }}
+                                onFolderCreated={(created) => {
+                                    setFolders((prev) => [...prev, created]);
+                                }}
+                            />
+                        )
+                    )}
+                </div>
+            </div>
+
+            {/* Right-Click Quick Create Context Menu (Empty Drive Pane) */}
+            {contextMenu && canUpload && (
+                <>
+                    <div
+                        className="fixed inset-0 z-[275]"
+                        onClick={() => setContextMenu(null)}
+                        onContextMenu={(e) => {
+                            e.preventDefault();
+                            setContextMenu(null);
+                        }}
+                    />
+                    <div
+                        style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
+                        className="fixed z-[280] w-56 rounded-xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl py-1.5 text-xs"
+                    >
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setContextMenu(null);
+                                setShowFolderModal(true);
+                            }}
+                            className="flex w-full items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
+                        >
+                            <FolderPlus className="h-4 w-4 text-slate-500" />
+                            <span>New folder</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setContextMenu(null);
+                                openUploadWithFile(null);
+                            }}
+                            className="flex w-full items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
+                        >
+                            <Upload className="h-4 w-4 text-blue-600" />
+                            <span>File upload</span>
+                        </button>
+                        <div className="my-1 border-t border-stone-100 dark:border-slate-800" />
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setContextMenu(null);
+                                setShowWordModal(true);
+                            }}
+                            className="flex w-full items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
+                        >
+                            <FileText className="h-4 w-4 text-blue-600" />
+                            <span>New Word Document</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setContextMenu(null);
+                                setShowSheetModal(true);
+                            }}
+                            className="flex w-full items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
+                        >
+                            <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                            <span>New Knowledge Sheet</span>
+                        </button>
+                    </div>
+                </>
+            )}
+
+            {/* Upload Document Modal */}
+            {showUpload && (
+                <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/40 p-4">
+                    <form
+                        onSubmit={handleUploadSubmit}
+                        className="w-full max-w-lg rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3.5 text-xs"
+                    >
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Upload File to Company Drive</h3>
+                            <button type="button" onClick={() => setShowUpload(false)} className="text-slate-400 hover:text-slate-700">
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        <label className="block">
+                            <span className="font-medium">Document Title *</span>
+                            <input
+                                type="text"
+                                required
+                                value={uploadForm.title}
+                                onChange={(e) => setUploadForm((p) => ({ ...p, title: e.target.value }))}
+                                className="mt-1 w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                            />
+                        </label>
+
+                        <label className="block">
+                            <span className="font-medium">File (PDF, DOCX, TXT, XLSX, PPTX) *</span>
+                            <input
+                                type="file"
+                                required={!uploadForm.file}
+                                accept=".pdf,.docx,.txt,.xlsx,.pptx"
+                                onChange={(e) => {
+                                    const f = e.target.files?.[0] || null;
+                                    setUploadForm((p) => ({
+                                        ...p,
+                                        file: f,
+                                        title: p.title || (f ? f.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ') : ''),
+                                    }));
+                                }}
+                                className="mt-1 w-full text-xs"
+                            />
+                            {uploadForm.file && (
+                                <div className="mt-1 text-[11px] text-blue-600">Selected: {uploadForm.file.name}</div>
+                            )}
+                        </label>
+
+                        <div className="grid grid-cols-2 gap-3">
+                            <label className="block">
+                                <span className="font-medium">Department</span>
+                                <select
+                                    value={uploadForm.department_id}
+                                    onChange={(e) => setUploadForm((p) => ({ ...p, department_id: e.target.value }))}
+                                    className="mt-1 w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                                >
+                                    <option value="">Default (My Dept)</option>
+                                    {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                                </select>
+                            </label>
+                            <label className="block">
+                                <span className="font-medium">Visibility</span>
+                                <select
+                                    value={uploadForm.visibility}
+                                    onChange={(e) => setUploadForm((p) => ({ ...p, visibility: e.target.value }))}
+                                    className="mt-1 w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                                >
+                                    <option value="restricted">Restricted (Explicit ACLs)</option>
+                                    <option value="department">Department</option>
+                                    <option value="company">Company-wide</option>
+                                </select>
+                            </label>
+                        </div>
+
+                        <p className="rounded-lg bg-stone-50 dark:bg-slate-950 border border-stone-200/70 dark:border-slate-800 px-3 py-2 text-[11px] text-slate-500">
+                            Files upload directly to private storage (<strong>0 AI tokens used</strong>). After reviewing, click the <strong>ⓘ</strong> info icon on any file to organize folders, share, or run AI Indexing.
+                        </p>
+
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button type="button" onClick={() => setShowUpload(false)} className="rounded-lg border px-3 py-1.5">
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={uploading}
+                                className="rounded-lg bg-blue-600 px-4 py-1.5 font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+                            >
+                                {uploading ? 'Uploading...' : 'Upload'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {/* New Word Document Modal */}
+            {showWordModal && (
+                <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/40 p-4">
+                    <form
+                        onSubmit={handleCreateWordDoc}
+                        className="w-full max-w-sm rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3 text-xs"
+                    >
+                        <div className="flex items-center gap-2">
+                            <FileText className="h-4 w-4 text-blue-600" />
+                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">New Word Document</h3>
+                        </div>
+                        <input
+                            type="text"
+                            required
+                            placeholder="Document title (e.g. Q4 Branch SOP)"
+                            value={wordTitle}
+                            onChange={(e) => setWordTitle(e.target.value)}
+                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                        />
+                        <select
+                            value={wordTemplate}
+                            onChange={(e) => setWordTemplate(e.target.value)}
+                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                        >
+                            <option value="blank">Template: Blank Document</option>
+                            <option value="meeting">Template: Meeting Minutes</option>
+                            <option value="sop">Template: SOP / Company Policy</option>
+                            <option value="proposal">Template: Project Proposal</option>
+                        </select>
+                        <select
+                            value={wordVisibility}
+                            onChange={(e) => setWordVisibility(e.target.value)}
+                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                        >
+                            <option value="department">Department (Collaborative)</option>
+                            <option value="company">Company-wide</option>
+                            <option value="restricted">Restricted (Explicit ACLs)</option>
+                        </select>
+                        <label className="flex items-start gap-2 rounded-lg border border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/30 px-2.5 py-2 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={wordEncrypted}
+                                onChange={(e) => setWordEncrypted(e.target.checked)}
+                                className="mt-0.5 rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
+                            />
+                            <span className="leading-snug text-[11px] text-slate-700 dark:text-slate-300">
+                                <strong className="text-emerald-700 dark:text-emerald-400">Password-protected E2EE (Zero-Knowledge)</strong>
+                                <span className="block text-slate-500 dark:text-slate-400">
+                                    Next step sets a document password &amp; optional recovery key.
+                                </span>
+                            </span>
+                        </label>
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button type="button" onClick={() => setShowWordModal(false)} className="rounded-lg border px-3 py-1.5">
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={creatingWord}
+                                className="rounded-lg bg-blue-600 px-4 py-1.5 font-medium text-white hover:bg-blue-500"
+                            >
+                                {creatingWord ? 'Creating...' : 'Create & Open Live'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {/* New Knowledge Sheet Modal */}
+            {showSheetModal && (
+                <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/40 p-4">
+                    <form
+                        onSubmit={handleCreateSheet}
+                        className="w-full max-w-sm rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3 text-xs"
+                    >
+                        <div className="flex items-center gap-2">
+                            <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">New Live Knowledge Sheet</h3>
+                        </div>
+                        <input
+                            type="text"
+                            required
+                            placeholder="Sheet title (e.g. Daily Branch Sales Tracker)"
+                            value={sheetTitle}
+                            onChange={(e) => setSheetTitle(e.target.value)}
+                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                        />
+                        <select
+                            value={sheetVisibility}
+                            onChange={(e) => setSheetVisibility(e.target.value)}
+                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                        >
+                            <option value="department">Department (Collaborative)</option>
+                            <option value="company">Company-wide</option>
+                            <option value="restricted">Restricted (Explicit ACLs)</option>
+                        </select>
+                        <label className="flex items-start gap-2 rounded-lg border border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/30 px-2.5 py-2 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={sheetEncrypted}
+                                onChange={(e) => setSheetEncrypted(e.target.checked)}
+                                className="mt-0.5 rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
+                            />
+                            <span className="leading-snug text-[11px] text-slate-700 dark:text-slate-300">
+                                <strong className="text-emerald-700 dark:text-emerald-400">Password-protected E2EE (Zero-Knowledge)</strong>
+                                <span className="block text-slate-500 dark:text-slate-400">
+                                    Next step sets a document password &amp; optional recovery key.
+                                </span>
+                            </span>
+                        </label>
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button type="button" onClick={() => setShowSheetModal(false)} className="rounded-lg border px-3 py-1.5">
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={creatingSheet}
+                                className="rounded-lg bg-emerald-600 px-4 py-1.5 font-medium text-white hover:bg-emerald-500"
+                            >
+                                {creatingSheet ? 'Creating...' : 'Create & Open Live'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {/* New Folder Modal */}
+            {showFolderModal && (
+                <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/40 p-4">
+                    <form
+                        onSubmit={handleCreateFolder}
+                        className="w-full max-w-sm rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3 text-xs"
+                    >
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">New Folder</h3>
+                        <input
+                            type="text"
+                            required
+                            placeholder="Untitled folder"
+                            value={folderName}
+                            onChange={(e) => setFolderName(e.target.value)}
+                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                        />
+                        <select
+                            value={folderVisibility}
+                            onChange={(e) => setFolderVisibility(e.target.value)}
+                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                        >
+                            <option value="company">Company-wide</option>
+                            <option value="department">Department</option>
+                            <option value="restricted">Restricted</option>
+                        </select>
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button type="button" onClick={() => setShowFolderModal(false)} className="rounded-lg border px-3 py-1.5">
+                                Cancel
+                            </button>
+                            <button type="submit" disabled={creatingFolder} className="rounded-lg bg-blue-600 px-4 py-1.5 font-medium text-white">
+                                {creatingFolder ? 'Creating...' : 'Create'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+            {/* Password-Protected E2EE Setup Modal (Shared experience for New Word & New Sheet) */}
+            {pendingEncryptedCreate && (
+                <DocumentPasswordModal
+                    mode="setup"
+                    docTitle={pendingEncryptedCreate.title}
+                    docUuid={pendingEncryptedCreate.uuid}
+                    submitLabel="Create encrypted document"
+                    onCancel={() => setPendingEncryptedCreate(null)}
+                    onSetupComplete={handleFinishEncryptedCreate}
+                />
+            )}
+        </div>
+    );
+}

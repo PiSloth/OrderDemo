@@ -1,0 +1,669 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Head, Link, router } from '@inertiajs/react';
+import axios from 'axios';
+import toast, { Toaster } from 'react-hot-toast';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import {
+    ArrowLeft,
+    Download,
+    Edit3,
+    ExternalLink,
+    FileSpreadsheet,
+    FileText,
+    Info,
+    Loader2,
+    Lock,
+    RefreshCw,
+    Save,
+    Shield,
+    Sparkles,
+    Trash2,
+    Upload,
+} from 'lucide-react';
+import AppLayout from '../../Layouts/AppLayout';
+import AppAsideBar from '../../components/navigation/AppAsideBar';
+import PdfJsViewer from '../../components/documentIntelligence/PdfJsViewer';
+import DocxOriginalViewer from '../../components/documentIntelligence/DocxOriginalViewer';
+import UniverFileViewer from '../../components/documentIntelligence/UniverFileViewer';
+import DriveFileDrawer from '../../components/documentIntelligence/DriveFileDrawer';
+
+const SUMMARY_MODES = [
+    { id: 'short', label: 'Short Summary' },
+    { id: 'detailed', label: 'Detailed Summary' },
+    { id: 'key_points', label: 'Key Points' },
+    { id: 'procedures', label: 'Procedures & Rules' },
+    { id: 'dates_responsibilities', label: 'Dates & Responsibilities' },
+];
+
+export default function Show({
+    documentUuid,
+    canManage = false,
+    canUpload = false,
+    folders: initialFolders = [],
+    departments = [],
+    users = [],
+    roles = [],
+}) {
+    const [doc, setDoc] = useState(null);
+    const [folders, setFolders] = useState(initialFolders);
+    const [loading, setLoading] = useState(true);
+    const [showInfoDrawer, setShowInfoDrawer] = useState(false);
+    const [isLiveEditing, setIsLiveEditing] = useState(false);
+    const [savingVersion, setSavingVersion] = useState(false);
+    const [convertingLive, setConvertingLive] = useState(false);
+    const univerViewerRef = useRef(null);
+    const [summaryMode, setSummaryMode] = useState('short');
+    const [summaryResult, setSummaryResult] = useState(null);
+    const [summarizing, setSummarizing] = useState(false);
+
+    const [versionFile, setVersionFile] = useState(null);
+    const [versionNotes, setVersionNotes] = useState('');
+    const [uploadingVersion, setUploadingVersion] = useState(false);
+
+    const [grants, setGrants] = useState([]);
+    const [visibility, setVisibility] = useState('restricted');
+    const [newGrantType, setNewGrantType] = useState('department');
+    const [newGrantId, setNewGrantId] = useState('');
+
+    const loadDoc = useCallback(async () => {
+        setLoading(true);
+        try {
+            const res = await axios.get(`/api/v1/di/documents/${documentUuid}`);
+            const data = res.data?.data;
+            setDoc(data);
+            setVisibility(data?.visibility || 'restricted');
+            setGrants(data?.permissions || []);
+        } catch {
+            toast.error('Unable to load document details.');
+        } finally {
+            setLoading(false);
+        }
+    }, [documentUuid]);
+
+    useEffect(() => {
+        loadDoc();
+    }, [loadDoc]);
+
+    const handleSummarize = async () => {
+        setSummarizing(true);
+        try {
+            const res = await axios.post(`/api/v1/di/documents/${documentUuid}/summarize`, {
+                mode: summaryMode,
+            });
+            setSummaryResult(res.data?.data);
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Summarization failed.');
+        } finally {
+            setSummarizing(false);
+        }
+    };
+
+    const handleStatusChange = async (newStatus) => {
+        try {
+            const res = await axios.patch(`/api/v1/di/documents/${documentUuid}`, { status: newStatus });
+            setDoc(res.data?.data);
+            toast.success(`Document status updated to ${newStatus}.`);
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Status update failed.');
+        }
+    };
+
+    const handleReindex = async () => {
+        try {
+            await axios.post(`/api/v1/di/documents/${documentUuid}/reindex`);
+            toast.success('Re-indexing queued.');
+            loadDoc();
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Re-index failed.');
+        }
+    };
+
+    const handleUploadVersion = async (e) => {
+        e.preventDefault();
+        if (!versionFile) return;
+        setUploadingVersion(true);
+        try {
+            const fd = new FormData();
+            fd.append('file', versionFile);
+            if (versionNotes) fd.append('change_notes', versionNotes);
+            const res = await axios.post(`/api/v1/di/documents/${documentUuid}/versions`, fd, {
+                headers: { 'Content-Type': 'multipart/form-data' },
+            });
+            setDoc(res.data?.data);
+            setVersionFile(null);
+            setVersionNotes('');
+            toast.success('New version uploaded & queued for indexing.');
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Version upload failed.');
+        } finally {
+            setUploadingVersion(false);
+        }
+    };
+
+    const handleAddGrant = () => {
+        if (!newGrantId) return;
+        const idNum = Number(newGrantId);
+        if (grants.some((g) => g.grantee_type === newGrantType && Number(g.grantee_id) === idNum)) return;
+        setGrants((prev) => [
+            ...prev,
+            { grantee_type: newGrantType, grantee_id: idNum, can_view: true, can_download: false, can_summarize: true, can_manage: false },
+        ]);
+        setNewGrantId('');
+    };
+
+    const handleSavePermissions = async () => {
+        try {
+            const res = await axios.put(`/api/v1/di/documents/${documentUuid}/permissions`, {
+                visibility,
+                grants,
+            });
+            setDoc(res.data?.data);
+            toast.success('Permissions saved.');
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Failed to save permissions.');
+        }
+    };
+
+    if (loading) {
+        return (
+            <AppLayout title="Document Detail">
+                <div className="flex items-center justify-center py-20 text-sm text-slate-400">
+                    <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading document...
+                </div>
+            </AppLayout>
+        );
+    }
+
+    if (!doc) {
+        return (
+            <AppLayout title="Document Not Found">
+                <div className="py-20 text-center text-sm text-slate-500">Document not found.</div>
+            </AppLayout>
+        );
+    }
+
+    const rev = doc.current_version;
+    const ext = (rev?.file_extension || '').toLowerCase();
+    const isPdf = ext === 'pdf';
+    const isDocx = ext === 'docx';
+    const isExcel = ['xlsx', 'xls', 'csv'].includes(ext);
+    const isWordOrTxt = ['docx', 'txt'].includes(ext);
+    const isFullPageViewer = isExcel || isWordOrTxt || isPdf;
+
+    const handleOpenAsLiveCopy = async () => {
+        if (convertingLive) return;
+        setConvertingLive(true);
+        try {
+            const res = await axios.post(`/api/v1/di/documents/${doc.uuid}/open-as-live`);
+            if (res.data?.url) {
+                toast.success(isExcel ? 'Opened as Live Knowledge Sheet!' : 'Opened as Live Word Document!');
+                router.visit(res.data.url);
+            }
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Unable to create live copy.');
+        } finally {
+            setConvertingLive(false);
+        }
+    };
+
+    if (isFullPageViewer) {
+        const liveEditAllowed = Boolean(!isPdf && canManage && doc.live_edit_enabled);
+
+        return (
+            <div className="fixed inset-0 z-20 flex bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 lg:pl-[84px]">
+                <Head title={`${doc.title} — STT Drive`} />
+                <Toaster position="top-right" />
+                <AppAsideBar />
+
+                <div className="flex flex-1 min-w-0 flex-col h-full">
+                    {/* Full-Page Top Bar */}
+                    <header className="shrink-0 border-b border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                            <Link
+                                href="/document-intelligence"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-stone-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+                                title="Back to STT Drive"
+                            >
+                                <ArrowLeft className="h-4 w-4" />
+                            </Link>
+                            <div
+                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white ${
+                                    isPdf ? 'bg-rose-600' : isExcel ? 'bg-emerald-600' : 'bg-blue-600'
+                                }`}
+                            >
+                                {isExcel ? <FileSpreadsheet className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
+                            </div>
+                            <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                    <h1 className="truncate text-sm font-semibold text-slate-900 dark:text-white max-w-[220px] sm:max-w-[380px]">
+                                        {doc.title}
+                                    </h1>
+                                    <span className="rounded bg-stone-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                                        v{rev?.version ?? 1}
+                                    </span>
+                                    <span
+                                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                            isLiveEditing && liveEditAllowed
+                                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                                : 'bg-stone-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                                        }`}
+                                    >
+                                        {isLiveEditing && liveEditAllowed ? 'Editing Live' : 'View Only'}
+                                    </span>
+                                </div>
+                                <div className="text-[11px] text-slate-400">
+                                    {isPdf
+                                        ? 'PDF.js Preview'
+                                        : isExcel
+                                          ? 'Univer Sheets'
+                                          : isDocx && !isLiveEditing
+                                            ? 'Original Word Preview'
+                                            : 'Univer Docs'}{' '}
+                                    · Status: <span className="uppercase">{doc.status}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                            {/* Live Edit Controls (for uploaded Word/Excel only; gated by manage permission + per-file live_edit_enabled) */}
+                            {!isPdf && canManage &&
+                                (doc.live_edit_enabled ? (
+                                    isLiveEditing ? (
+                                        <>
+                                            <button
+                                                type="button"
+                                                disabled={savingVersion}
+                                                onClick={() => univerViewerRef.current?.saveNewVersion?.()}
+                                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                                                title="Save your live edits as a new version (Ctrl+S)"
+                                            >
+                                                {savingVersion ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                                                <span>{savingVersion ? 'Saving...' : 'Save as New Version'}</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setIsLiveEditing(false)}
+                                                className="rounded-lg border border-stone-200 dark:border-slate-700 px-2.5 py-1.5 hover:bg-stone-100 dark:hover:bg-slate-800"
+                                            >
+                                                Done
+                                            </button>
+                                        </>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsLiveEditing(true)}
+                                            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-500"
+                                        >
+                                            <Edit3 className="h-3.5 w-3.5" />
+                                            <span>Edit Live</span>
+                                        </button>
+                                    )
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowInfoDrawer(true)}
+                                        className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50 dark:bg-slate-900 px-2.5 py-1.5 text-slate-500 hover:bg-stone-100 dark:hover:bg-slate-800"
+                                        title="Live Edit is OFF by default. Click to open File Info and turn Live Edit ON."
+                                    >
+                                        <Lock className="h-3.5 w-3.5" />
+                                        <span>Live Edit: Off</span>
+                                    </button>
+                                ))}
+
+                            {!isPdf && canUpload && (
+                                <button
+                                    type="button"
+                                    disabled={convertingLive}
+                                    onClick={handleOpenAsLiveCopy}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-slate-700 px-2.5 py-1.5 hover:bg-stone-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                                    title="Create a collaborative auto-saving Live copy in Drive"
+                                >
+                                    {convertingLive ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ExternalLink className="h-3.5 w-3.5 text-blue-600" />}
+                                    <span className="hidden md:inline">{isExcel ? 'Copy to Live Sheet' : 'Copy to Live Word'}</span>
+                                </button>
+                            )}
+
+                            {doc.can?.download && rev?.original_filename && (
+                                <a
+                                    href={`/api/v1/di/documents/${doc.uuid}/download`}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-slate-700 px-2.5 py-1.5 hover:bg-stone-100 dark:hover:bg-slate-800"
+                                >
+                                    <Download className="h-3.5 w-3.5" />
+                                    <span className="hidden sm:inline">Download</span>
+                                </a>
+                            )}
+
+                            {/* File Info App Drawer Toggle */}
+                            <button
+                                type="button"
+                                onClick={() => setShowInfoDrawer((v) => !v)}
+                                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-medium transition-colors ${
+                                    showInfoDrawer
+                                        ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
+                                        : 'border-stone-200 dark:border-slate-700 hover:bg-stone-100 dark:hover:bg-slate-800'
+                                }`}
+                                title="Open File Info, Folder Organize, Share & AI Index"
+                            >
+                                <Info className="h-3.5 w-3.5" />
+                                <span>File Info</span>
+                            </button>
+                        </div>
+                    </header>
+
+                    {/* Full-Height File Viewer (PDF.js / Original .docx / Univer) + Slide-Over File Info App Drawer */}
+                    <div className="flex flex-1 min-h-0 overflow-hidden">
+                        {isPdf ? (
+                            <PdfJsViewer
+                                documentUuid={doc.uuid}
+                                title={doc.title}
+                                fullPage={true}
+                            />
+                        ) : isDocx && !(isLiveEditing && liveEditAllowed) ? (
+                            <DocxOriginalViewer
+                                documentUuid={doc.uuid}
+                                version={rev?.version ?? 1}
+                            />
+                        ) : (
+                            <UniverFileViewer
+                                ref={univerViewerRef}
+                                documentUuid={doc.uuid}
+                                mode={isExcel ? 'sheet' : 'doc'}
+                                editable={Boolean(isLiveEditing && liveEditAllowed)}
+                                fullPage={true}
+                                onSavingChange={setSavingVersion}
+                                onVersionSaved={(updated) => setDoc(updated)}
+                            />
+                        )}
+
+                        {showInfoDrawer && (
+                            <DriveFileDrawer
+                                doc={doc}
+                                folders={folders}
+                                departments={departments}
+                                users={users}
+                                roles={roles}
+                                onClose={() => setShowInfoDrawer(false)}
+                                onDocUpdated={(updated) => {
+                                    setDoc(updated);
+                                    if (!updated?.live_edit_enabled) {
+                                        setIsLiveEditing(false);
+                                    }
+                                }}
+                                onDocDeleted={() => router.visit('/document-intelligence')}
+                                onFolderCreated={(created) => setFolders((prev) => [...prev, created])}
+                            />
+                        )}
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <AppLayout
+            title={doc.title}
+            header={
+                <div className="flex items-center gap-3 min-w-0">
+                    <Link
+                        href="/document-intelligence"
+                        className="rounded-lg border border-stone-200 dark:border-slate-800 p-1.5 text-slate-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800"
+                    >
+                        <ArrowLeft className="h-4 w-4" />
+                    </Link>
+                    <div className="min-w-0">
+                        <h1 className="truncate text-base sm:text-lg font-semibold text-slate-900 dark:text-white">
+                            {doc.title}
+                        </h1>
+                        <p className="text-xs text-slate-500">
+                            v{rev?.version ?? 1} · Status: <strong className="uppercase">{doc.status}</strong> · Indexing:{' '}
+                            <strong>{rev?.indexing_status ?? 'none'}</strong>
+                        </p>
+                    </div>
+                </div>
+            }
+            actions={
+                <div className="flex items-center gap-2">
+                    {doc.can?.delete && (
+                        <button
+                            type="button"
+                            onClick={async () => {
+                                if (!window.confirm(`Move "${doc.title}" to Bin? Only administrators can restore or permanently delete items from Bin.`)) return;
+                                try {
+                                    await axios.delete(`/api/v1/di/documents/${doc.uuid}`);
+                                    toast.success('File moved to Bin.');
+                                    router.visit('/document-intelligence');
+                                } catch (err) {
+                                    toast.error(err?.response?.data?.message || 'Unable to move file to Bin.');
+                                }
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-1.5 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-100"
+                        >
+                            <Trash2 className="h-3.5 w-3.5" /> Move to Bin
+                        </button>
+                    )}
+                    {doc.can?.download && rev?.original_filename && (
+                        <a
+                            href={`/api/v1/di/documents/${doc.uuid}/download`}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-blue-600 px-3 py-1.5 text-xs font-medium text-white"
+                        >
+                            <Download className="h-3.5 w-3.5" /> Download
+                        </a>
+                    )}
+                </div>
+            }
+        >
+            <Toaster position="top-right" />
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                {/* Left Column: AI Summary & Preview */}
+                <div className="lg:col-span-8 space-y-5">
+                    {/* AI Summary Panel */}
+                    {doc.can?.summarize && (
+                        <div className="rounded-2xl border border-stone-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                <div className="flex items-center gap-2">
+                                    <Sparkles className="h-4 w-4 text-blue-600" />
+                                    <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                        AI Document Summary
+                                    </h2>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <select
+                                        value={summaryMode}
+                                        onChange={(e) => setSummaryMode(e.target.value)}
+                                        className="rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs"
+                                    >
+                                        {SUMMARY_MODES.map((m) => (
+                                            <option key={m.id} value={m.id}>{m.label}</option>
+                                        ))}
+                                    </select>
+                                    <button
+                                        type="button"
+                                        onClick={handleSummarize}
+                                        disabled={summarizing}
+                                        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+                                    >
+                                        {summarizing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                                        <span>{summarizing ? 'Generating...' : 'Generate Summary'}</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            {summaryResult ? (
+                                <div className="rounded-xl bg-stone-50 dark:bg-slate-950/60 border border-stone-200/70 dark:border-slate-800 p-4">
+                                    <div className="text-[11px] text-slate-400 mb-2">
+                                        Source: {summaryResult.document_title} (v{summaryResult.version}) · Mode: {summaryResult.mode}
+                                    </div>
+                                    <div className="prose prose-sm dark:prose-invert max-w-none">
+                                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{summaryResult.summary}</ReactMarkdown>
+                                    </div>
+                                </div>
+                            ) : (
+                                <p className="text-xs text-slate-400">
+                                    Select a summary style above and click Generate Summary for a grounded overview referencing v{rev?.version ?? 1}.
+                                </p>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Inline Browser Document Preview & Live Editor (PDF.js / Univer Sheets / Univer Docs) */}
+                    {isPdf && <PdfJsViewer documentUuid={doc.uuid} title={doc.title} />}
+                    {isExcel && (
+                        <UniverFileViewer
+                            documentUuid={doc.uuid}
+                            mode="sheet"
+                            title={doc.title}
+                            canManage={canManage}
+                            canCreateLive={canUpload}
+                            onVersionSaved={(updated) => setDoc(updated)}
+                        />
+                    )}
+                    {isWordOrTxt && (
+                        <UniverFileViewer
+                            documentUuid={doc.uuid}
+                            mode="doc"
+                            title={doc.title}
+                            canManage={canManage}
+                            canCreateLive={canUpload}
+                            onVersionSaved={(updated) => setDoc(updated)}
+                        />
+                    )}
+                </div>
+
+                {/* Right Column: Lifecycle, Version History & Permissions */}
+                <div className="lg:col-span-4 space-y-5">
+                    {canManage && (
+                        <div className="rounded-2xl border border-stone-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3 text-xs">
+                            <h3 className="text-sm font-semibold">Lifecycle & Indexing</h3>
+                            <div className="flex flex-wrap gap-1.5">
+                                {['draft', 'review', 'approved', 'archived'].map((st) => (
+                                    <button
+                                        key={st}
+                                        type="button"
+                                        onClick={() => handleStatusChange(st)}
+                                        className={`rounded-lg px-2.5 py-1 capitalize border ${
+                                            doc.status === st
+                                                ? 'bg-blue-600 text-white border-blue-600'
+                                                : 'border-stone-200 dark:border-slate-700'
+                                        }`}
+                                    >
+                                        {st}
+                                    </button>
+                                ))}
+                            </div>
+                            {rev?.indexing_error && (
+                                <div className="rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 p-2 text-rose-600 dark:text-rose-400">
+                                    Error: {rev.indexing_error}
+                                </div>
+                            )}
+                            <button
+                                type="button"
+                                onClick={handleReindex}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-slate-700 px-3 py-1.5 font-medium"
+                            >
+                                <RefreshCw className="h-3.5 w-3.5" /> Re-index Current Version
+                            </button>
+
+                            <form onSubmit={handleUploadVersion} className="pt-3 border-t border-stone-200 dark:border-slate-800 space-y-2">
+                                <div className="font-medium">Upload New Version</div>
+                                <input type="file" required onChange={(e) => setVersionFile(e.target.files?.[0] || null)} className="w-full" />
+                                <input
+                                    type="text"
+                                    placeholder="Change notes..."
+                                    value={versionNotes}
+                                    onChange={(e) => setVersionNotes(e.target.value)}
+                                    className="w-full rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={uploadingVersion || !versionFile}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-blue-600 px-3 py-1.5 text-white disabled:opacity-40"
+                                >
+                                    <Upload className="h-3.5 w-3.5" /> {uploadingVersion ? 'Uploading...' : 'Upload Version'}
+                                </button>
+                            </form>
+                        </div>
+                    )}
+
+                    {/* Version History */}
+                    <div className="rounded-2xl border border-stone-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-xs">
+                        <h3 className="text-sm font-semibold mb-2.5">Version History</h3>
+                        <div className="space-y-2">
+                            {(doc.versions || []).map((v) => (
+                                <div key={v.id} className="rounded-lg border border-stone-100 dark:border-slate-800 p-2.5">
+                                    <div className="flex items-center justify-between font-medium">
+                                        <span>v{v.version} {v.is_current ? '(Current)' : ''}</span>
+                                        <span className="uppercase text-[10px] text-slate-400">{v.status}</span>
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 mt-0.5">{v.change_notes || v.original_filename}</div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Permissions Manager */}
+                    {canManage && (
+                        <div className="rounded-2xl border border-stone-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-xs space-y-3">
+                            <div className="flex items-center gap-1.5">
+                                <Shield className="h-4 w-4 text-blue-600" />
+                                <h3 className="text-sm font-semibold">Access Permissions</h3>
+                            </div>
+                            <select
+                                value={visibility}
+                                onChange={(e) => setVisibility(e.target.value)}
+                                className="w-full rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                            >
+                                <option value="restricted">Restricted (Explicit Grants Only)</option>
+                                <option value="department">Department Members</option>
+                                <option value="company">Company-wide</option>
+                            </select>
+
+                            <div className="flex gap-1.5">
+                                <select value={newGrantType} onChange={(e) => { setNewGrantType(e.target.value); setNewGrantId(''); }} className="rounded-lg border px-2 py-1">
+                                    <option value="department">Dept</option>
+                                    <option value="user">User</option>
+                                    <option value="role">Role</option>
+                                </select>
+                                <select value={newGrantId} onChange={(e) => setNewGrantId(e.target.value)} className="flex-1 rounded-lg border px-2 py-1">
+                                    <option value="">Select...</option>
+                                    {(newGrantType === 'department' ? departments : newGrantType === 'user' ? users : roles).map((item) => (
+                                        <option key={item.id} value={item.id}>{item.name}</option>
+                                    ))}
+                                </select>
+                                <button type="button" onClick={handleAddGrant} className="rounded-lg bg-stone-900 text-white px-2.5 py-1">Add</button>
+                            </div>
+
+                            <div className="space-y-1.5">
+                                {grants.map((g, idx) => (
+                                    <div key={`${g.grantee_type}-${g.grantee_id}`} className="rounded-lg border border-stone-200 dark:border-slate-800 p-2">
+                                        <div className="flex justify-between font-medium mb-1">
+                                            <span>{g.grantee_type} #{g.grantee_id}</span>
+                                            <button type="button" onClick={() => setGrants((p) => p.filter((_, i) => i !== idx))} className="text-rose-500">Remove</button>
+                                        </div>
+                                        <div className="flex flex-wrap gap-2.5 text-[11px]">
+                                            {['can_view', 'can_download', 'can_summarize', 'can_manage'].map((flag) => (
+                                                <label key={flag} className="inline-flex items-center gap-1">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={Boolean(g[flag])}
+                                                        onChange={(e) => setGrants((p) => p.map((row, i) => (i === idx ? { ...row, [flag]: e.target.checked } : row)))}
+                                                    />
+                                                    <span>{flag.replace('can_', '')}</span>
+                                                </label>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+
+                            <button type="button" onClick={handleSavePermissions} className="w-full rounded-lg bg-blue-600 py-1.5 font-medium text-white hover:bg-blue-500">
+                                Save Permissions
+                            </button>
+                        </div>
+                    )}
+                </div>
+            </div>
+        </AppLayout>
+    );
+}

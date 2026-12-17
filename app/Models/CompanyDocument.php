@@ -2,13 +2,17 @@
 
 namespace App\Models;
 
+use App\Models\DocumentIntelligence\CompanyDocumentChunk;
+use App\Models\DocumentIntelligence\CompanyDocumentFolder;
+use App\Models\DocumentIntelligence\CompanyDocumentPermission;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Str;
 use Laravel\Scout\Searchable;
 
 class CompanyDocument extends Model
@@ -17,8 +21,27 @@ class CompanyDocument extends Model
     use SoftDeletes;
     use Searchable;
 
+    public const STATUS_DRAFT = 'draft';
+    public const STATUS_REVIEW = 'review';
+    public const STATUS_APPROVED = 'approved';
+    public const STATUS_ARCHIVED = 'archived';
+    public const STATUS_SUPERSEDED = 'superseded';
+
+    public const VISIBILITY_COMPANY = 'company';
+    public const VISIBILITY_DEPARTMENT = 'department';
+    public const VISIBILITY_RESTRICTED = 'restricted';
+
+    public const SOURCE_EDITOR = 'editor';
+    public const SOURCE_FILE = 'file';
+
     protected static function booted(): void
     {
+        static::creating(function (self $document): void {
+            if (empty($document->uuid)) {
+                $document->uuid = (string) Str::uuid();
+            }
+        });
+
         static::saving(function (self $document): void {
             if ($document->isDirty('body') || $document->content_text === null) {
                 $text = strip_tags((string) $document->body);
@@ -30,18 +53,35 @@ class CompanyDocument extends Model
     }
 
     protected $fillable = [
+        'uuid',
         'title',
+        'description',
         'body',
         'content_text',
         'company_document_type_id',
+        'folder_id',
         'department_id',
+        'owner_id',
+        'current_revision_id',
+        'source_type',
+        'status',
+        'visibility',
+        'ai_enabled',
+        'live_edit_enabled',
         'announced_at',
+        'effective_date',
+        'review_date',
         'created_by',
         'updated_by',
     ];
 
     protected $casts = [
         'announced_at' => 'date',
+        'effective_date' => 'date',
+        'review_date' => 'date',
+        'ai_enabled' => 'boolean',
+        'live_edit_enabled' => 'boolean',
+        'current_revision_id' => 'integer',
     ];
 
     public function department(): BelongsTo
@@ -52,6 +92,16 @@ class CompanyDocument extends Model
     public function type(): BelongsTo
     {
         return $this->belongsTo(CompanyDocumentType::class, 'company_document_type_id');
+    }
+
+    public function folder(): BelongsTo
+    {
+        return $this->belongsTo(CompanyDocumentFolder::class, 'folder_id');
+    }
+
+    public function owner(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'owner_id');
     }
 
     public function author(): BelongsTo
@@ -69,6 +119,21 @@ class CompanyDocument extends Model
         return $this->hasMany(CompanyDocumentRevision::class)->orderByDesc('version');
     }
 
+    public function currentRevision(): BelongsTo
+    {
+        return $this->belongsTo(CompanyDocumentRevision::class, 'current_revision_id');
+    }
+
+    public function permissions(): HasMany
+    {
+        return $this->hasMany(CompanyDocumentPermission::class, 'company_document_id');
+    }
+
+    public function chunks(): HasMany
+    {
+        return $this->hasMany(CompanyDocumentChunk::class, 'company_document_id');
+    }
+
     public function trainings(): BelongsToMany
     {
         return $this->belongsToMany(\App\Models\Training\Training::class, 'training_company_documents');
@@ -81,13 +146,12 @@ class CompanyDocument extends Model
 
     public function scopeVisibleTo(Builder $query, ?User $user): Builder
     {
-        if (!$user) {
+        if (! $user) {
             return $query->whereRaw('1 = 0');
         }
 
-        // Current rule: every authenticated user can browse company documents.
-        // Future-ready: tighten this for private/restricted records.
-        return $query;
+        return app(\App\DocumentIntelligence\Documents\DocumentPermissionService::class)
+            ->scopeViewable($query, $user, false);
     }
 
     public function toSearchableArray(): array

@@ -780,6 +780,36 @@ Route::middleware(['auth'])->prefix('digital-assets')->name('digital-assets.')->
     Route::get('/audit-logs', [\App\Http\Controllers\DigitalAsset\SoftwareAccountAuditLogController::class, 'index'])->name('audit.index');
 });
 
+/*
+|--------------------------------------------------------------------------
+| STT AI Assistant Workspace (Inertia)
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth', \App\Http\Middleware\EnsureAIAccess::class])
+    ->get('/ai', [\App\Http\Controllers\AI\AIChatController::class, 'index'])
+    ->name('ai.index');
+
+Route::middleware(['auth', \App\Http\Middleware\EnsureAIAdmin::class])
+    ->get('/ai/usage-dashboard', [\App\Http\Controllers\AI\AIUsageDashboardController::class, 'index'])
+    ->name('ai.usage-dashboard');
+
+Route::middleware(['auth'])
+    ->prefix('document-intelligence')
+    ->name('di.')
+    ->group(function () {
+        Route::get('/', [\App\Http\Controllers\DocumentIntelligence\DocumentIntelligencePageController::class, 'index'])
+            ->name('index');
+        Route::get('/sheets/{uuid}', [\App\Http\Controllers\DocumentIntelligence\KnowledgeSheetPageController::class, 'show'])
+            ->whereUuid('uuid')
+            ->name('sheets.show');
+        Route::get('/docs/{uuid}', [\App\Http\Controllers\DocumentIntelligence\WordDocumentPageController::class, 'show'])
+            ->whereUuid('uuid')
+            ->name('docs.show');
+        Route::get('/{uuid}', [\App\Http\Controllers\DocumentIntelligence\DocumentIntelligencePageController::class, 'show'])
+            ->whereUuid('uuid')
+            ->name('show');
+    });
+
 // Route::get('/order/dashboard', Dashboard::class)->name('ord_dashboard')->middleware('auth');
 // Route::get('/guest',AppLayout::class);
 

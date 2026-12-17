@@ -1,0 +1,679 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Head, Link, router } from '@inertiajs/react';
+import axios from 'axios';
+import toast, { Toaster } from 'react-hot-toast';
+import {
+    ArrowLeft,
+    CheckCircle2,
+    Clock,
+    Download,
+    FileSpreadsheet,
+    History,
+    Info,
+    Loader2,
+    Lock,
+    Save,
+    Shield,
+    X,
+} from 'lucide-react';
+import AppAsideBar from '../../components/navigation/AppAsideBar';
+import SheetInfoDrawer from '../../components/documentIntelligence/SheetInfoDrawer';
+import DocumentUnlockScreen from '../../components/documentIntelligence/DocumentUnlockScreen';
+import {
+    decryptJsonWithDek,
+    E2EE_MODE,
+    encryptJsonWithDek,
+    exportWorkbookToCsv,
+} from '../../utils/documentCrypto';
+
+/**
+ * Convert legacy/starter columns_schema + rows into an initial Univer IWorkbookData snapshot.
+ */
+function buildInitialWorkbookData(sheetData) {
+    if (sheetData?.workbook_data && typeof sheetData.workbook_data === 'object' && sheetData.workbook_data.sheets) {
+        return sheetData.workbook_data;
+    }
+
+    const columns = Array.isArray(sheetData?.columns_schema) && sheetData.columns_schema.length > 0
+        ? sheetData.columns_schema
+        : [
+            { key: 'date', label: 'Date', width: 130 },
+            { key: 'item', label: 'Item / Task', width: 240 },
+            { key: 'qty', label: 'Qty', width: 100 },
+            { key: 'unit_price', label: 'Unit Price', width: 130 },
+            { key: 'total', label: 'Total', width: 130, type: 'formula' },
+            { key: 'status', label: 'Status', width: 130 },
+            { key: 'notes', label: 'Notes', width: 220 },
+        ];
+
+    const rows = Array.isArray(sheetData?.rows) ? sheetData.rows : [];
+    const cellData = { 0: {} };
+    const columnData = {};
+
+    columns.forEach((col, cIdx) => {
+        columnData[cIdx] = { w: col.width || 150 };
+        cellData[0][cIdx] = {
+            v: col.label || col.key,
+            s: {
+                bl: 1,
+                bg: { rgb: '#F0F4F9' },
+                cl: { rgb: '#1E293B' },
+            },
+        };
+    });
+
+    rows.forEach((row, rIdx) => {
+        const excelRow = rIdx + 1;
+        cellData[excelRow] = {};
+        columns.forEach((col, cIdx) => {
+            const val = row.cells?.[col.key];
+            if (col.type === 'formula' && col.key === 'total') {
+                cellData[excelRow][cIdx] = { f: `=C${excelRow + 1}*D${excelRow + 1}` };
+            } else if (val !== undefined && val !== null && val !== '') {
+                const num = Number(val);
+                cellData[excelRow][cIdx] = {
+                    v: (col.type === 'number' || col.type === 'currency') && Number.isFinite(num) ? num : val,
+                };
+            }
+        });
+    });
+
+    return {
+        id: sheetData?.uuid || 'stt-workbook',
+        name: sheetData?.title || 'Untitled Sheet',
+        sheetOrder: ['sheet-01'],
+        sheets: {
+            'sheet-01': {
+                id: 'sheet-01',
+                name: 'Sheet 1',
+                rowCount: Math.max(100, rows.length + 30),
+                columnCount: Math.max(26, columns.length + 10),
+                columnData,
+                cellData,
+            },
+        },
+    };
+}
+
+export default function SheetEditor({
+    sheetUuid,
+    canEdit = false,
+    canManage = false,
+    folders: initialFolders = [],
+    departments = [],
+    users = [],
+    roles = [],
+}) {
+    const [loading, setLoading] = useState(true);
+    const [sheetData, setSheetData] = useState(null);
+    const [folders, setFolders] = useState(initialFolders);
+    const [title, setTitle] = useState('Untitled Sheet');
+    const [activities, setActivities] = useState([]);
+    const [visibility, setVisibility] = useState('department');
+    const [grants, setGrants] = useState([]);
+
+    const [saveState, setSaveState] = useState('saved'); // 'saved' | 'dirty' | 'saving' | 'error'
+    const [showInfoDrawer, setShowInfoDrawer] = useState(false);
+    const [infoDrawerTab, setInfoDrawerTab] = useState('details');
+    const [showHistory, setShowHistory] = useState(false);
+    const [showPermissions, setShowPermissions] = useState(false);
+    const [newGrantType, setNewGrantType] = useState('department');
+    const [newGrantId, setNewGrantId] = useState('');
+    const [unlockedDek, setUnlockedDek] = useState(null);
+    const [decryptedWorkbook, setDecryptedWorkbook] = useState(null);
+
+    const containerRef = useRef(null);
+    const univerRef = useRef(null);
+    const univerApiRef = useRef(null);
+    const saveTimerRef = useRef(null);
+    const titleRef = useRef(title);
+    const dekRef = useRef(null);
+    const sheetModeRef = useRef('none');
+    const readyForAutoSaveRef = useRef(false);
+
+    const isE2ee = sheetData?.encryption_mode === E2EE_MODE;
+    const isLocked = isE2ee && !unlockedDek;
+    const canDownload = Boolean(sheetData?.can?.download);
+
+    useEffect(() => {
+        titleRef.current = title;
+    }, [title]);
+
+    const loadSheet = useCallback(async () => {
+        setLoading(true);
+        try {
+            const res = await axios.get(`/api/v1/di/sheets/${sheetUuid}`);
+            const data = res.data?.data;
+            if (data) {
+                setSheetData(data);
+                sheetModeRef.current = data.encryption_mode || 'none';
+                setTitle(data.title || 'Untitled Sheet');
+                setActivities(Array.isArray(data.activities) ? data.activities : []);
+                setVisibility(data.visibility || 'department');
+                setGrants(Array.isArray(data.permissions) ? data.permissions : []);
+                if (data.encryption_mode !== E2EE_MODE) {
+                    setDecryptedWorkbook(null);
+                }
+            }
+        } catch {
+            toast.error('Unable to load knowledge sheet.');
+        } finally {
+            setLoading(false);
+        }
+    }, [sheetUuid]);
+
+    useEffect(() => {
+        loadSheet();
+    }, [loadSheet]);
+
+    const persistWorkbook = useCallback(async (overrideTitle = null) => {
+        if (!canEdit) return;
+        const api = univerApiRef.current;
+        const activeWorkbook = api?.getActiveWorkbook?.();
+        const snapshot = activeWorkbook?.save ? activeWorkbook.save() : null;
+
+        setSaveState('saving');
+        try {
+            let workbookToSend = snapshot;
+            if (sheetModeRef.current === E2EE_MODE) {
+                if (!dekRef.current) {
+                    setSaveState('error');
+                    toast.error('Sheet is locked. Unlock to save changes.');
+                    return;
+                }
+                if (snapshot) {
+                    workbookToSend = await encryptJsonWithDek({
+                        dek: dekRef.current,
+                        uuid: sheetUuid,
+                        contentType: 'sheet_workbook',
+                        data: snapshot,
+                    });
+                }
+            }
+
+            const res = await axios.put(`/api/v1/di/sheets/${sheetUuid}/autosave`, {
+                title: overrideTitle ?? titleRef.current,
+                ...(workbookToSend ? { workbook_data: workbookToSend } : {}),
+            });
+            const updated = res.data?.data;
+            if (updated?.activities) {
+                setActivities(updated.activities);
+            }
+            setSaveState('saved');
+        } catch {
+            setSaveState('error');
+            toast.error('Auto-save failed. Please click Save.');
+        }
+    }, [canEdit, sheetUuid]);
+
+    const scheduleAutoSave = useCallback((overrideTitle = null) => {
+        if (!canEdit || !readyForAutoSaveRef.current) return;
+        setSaveState('dirty');
+        if (saveTimerRef.current) {
+            clearTimeout(saveTimerRef.current);
+        }
+        saveTimerRef.current = setTimeout(() => {
+            persistWorkbook(overrideTitle);
+        }, 1200);
+    }, [canEdit, persistWorkbook]);
+
+    // Mount Univer Sheets lazily (code-split so other pages stay fast)
+    useEffect(() => {
+        if (loading || !sheetData || isLocked || !containerRef.current) return;
+
+        let cancelled = false;
+        let readyTimer = null;
+        let commandDisposable = null;
+        readyForAutoSaveRef.current = false;
+
+        (async () => {
+            try {
+                const [
+                    { createUniver, LocaleType, mergeLocales },
+                    { UniverSheetsCorePreset },
+                    { default: UniverPresetSheetsCoreEnUS },
+                ] = await Promise.all([
+                    import('@univerjs/presets'),
+                    import('@univerjs/preset-sheets-core'),
+                    import('@univerjs/preset-sheets-core/locales/en-US'),
+                    import('@univerjs/preset-sheets-core/lib/index.css'),
+                ]);
+
+                if (cancelled || !containerRef.current) return;
+
+                const { univer, univerAPI } = createUniver({
+                    locale: LocaleType.EN_US,
+                    locales: {
+                        [LocaleType.EN_US]: mergeLocales(UniverPresetSheetsCoreEnUS),
+                    },
+                    presets: [
+                        UniverSheetsCorePreset({
+                            container: containerRef.current,
+                            toolbar: canEdit,
+                            formulaBar: true,
+                            footer: {
+                                sheetBar: true,
+                                statisticBar: true,
+                                menus: true,
+                                zoomSlider: true,
+                            },
+                        }),
+                    ],
+                });
+
+                univerRef.current = univer;
+                univerApiRef.current = univerAPI;
+
+                const effectiveSheetData =
+                    sheetData.encryption_mode === E2EE_MODE
+                        ? { ...sheetData, workbook_data: decryptedWorkbook }
+                        : sheetData;
+                const workbookData = buildInitialWorkbookData(effectiveSheetData);
+                const workbook = univerAPI.createWorkbook(workbookData);
+
+                if (!canEdit && workbook?.setEditable) {
+                    try {
+                        workbook.setEditable(false);
+                    } catch {
+                        // Ignore if version uses permission API
+                    }
+                }
+
+                if (canEdit && typeof univerAPI.onCommandExecuted === 'function') {
+                    commandDisposable = univerAPI.onCommandExecuted((command) => {
+                        if (
+                            readyForAutoSaveRef.current &&
+                            (command?.type === 2 || String(command?.id || '').includes('.mutation.'))
+                        ) {
+                            scheduleAutoSave();
+                        }
+                    });
+                }
+
+                readyTimer = setTimeout(() => {
+                    readyForAutoSaveRef.current = true;
+                }, 600);
+            } catch {
+                if (!cancelled) {
+                    toast.error('Failed to initialize Univer spreadsheet engine.');
+                }
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+            if (readyTimer) clearTimeout(readyTimer);
+            if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+            commandDisposable?.dispose?.();
+            try {
+                univerRef.current?.dispose();
+            } catch {
+                // Ignore cleanup errors
+            }
+            univerRef.current = null;
+            univerApiRef.current = null;
+        };
+    }, [loading, sheetData, isLocked, decryptedWorkbook, canEdit, scheduleAutoSave]);
+
+    const handleUnlocked = async (dek) => {
+        if (!sheetData) return;
+        const wb = sheetData.workbook_data
+            ? await decryptJsonWithDek({
+                  dek,
+                  uuid: sheetData.uuid,
+                  contentType: 'sheet_workbook',
+                  envelope: sheetData.workbook_data,
+              })
+            : null;
+        dekRef.current = dek;
+        setDecryptedWorkbook(wb);
+        setUnlockedDek(dek);
+    };
+
+    const handleLockNow = () => {
+        dekRef.current = null;
+        setUnlockedDek(null);
+        setDecryptedWorkbook(null);
+        toast.success('Sheet locked in memory.');
+    };
+
+    const handleExportCsv = () => {
+        if (!canDownload) {
+            toast.error('You do not have download permission for this sheet.');
+            return;
+        }
+        if (isE2ee) {
+            if (isLocked) {
+                toast.error('Unlock the sheet first to export CSV.');
+                return;
+            }
+            const activeWb = univerApiRef.current?.getActiveWorkbook?.();
+            const snapshot = activeWb?.save ? activeWb.save() : decryptedWorkbook;
+            exportWorkbookToCsv(snapshot, title);
+            return;
+        }
+        window.location.href = `/api/v1/di/sheets/${sheetUuid}/export-csv`;
+    };
+
+    // Ctrl+S shortcut to save immediately
+    useEffect(() => {
+        const onKeyDown = (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                e.preventDefault();
+                if (canEdit) {
+                    persistWorkbook();
+                }
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [canEdit, persistWorkbook]);
+
+    const handleTitleChange = (val) => {
+        setTitle(val);
+        scheduleAutoSave(val);
+    };
+
+    const handleSavePermissions = async () => {
+        try {
+            await axios.put(`/api/v1/di/sheets/${sheetUuid}/permissions`, {
+                visibility,
+                grants,
+            });
+            toast.success('Sheet permissions updated.');
+            setShowPermissions(false);
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Failed to update permissions.');
+        }
+    };
+
+    return (
+        <div className="fixed inset-0 flex flex-col overflow-hidden bg-[#F8FAFD] dark:bg-slate-950 text-slate-900 dark:text-slate-100 lg:pl-[84px]">
+            <Head title={`${title} — Knowledge Sheet`} />
+            <Toaster position="top-right" />
+            <AppAsideBar showMobileFloatingTrigger={false} />
+
+            {/* Google Sheets–Style Top Bar */}
+            <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-stone-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2">
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <Link
+                        href="/document-intelligence"
+                        className="rounded-lg p-1.5 text-slate-500 hover:bg-stone-100 dark:hover:bg-slate-800"
+                        title="Back to STT Drive"
+                    >
+                        <ArrowLeft className="h-4 w-4" />
+                    </Link>
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white">
+                        <FileSpreadsheet className="h-4 w-4" />
+                    </div>
+                    <input
+                        type="text"
+                        value={title}
+                        disabled={!canEdit}
+                        onChange={(e) => handleTitleChange(e.target.value)}
+                        className="min-w-0 max-w-xs sm:max-w-md rounded-lg border border-transparent hover:border-stone-200 focus:border-blue-500 focus:ring-0 bg-transparent px-2 py-1 text-sm font-semibold text-slate-900 dark:text-white"
+                    />
+
+                    {/* Auto-save indicator */}
+                    <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-slate-400">
+                        {saveState === 'saving' && (
+                            <>
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-500" />
+                                <span>Saving...</span>
+                            </>
+                        )}
+                        {saveState === 'saved' && (
+                            <>
+                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                                <span>All changes saved</span>
+                            </>
+                        )}
+                        {saveState === 'dirty' && (
+                            <>
+                                <Clock className="h-3.5 w-3.5 text-amber-500" />
+                                <span>Unsaved...</span>
+                            </>
+                        )}
+                    </span>
+
+                    {sheetData?.is_encrypted && (
+                        <span
+                            className="hidden md:inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-700/50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
+                            title="Server-side AES-256-GCM encryption at rest"
+                        >
+                            <Shield className="h-3 w-3" /> Encrypted
+                        </span>
+                    )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5 text-xs">
+                    {canEdit && (
+                        <button
+                            type="button"
+                            onClick={() => persistWorkbook()}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-500"
+                        >
+                            <Save className="h-3.5 w-3.5" />
+                            <span>Save</span>
+                        </button>
+                    )}
+
+                    <button
+                        type="button"
+                        onClick={() => setShowHistory((v) => !v)}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 font-medium ${
+                            showHistory
+                                ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300'
+                                : 'border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900'
+                        }`}
+                        title="Activity & Change History"
+                    >
+                        <History className="h-3.5 w-3.5" />
+                    </button>
+
+                    {canManage && (
+                        <button
+                            type="button"
+                            onClick={() => setShowPermissions(true)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white hover:bg-blue-500"
+                        >
+                            <Shield className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">Share</span>
+                        </button>
+                    )}
+
+                    {isE2ee && unlockedDek && (
+                        <button
+                            type="button"
+                            onClick={handleLockNow}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 px-2.5 py-1.5 font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100"
+                            title="Clear decryption key from memory and lock sheet"
+                        >
+                            <Lock className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">Lock</span>
+                        </button>
+                    )}
+
+                    {canDownload && !isLocked && (
+                        <button
+                            type="button"
+                            onClick={handleExportCsv}
+                            className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-medium hover:bg-stone-100 dark:hover:bg-slate-800"
+                            title={isE2ee ? 'Export CSV (Client-Side Decrypted)' : 'Export CSV'}
+                        >
+                            <Download className="h-3.5 w-3.5" />
+                        </button>
+                    )}
+
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setShowHistory(false);
+                            setInfoDrawerTab('details');
+                            setShowInfoDrawer((v) => !v);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-medium transition-colors ${
+                            showInfoDrawer
+                                ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300'
+                                : 'border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-stone-100 dark:hover:bg-slate-800'
+                        }`}
+                        title="Sheet Info, Folder Organize, Share & Activity"
+                    >
+                        <Info className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">File Info</span>
+                    </button>
+                </div>
+            </header>
+
+            {/* Full-Height Univer Spreadsheet + Optional Activity Drawer */}
+            <div className="flex flex-1 min-h-0 overflow-hidden relative">
+                {loading && (
+                    <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/80 dark:bg-slate-950/80 text-sm text-slate-400">
+                        <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading Univer spreadsheet...
+                    </div>
+                )}
+
+                <div className="flex-1 min-w-0 h-full overflow-hidden bg-white dark:bg-slate-950 flex flex-col">
+                    {isLocked && sheetData ? (
+                        <DocumentUnlockScreen
+                            targetType="sheet"
+                            docUuid={sheetData.uuid}
+                            docTitle={sheetData.title}
+                            encryptionMetadata={sheetData.encryption_metadata}
+                            onUnlocked={handleUnlocked}
+                        />
+                    ) : (
+                        <div ref={containerRef} className="univer-canvas-host w-full h-full" />
+                    )}
+                </div>
+
+                {showInfoDrawer && (
+                    <SheetInfoDrawer
+                        sheet={sheetData}
+                        folders={folders}
+                        departments={departments}
+                        users={users}
+                        roles={roles}
+                        activities={activities}
+                        canEdit={canEdit}
+                        canManage={canManage}
+                        initialTab={infoDrawerTab}
+                        unlockedDek={unlockedDek}
+                        getCurrentWorkbookData={() => {
+                            const wb = univerApiRef.current?.getActiveWorkbook?.();
+                            return wb?.save ? wb.save() : decryptedWorkbook;
+                        }}
+                        onDekChanged={(nextDek) => {
+                            dekRef.current = nextDek;
+                            setUnlockedDek(nextDek);
+                        }}
+                        onClose={() => setShowInfoDrawer(false)}
+                        onSheetUpdated={(updated) => {
+                            setSheetData(updated);
+                            sheetModeRef.current = updated?.encryption_mode || 'none';
+                            setActivities(updated.activities || []);
+                            setVisibility(updated.visibility || 'department');
+                            setGrants(updated.permissions || []);
+                        }}
+                        onSheetDeleted={() => router.visit('/document-intelligence')}
+                        onFolderCreated={(created) => setFolders((prev) => [...prev, created])}
+                    />
+                )}
+
+                {showHistory && !showInfoDrawer && (
+                    <aside className="w-80 shrink-0 border-l border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col">
+                        <div className="flex items-center justify-between px-4 py-3 border-b border-stone-200 dark:border-slate-800">
+                            <span className="text-xs font-semibold">Activity & Change History</span>
+                            <button type="button" onClick={() => setShowHistory(false)} className="text-slate-400">
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+                        <div className="flex-1 overflow-y-auto p-3 space-y-2 text-xs">
+                            {activities.length === 0 ? (
+                                <div className="py-8 text-center text-slate-400">No changes recorded yet.</div>
+                            ) : (
+                                activities.map((act) => (
+                                    <div key={act.id} className="rounded-lg border border-stone-100 dark:border-slate-800 p-2.5">
+                                        <div className="font-medium text-slate-800 dark:text-slate-100">{act.user_name}</div>
+                                        <div className="text-slate-600 dark:text-slate-300 mt-0.5">{act.summary}</div>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    </aside>
+                )}
+            </div>
+
+            {/* Share / Permissions Modal */}
+            {showPermissions && canManage && (
+                <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/40 p-4">
+                    <div className="w-full max-w-md rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3 text-xs">
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-sm font-semibold">Share Knowledge Sheet</h3>
+                            <button type="button" onClick={() => setShowPermissions(false)}><X className="h-4 w-4" /></button>
+                        </div>
+                        <select
+                            value={visibility}
+                            onChange={(e) => setVisibility(e.target.value)}
+                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2"
+                        >
+                            <option value="restricted">Restricted (Explicit Grants Only)</option>
+                            <option value="department">Department Members</option>
+                            <option value="company">Company-wide (View)</option>
+                        </select>
+                        <div className="flex gap-1.5">
+                            <select value={newGrantType} onChange={(e) => { setNewGrantType(e.target.value); setNewGrantId(''); }} className="rounded-lg border px-2 py-1">
+                                <option value="department">Dept</option>
+                                <option value="user">User</option>
+                                <option value="role">Role</option>
+                            </select>
+                            <select value={newGrantId} onChange={(e) => setNewGrantId(e.target.value)} className="flex-1 rounded-lg border px-2 py-1">
+                                <option value="">Select...</option>
+                                {(newGrantType === 'department' ? departments : newGrantType === 'user' ? users : roles).map((item) => (
+                                    <option key={item.id} value={item.id}>{item.name}</option>
+                                ))}
+                            </select>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (!newGrantId) return;
+                                    setGrants((p) => [...p, { grantee_type: newGrantType, grantee_id: Number(newGrantId), can_view: true, can_edit: true, can_manage: false }]);
+                                    setNewGrantId('');
+                                }}
+                                className="rounded-lg bg-slate-900 text-white px-3 py-1"
+                            >
+                                Add
+                            </button>
+                        </div>
+                        <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                            {grants.map((g, idx) => (
+                                <div key={`${g.grantee_type}-${g.grantee_id}-${idx}`} className="rounded-lg border p-2 flex items-center justify-between gap-2">
+                                    <span className="font-medium">{g.grantee_type} #{g.grantee_id}</span>
+                                    <div className="flex items-center gap-2">
+                                        {['can_view', 'can_edit', 'can_manage'].map((flag) => (
+                                            <label key={flag} className="inline-flex items-center gap-1">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={Boolean(g[flag])}
+                                                    onChange={(e) => setGrants((p) => p.map((r, i) => (i === idx ? { ...r, [flag]: e.target.checked } : r)))}
+                                                />
+                                                <span>{flag.replace('can_', '')}</span>
+                                            </label>
+                                        ))}
+                                        <button type="button" onClick={() => setGrants((p) => p.filter((_, i) => i !== idx))} className="text-rose-500">
+                                            <X className="h-3.5 w-3.5" />
+                                        </button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button type="button" onClick={() => setShowPermissions(false)} className="rounded-lg border px-3 py-1.5">Cancel</button>
+                            <button type="button" onClick={handleSavePermissions} className="rounded-lg bg-blue-600 px-4 py-1.5 font-medium text-white">Save</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}

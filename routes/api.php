@@ -87,3 +87,201 @@ Route::prefix('v1/mobile')->group(function () {
     });
 });
 
+/*
+|--------------------------------------------------------------------------
+| STT AI Foundation API Routes (v1)
+|--------------------------------------------------------------------------
+| Supports both React + Inertia SPA (cookie session via EnsureFrontendRequestsAreStateful)
+| and React Native mobile app (Sanctum Bearer tokens).
+*/
+Route::prefix('v1/ai')
+    ->middleware([
+        \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
+        'auth:sanctum',
+        \App\Http\Middleware\EnsureAIAccess::class,
+        'throttle:ai-api',
+    ])
+    ->name('api.v1.ai.')
+    ->group(function () {
+        Route::get('/conversations', [\App\Http\Controllers\Api\AI\AIConversationController::class, 'index'])
+            ->name('conversations.index');
+        Route::post('/conversations', [\App\Http\Controllers\Api\AI\AIConversationController::class, 'store'])
+            ->name('conversations.store');
+        Route::get('/conversations/{uuid}', [\App\Http\Controllers\Api\AI\AIConversationController::class, 'show'])
+            ->whereUuid('uuid')
+            ->name('conversations.show');
+        Route::delete('/conversations/{uuid}', [\App\Http\Controllers\Api\AI\AIConversationController::class, 'destroy'])
+            ->whereUuid('uuid')
+            ->name('conversations.destroy');
+
+        Route::middleware('throttle:ai-messages')->group(function () {
+            Route::post('/conversations/{uuid}/messages', [\App\Http\Controllers\Api\AI\AIMessageController::class, 'store'])
+                ->whereUuid('uuid')
+                ->name('messages.store');
+            Route::post('/conversations/{uuid}/messages/stream', [\App\Http\Controllers\Api\AI\AIMessageController::class, 'stream'])
+                ->whereUuid('uuid')
+                ->name('messages.stream');
+        });
+
+        Route::get('/usage', [\App\Http\Controllers\Api\AI\AIUsageController::class, 'index'])
+            ->name('usage.index');
+
+        Route::prefix('admin')
+            ->middleware(\App\Http\Middleware\EnsureAIAdmin::class)
+            ->name('admin.')
+            ->group(function () {
+                Route::get('/dashboard', [\App\Http\Controllers\Api\AI\AIAdminDashboardController::class, 'dashboard'])
+                    ->name('dashboard');
+                Route::get('/settings', [\App\Http\Controllers\Api\AI\AIAdminDashboardController::class, 'settings'])
+                    ->name('settings.show');
+                Route::put('/settings', [\App\Http\Controllers\Api\AI\AIAdminDashboardController::class, 'updateSettings'])
+                    ->name('settings.update');
+            });
+    });
+
+/*
+|--------------------------------------------------------------------------
+| Company Document Intelligence API Routes (v1)
+|--------------------------------------------------------------------------
+*/
+Route::prefix('v1/di')
+    ->middleware([
+        \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
+        'auth:sanctum',
+        'throttle:ai-api',
+    ])
+    ->name('api.v1.di.')
+    ->group(function () {
+        Route::get('/folders', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentFolderController::class, 'index'])
+            ->name('folders.index');
+        Route::post('/folders', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentFolderController::class, 'store'])
+            ->name('folders.store');
+
+        Route::get('/documents', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'index'])
+            ->name('documents.index');
+        Route::post('/documents', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'store'])
+            ->name('documents.store');
+        Route::get('/documents/{uuid}', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'show'])
+            ->whereUuid('uuid')
+            ->name('documents.show');
+        Route::patch('/documents/{uuid}', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'update'])
+            ->whereUuid('uuid')
+            ->name('documents.update');
+        Route::delete('/documents/{uuid}', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'destroy'])
+            ->whereUuid('uuid')
+            ->name('documents.destroy');
+        Route::post('/documents/{uuid}/versions', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'uploadVersion'])
+            ->whereUuid('uuid')
+            ->name('documents.versions.store');
+        Route::post('/documents/{uuid}/reindex', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'reindex'])
+            ->whereUuid('uuid')
+            ->name('documents.reindex');
+        Route::get('/documents/{uuid}/preview', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'preview'])
+            ->whereUuid('uuid')
+            ->name('documents.preview');
+        Route::get('/documents/{uuid}/preview-data', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'previewData'])
+            ->whereUuid('uuid')
+            ->name('documents.preview-data');
+        Route::post('/documents/{uuid}/save-edited-version', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'saveEditedVersion'])
+            ->whereUuid('uuid')
+            ->name('documents.save-edited-version');
+        Route::post('/documents/{uuid}/open-as-live', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'openAsLive'])
+            ->whereUuid('uuid')
+            ->name('documents.open-as-live');
+        Route::get('/documents/{uuid}/download', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'download'])
+            ->whereUuid('uuid')
+            ->name('documents.download');
+        Route::put('/documents/{uuid}/permissions', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'syncPermissions'])
+            ->whereUuid('uuid')
+            ->name('documents.permissions.sync');
+
+        // Phase 2: Live Knowledge Sheets
+        Route::get('/sheets', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'index'])
+            ->name('sheets.index');
+        Route::post('/sheets', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'store'])
+            ->name('sheets.store');
+        Route::get('/sheets/{uuid}', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'show'])
+            ->whereUuid('uuid')
+            ->name('sheets.show');
+        Route::put('/sheets/{uuid}/autosave', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'autoSave'])
+            ->whereUuid('uuid')
+            ->name('sheets.autosave');
+        Route::put('/sheets/{uuid}/permissions', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'syncPermissions'])
+            ->whereUuid('uuid')
+            ->name('sheets.permissions.sync');
+        Route::put('/sheets/{uuid}/encryption', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'updateEncryption'])
+            ->whereUuid('uuid')
+            ->name('sheets.encryption.update');
+        Route::get('/sheets/{uuid}/export-csv', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'exportCsv'])
+            ->whereUuid('uuid')
+            ->name('sheets.export-csv');
+        Route::delete('/sheets/{uuid}', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'destroy'])
+            ->whereUuid('uuid')
+            ->name('sheets.destroy');
+
+        // Phase 2: Live Word Documents
+        Route::get('/word-docs', [\App\Http\Controllers\Api\DocumentIntelligence\WordDocumentController::class, 'index'])
+            ->name('word-docs.index');
+        Route::post('/word-docs', [\App\Http\Controllers\Api\DocumentIntelligence\WordDocumentController::class, 'store'])
+            ->name('word-docs.store');
+        Route::get('/word-docs/{uuid}', [\App\Http\Controllers\Api\DocumentIntelligence\WordDocumentController::class, 'show'])
+            ->whereUuid('uuid')
+            ->name('word-docs.show');
+        Route::put('/word-docs/{uuid}/autosave', [\App\Http\Controllers\Api\DocumentIntelligence\WordDocumentController::class, 'autoSave'])
+            ->whereUuid('uuid')
+            ->name('word-docs.autosave');
+        Route::put('/word-docs/{uuid}/permissions', [\App\Http\Controllers\Api\DocumentIntelligence\WordDocumentController::class, 'syncPermissions'])
+            ->whereUuid('uuid')
+            ->name('word-docs.permissions.sync');
+        Route::put('/word-docs/{uuid}/encryption', [\App\Http\Controllers\Api\DocumentIntelligence\WordDocumentController::class, 'updateEncryption'])
+            ->whereUuid('uuid')
+            ->name('word-docs.encryption.update');
+        Route::get('/word-docs/{uuid}/export-docx', [\App\Http\Controllers\Api\DocumentIntelligence\WordDocumentController::class, 'exportDocx'])
+            ->whereUuid('uuid')
+            ->name('word-docs.export-docx');
+        Route::delete('/word-docs/{uuid}', [\App\Http\Controllers\Api\DocumentIntelligence\WordDocumentController::class, 'destroy'])
+            ->whereUuid('uuid')
+            ->name('word-docs.destroy');
+
+        // Method 2: E2EE User Keypair Vault & Collaborator Document-Key Sharing
+        Route::get('/e2ee/my-key', [\App\Http\Controllers\Api\DocumentIntelligence\E2eeKeySharingController::class, 'myKey'])
+            ->name('e2ee.my-key');
+        Route::post('/e2ee/my-key', [\App\Http\Controllers\Api\DocumentIntelligence\E2eeKeySharingController::class, 'storeMyKey'])
+            ->name('e2ee.my-key.store');
+        Route::get('/e2ee/public-keys', [\App\Http\Controllers\Api\DocumentIntelligence\E2eeKeySharingController::class, 'publicKeys'])
+            ->name('e2ee.public-keys');
+        Route::get('/e2ee/grants/{type}/{uuid}', [\App\Http\Controllers\Api\DocumentIntelligence\E2eeKeySharingController::class, 'listGrants'])
+            ->whereIn('type', ['word', 'sheet'])
+            ->whereUuid('uuid')
+            ->name('e2ee.grants.index');
+        Route::post('/e2ee/grants/{type}/{uuid}', [\App\Http\Controllers\Api\DocumentIntelligence\E2eeKeySharingController::class, 'storeGrant'])
+            ->whereIn('type', ['word', 'sheet'])
+            ->whereUuid('uuid')
+            ->name('e2ee.grants.store');
+        Route::delete('/e2ee/grants/{type}/{uuid}/{userId}', [\App\Http\Controllers\Api\DocumentIntelligence\E2eeKeySharingController::class, 'revokeGrant'])
+            ->whereIn('type', ['word', 'sheet'])
+            ->whereUuid('uuid')
+            ->whereNumber('userId')
+            ->name('e2ee.grants.destroy');
+
+        // Admin-only Drive Bin (Trash)
+        Route::get('/bin', [\App\Http\Controllers\Api\DocumentIntelligence\DriveBinController::class, 'index'])
+            ->name('bin.index');
+        Route::post('/bin/{type}/{uuid}/restore', [\App\Http\Controllers\Api\DocumentIntelligence\DriveBinController::class, 'restore'])
+            ->whereIn('type', ['file', 'word', 'sheet'])
+            ->whereUuid('uuid')
+            ->name('bin.restore');
+        Route::delete('/bin/{type}/{uuid}/force', [\App\Http\Controllers\Api\DocumentIntelligence\DriveBinController::class, 'forceDelete'])
+            ->whereIn('type', ['file', 'word', 'sheet'])
+            ->whereUuid('uuid')
+            ->name('bin.force-delete');
+
+        Route::middleware('throttle:ai-messages')->group(function () {
+            Route::post('/documents/{uuid}/summarize', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentAssistantController::class, 'summarize'])
+                ->whereUuid('uuid')
+                ->name('documents.summarize');
+            Route::post('/qa/ask', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentAssistantController::class, 'ask'])
+                ->name('qa.ask');
+        });
+    });
+

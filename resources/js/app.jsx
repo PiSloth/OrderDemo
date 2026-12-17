@@ -8,6 +8,7 @@ import '@fontsource/roboto/latin-700.css';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { createInertiaApp, router } from '@inertiajs/react';
+import AIFloatingDrawer from './components/AI/AIFloatingDrawer';
 
 // Some sidebar links point to Blade/Livewire pages (non-Inertia). When an Inertia
 // <Link> visits one of them, the server returns a full HTML document and Inertia
@@ -54,7 +55,12 @@ if (hasInertiaPage) {
         },
         setup({ el, App, props }) {
             const root = createRoot(el);
-            root.render(<App {...props} />);
+            root.render(
+                <>
+                    <App {...props} />
+                    <AIFloatingDrawer initialPage={props.initialPage} />
+                </>
+            );
         },
         progress: {
             color: '#3b82f6',

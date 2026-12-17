@@ -2,8 +2,19 @@
 
 namespace App\Providers;
 
+use App\AI\Contracts\AIProviderInterface;
+use App\AI\Providers\GeminiProvider;
+use App\AI\Providers\OpenAIProvider;
+use App\DocumentIntelligence\Contracts\EmbeddingProviderInterface;
+use App\DocumentIntelligence\Contracts\VectorSearchInterface;
+use App\DocumentIntelligence\Ingestion\Providers\GeminiEmbeddingProvider;
+use App\DocumentIntelligence\Ingestion\Providers\OpenAIEmbeddingProvider;
+use App\DocumentIntelligence\Retrieval\HybridSearchService;
 use App\Models\Position;
 use App\Models\User;
+use App\Security\Encryption\Contracts\EncryptionProviderInterface;
+use App\Security\Encryption\EncryptionKeyManager;
+use App\Security\Encryption\Providers\Aes256GcmProvider;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
@@ -16,6 +27,30 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->register(ShareDataComposer::class);
+
+        $this->app->bind(AIProviderInterface::class, function () {
+            $provider = strtolower((string) config('ai.default_provider', 'openai'));
+
+            return match ($provider) {
+                'gemini' => new GeminiProvider(),
+                'openai' => new OpenAIProvider(),
+                default => new OpenAIProvider(),
+            };
+        });
+
+        $this->app->bind(EmbeddingProviderInterface::class, function () {
+            $provider = strtolower((string) config('document_intelligence.embeddings.provider', 'gemini'));
+
+            return match ($provider) {
+                'openai' => new OpenAIEmbeddingProvider(),
+                'gemini' => new GeminiEmbeddingProvider(),
+                default => new GeminiEmbeddingProvider(),
+            };
+        });
+
+        $this->app->bind(VectorSearchInterface::class, HybridSearchService::class);
+        $this->app->bind(EncryptionProviderInterface::class, Aes256GcmProvider::class);
+        $this->app->singleton(EncryptionKeyManager::class);
     }
 
     /**

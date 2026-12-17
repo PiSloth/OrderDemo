@@ -49,8 +49,9 @@ class Product extends Model
     }
 
     /**
-     * Deduplicate products for pickup lists by (product_name, length, category, gold_type),
-     * ignoring supplier/goldsmith differences and keeping only the first row (MIN(id)) per group.
+     * Deduplicate products for pickup lists, keeping only the first row (MIN(id)) per group:
+     * - If gold_type contains "18K" (case-insensitive): group by (product_name, length) only.
+     * - Otherwise: group by (product_name, length, category, gold_type).
      */
     public function scopeUniqueForPickup(Builder $query): Builder
     {
@@ -58,7 +59,11 @@ class Product extends Model
             $sub->selectRaw('MIN(id)')
                 ->from('products')
                 ->groupByRaw(
-                    "LOWER(TRIM(COALESCE(product_name, ''))), LOWER(TRIM(COALESCE(length, ''))), LOWER(TRIM(COALESCE(category, ''))), LOWER(TRIM(COALESCE(gold_type, '')))"
+                    "CASE WHEN LOWER(COALESCE(gold_type, '')) LIKE '%18k%' THEN 1 ELSE 0 END, "
+                    . "LOWER(TRIM(COALESCE(product_name, ''))), "
+                    . "LOWER(TRIM(COALESCE(length, ''))), "
+                    . "CASE WHEN LOWER(COALESCE(gold_type, '')) LIKE '%18k%' THEN '' ELSE LOWER(TRIM(COALESCE(category, ''))) END, "
+                    . "CASE WHEN LOWER(COALESCE(gold_type, '')) LIKE '%18k%' THEN '' ELSE LOWER(TRIM(COALESCE(gold_type, ''))) END"
                 );
         });
     }
