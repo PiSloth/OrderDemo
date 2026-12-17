@@ -931,14 +931,76 @@ class DocumentPreviewDataService
 
         $stream = (string) ($documentData['body']['dataStream'] ?? '');
         $stream = rtrim($stream, "\n");
-        $lines = $stream !== '' ? explode("\r", $stream) : [$fallbackTitle];
+        $textRuns = is_array($documentData['body']['textRuns'] ?? null) ? $documentData['body']['textRuns'] : [];
 
         $bodyXml = '';
-        foreach ($lines as $line) {
-            $clean = str_replace(["\r", "\n"], '', $line);
-            $bodyXml .= '<w:p><w:pPr><w:spacing w:after="120"/></w:pPr><w:r><w:t xml:space="preserve">'
-                . $this->xmlEscape($clean)
+        if ($stream === '') {
+            $bodyXml = '<w:p><w:pPr><w:spacing w:after="120"/></w:pPr><w:r><w:t xml:space="preserve">'
+                . $this->xmlEscape($fallbackTitle)
                 . '</w:t></w:r></w:p>';
+        } else {
+            $lines = explode("\r", $stream);
+            $offset = 0;
+
+            foreach ($lines as $line) {
+                $clean = str_replace(["\r", "\n"], '', $line);
+                $lineLen = mb_strlen($clean, 'UTF-8');
+                $lineStart = $offset;
+                $lineEnd = $offset + $lineLen;
+                // Advance past this line plus the "\r" delimiter
+                $offset = $lineEnd + 1;
+
+                if ($lineLen === 0) {
+                    $bodyXml .= '<w:p><w:pPr><w:spacing w:after="120"/></w:pPr></w:p>';
+                    continue;
+                }
+
+                // Collect formatting runs overlapping [lineStart, lineEnd)
+                $boundaries = [$lineStart, $lineEnd];
+                $overlapping = [];
+                foreach ($textRuns as $run) {
+                    if (! is_array($run) || ! isset($run['st'], $run['ed'])) {
+                        continue;
+                    }
+                    $st = max($lineStart, (int) $run['st']);
+                    $ed = min($lineEnd, (int) $run['ed']);
+                    if ($ed > $st) {
+                        $overlapping[] = ['st' => $st, 'ed' => $ed, 'ts' => is_array($run['ts'] ?? null) ? $run['ts'] : []];
+                        $boundaries[] = $st;
+                        $boundaries[] = $ed;
+                    }
+                }
+
+                $boundaries = array_values(array_unique($boundaries));
+                sort($boundaries, SORT_NUMERIC);
+
+                $runsXml = '';
+                $countB = count($boundaries);
+                for ($i = 0; $i < $countB - 1; $i++) {
+                    $segSt = $boundaries[$i];
+                    $segEd = $boundaries[$i + 1];
+                    if ($segEd <= $segSt) {
+                        continue;
+                    }
+
+                    $segText = mb_substr($clean, $segSt - $lineStart, $segEd - $segSt, 'UTF-8');
+                    if ($segText === '') {
+                        continue;
+                    }
+
+                    $mergedTs = [];
+                    foreach ($overlapping as $ov) {
+                        if ($ov['st'] <= $segSt && $ov['ed'] >= $segEd) {
+                            $mergedTs = array_merge($mergedTs, $ov['ts']);
+                        }
+                    }
+
+                    $rPr = $this->buildUniverRunPropertiesXml($mergedTs);
+                    $runsXml .= '<w:r>' . $rPr . '<w:t xml:space="preserve">' . $this->xmlEscape($segText) . '</w:t></w:r>';
+                }
+
+                $bodyXml .= '<w:p><w:pPr><w:spacing w:after="120"/></w:pPr>' . $runsXml . '</w:p>';
+            }
         }
 
         $contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -946,12 +1008,25 @@ class DocumentPreviewDataService
             . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
             . '<Default Extension="xml" ContentType="application/xml"/>'
             . '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+            . '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
             . '</Types>';
 
         $rootRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
             . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
             . '</Relationships>';
+
+        $docRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+            . '</Relationships>';
+
+        $stylesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            . '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            . '<w:style w:type="paragraph" w:default="1" w:styleId="Normal">'
+            . '<w:name w:val="Normal"/>'
+            . '<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Pyidaungsu" w:eastAsia="Pyidaungsu"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr>'
+            . '</w:style></w:styles>';
 
         $documentXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             . '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
@@ -961,6 +1036,8 @@ class DocumentPreviewDataService
 
         $zip->addFromString('[Content_Types].xml', $contentTypes);
         $zip->addFromString('_rels/.rels', $rootRels);
+        $zip->addFromString('word/_rels/document.xml.rels', $docRels);
+        $zip->addFromString('word/styles.xml', $stylesXml);
         $zip->addFromString('word/document.xml', $documentXml);
         $zip->close();
 
@@ -968,6 +1045,44 @@ class DocumentPreviewDataService
         @unlink($tmpFile);
 
         return $binary;
+    }
+
+    /**
+     * Convert a Univer ITextStyle map into OOXML <w:rPr> XML.
+     *
+     * @param  array<string, mixed>  $ts
+     */
+    protected function buildUniverRunPropertiesXml(array $ts): string
+    {
+        if ($ts === []) {
+            return '';
+        }
+
+        $rPr = '';
+        if (! empty($ts['bl'])) {
+            $rPr .= '<w:b/>';
+        }
+        if (! empty($ts['it'])) {
+            $rPr .= '<w:i/>';
+        }
+        if (! empty($ts['ul']['s'])) {
+            $rPr .= '<w:u w:val="single"/>';
+        }
+        if (! empty($ts['st']['s'])) {
+            $rPr .= '<w:strike/>';
+        }
+        if (! empty($ts['fs']) && is_numeric($ts['fs'])) {
+            $halfPoints = max(12, min(144, (int) round(((float) $ts['fs']) * 2)));
+            $rPr .= '<w:sz w:val="' . $halfPoints . '"/><w:szCs w:val="' . $halfPoints . '"/>';
+        }
+        if (! empty($ts['cl']['rgb']) && is_string($ts['cl']['rgb'])) {
+            $rgb = ltrim(trim($ts['cl']['rgb']), '#');
+            if (preg_match('/^[0-9A-Fa-f]{6}$/', $rgb)) {
+                $rPr .= '<w:color w:val="' . strtoupper($rgb) . '"/>';
+            }
+        }
+
+        return $rPr !== '' ? '<w:rPr>' . $rPr . '</w:rPr>' : '';
     }
 
     /**

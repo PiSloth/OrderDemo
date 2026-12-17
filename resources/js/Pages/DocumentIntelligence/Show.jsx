@@ -49,6 +49,10 @@ export default function Show({
     const [folders, setFolders] = useState(initialFolders);
     const [loading, setLoading] = useState(true);
     const [showInfoDrawer, setShowInfoDrawer] = useState(false);
+    const [preferUniverViewer] = useState(() => {
+        if (typeof window === 'undefined') return false;
+        return new URLSearchParams(window.location.search).get('editor') === 'univer';
+    });
     const [isLiveEditing, setIsLiveEditing] = useState(false);
     const [savingVersion, setSavingVersion] = useState(false);
     const [convertingLive, setConvertingLive] = useState(false);
@@ -74,6 +78,9 @@ export default function Show({
             setDoc(data);
             setVisibility(data?.visibility || 'restricted');
             setGrants(data?.permissions || []);
+            if (preferUniverViewer && canManage && data?.live_edit_enabled) {
+                setIsLiveEditing(true);
+            }
         } catch {
             toast.error('Unable to load document details.');
         } finally {
@@ -359,7 +366,7 @@ export default function Show({
                                 title={doc.title}
                                 fullPage={true}
                             />
-                        ) : isDocx && !(isLiveEditing && liveEditAllowed) ? (
+                        ) : isDocx && !preferUniverViewer && !(isLiveEditing && liveEditAllowed) ? (
                             <DocxOriginalViewer
                                 documentUuid={doc.uuid}
                                 version={rev?.version ?? 1}

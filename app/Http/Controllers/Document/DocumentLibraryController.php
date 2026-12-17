@@ -57,6 +57,7 @@ class DocumentLibraryController extends Controller
                     'type',
                     'author',
                     'lastEditor',
+                    'currentRevision',
                     'revisions' => fn($q) => $q->with(['editor:id,name', 'department:id,name', 'type:id,name'])->orderByDesc('version'),
                     'trainings' => fn($q) => $q->with([
                         'category:id,name',
@@ -388,6 +389,7 @@ class DocumentLibraryController extends Controller
             'type:id,name',
             'author:id,name',
             'lastEditor:id,name',
+            'currentRevision',
             'revisions' => fn($q) => $q->with(['editor:id,name', 'department:id,name', 'type:id,name'])->orderByDesc('version'),
             'trainings' => fn($q) => $q->with([
                 'category:id,name',

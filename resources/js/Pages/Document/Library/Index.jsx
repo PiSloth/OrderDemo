@@ -860,7 +860,21 @@ export default function Index({
                       </Button>
                     </Tooltip>
 
-                    {canUpdate && (
+                    {currentDoc.source_type === 'file' && currentDoc.uuid && (
+                      <Button
+                        variant="contained"
+                        color="primary"
+                        size="small"
+                        startIcon={<ArticleIcon fontSize="small" />}
+                        component={Link}
+                        href={`/document-intelligence/documents/${currentDoc.uuid}?editor=univer`}
+                        sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 2, px: 2 }}
+                      >
+                        Open in Univer Docs
+                      </Button>
+                    )}
+
+                    {canUpdate && currentDoc.source_type !== 'file' && (
                       <Button
                         variant="contained"
                         color="primary"

@@ -36,7 +36,14 @@ class AdminPanelProvider extends PanelProvider
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\\Filament\\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\\Filament\\Pages')
             ->plugins([
-                FilamentShieldPlugin::make(),
+                FilamentShieldPlugin::make()
+                    ->navigationGroup('Access Control')
+                    ->navigationSort(2),
+            ])
+            ->navigationGroups([
+                'Access Control',
+                'Organization',
+                'Order Configuration',
             ])
             ->pages([
                 Pages\Dashboard::class,
