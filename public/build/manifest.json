@@ -13,7 +13,7 @@
       "_apexcharts.common-af4a2e15.js"
     ]
   },
-  "_facade-94fbe530.js": {
+  "_facade-abc0e981.js": {
     "dynamicImports": [
       "node_modules/@univerjs/engine-render/lib/es/af-CYmDZ4fF.js",
       "node_modules/@univerjs/engine-render/lib/es/as-Hwl1DGzz.js",
@@ -93,7 +93,7 @@
       "node_modules/@univerjs/engine-render/lib/es/uk-DBx0redY.js",
       "node_modules/@univerjs/engine-render/lib/es/zh-latn-pinyin-CIit9tZA.js"
     ],
-    "file": "assets/facade-94fbe530.js",
+    "file": "assets/facade-abc0e981.js",
     "imports": [
       "_facade-2ba946b2.js",
       "_merge-29dd4196.js",
@@ -528,9 +528,9 @@
     "src": "node_modules/@univerjs/engine-render/lib/es/zh-latn-pinyin-CIit9tZA.js"
   },
   "node_modules/@univerjs/preset-docs-core/lib/es/index.js": {
-    "file": "assets/index-2a074183.js",
+    "file": "assets/index-1618a992.js",
     "imports": [
-      "_facade-94fbe530.js",
+      "_facade-abc0e981.js",
       "_facade-2ba946b2.js",
       "_merge-29dd4196.js",
       "_apexcharts.common-af4a2e15.js",
@@ -552,9 +552,9 @@
     "src": "node_modules/@univerjs/preset-docs-core/lib/index.css"
   },
   "node_modules/@univerjs/preset-sheets-core/lib/es/index.js": {
-    "file": "assets/index-5d55a76c.js",
+    "file": "assets/index-77eb7876.js",
     "imports": [
-      "_facade-94fbe530.js",
+      "_facade-abc0e981.js",
       "_facade-2ba946b2.js",
       "_merge-29dd4196.js",
       "resources/js/app.jsx",
@@ -588,7 +588,7 @@
     "src": "node_modules/@univerjs/presets/lib/es/index.js"
   },
   "node_modules/canvg/lib/index.es.js": {
-    "file": "assets/index.es-1551063a.js",
+    "file": "assets/index.es-37a0a463.js",
     "imports": [
       "_apexcharts.common-af4a2e15.js",
       "resources/js/app.jsx"
@@ -610,7 +610,7 @@
     "src": "node_modules/dompurify/dist/purify.es.mjs"
   },
   "node_modules/pdfjs-dist/build/pdf.mjs": {
-    "file": "assets/pdf-f6580efd.js",
+    "file": "assets/pdf-39609840.js",
     "imports": [
       "resources/js/app.jsx",
       "_apexcharts.common-af4a2e15.js"
@@ -670,7 +670,7 @@
       "_apexcharts.common-af4a2e15.js",
       "_apexcharts.common-af4a2e15.js"
     ],
-    "file": "assets/app-faeab334.js",
+    "file": "assets/app-4e6e655d.js",
     "imports": [
       "_apexcharts.common-af4a2e15.js"
     ],

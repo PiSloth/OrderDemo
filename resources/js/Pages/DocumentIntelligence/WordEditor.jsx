@@ -8,6 +8,7 @@ import TextAlign from '@tiptap/extension-text-align';
 import Placeholder from '@tiptap/extension-placeholder';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import { Color, TextStyle } from '@tiptap/extension-text-style';
+import Image from '@tiptap/extension-image';
 import {
     AlignCenter,
     AlignJustify,
@@ -23,6 +24,7 @@ import {
     Heading2,
     Heading3,
     History,
+    ImagePlus,
     Info,
     Italic,
     Link2,
@@ -105,6 +107,7 @@ export default function WordEditor({
     const [grants, setGrants] = useState([]);
     const [savingShare, setSavingShare] = useState(false);
     const [unlockedDek, setUnlockedDek] = useState(null);
+    const [uploadingImage, setUploadingImage] = useState(false);
 
     const saveTimerRef = useRef(null);
     const titleRef = useRef('');
@@ -112,6 +115,29 @@ export default function WordEditor({
     const dekRef = useRef(null);
     const docModeRef = useRef('none');
     const isHydratingRef = useRef(true);
+    const imageInputRef = useRef(null);
+    const editorInstanceRef = useRef(null);
+
+    const uploadAndInsertImage = useCallback(async (file) => {
+        if (!file || !canEdit) return;
+        setUploadingImage(true);
+        try {
+            const fd = new FormData();
+            fd.append('image', file);
+            const res = await axios.post('/api/v1/di/word-docs/upload-image', fd, {
+                headers: { 'Content-Type': 'multipart/form-data' },
+            });
+            const url = res.data?.url;
+            if (url && editorInstanceRef.current) {
+                editorInstanceRef.current.chain().focus().setImage({ src: url, alt: file.name || 'image' }).run();
+                toast.success('Image inserted.');
+            }
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Image upload failed.');
+        } finally {
+            setUploadingImage(false);
+        }
+    }, [canEdit]);
 
     const isE2ee = doc?.encryption_mode === E2EE_MODE;
     const isLocked = isE2ee && !unlockedDek;
@@ -196,6 +222,13 @@ export default function WordEditor({
             TableRow,
             TableHeader,
             TableCell,
+            Image.configure({
+                inline: false,
+                allowBase64: true,
+                HTMLAttributes: {
+                    class: 'max-w-full h-auto rounded-lg my-3 border border-stone-200 dark:border-slate-700',
+                },
+            }),
             Placeholder.configure({
                 placeholder: 'Start writing your company document, SOP, or meeting notes...',
             }),
@@ -205,6 +238,17 @@ export default function WordEditor({
             attributes: {
                 class: 'word-doc-editor focus:outline-none min-h-[820px] prose prose-slate dark:prose-invert max-w-none',
             },
+            handlePaste: (view, event) => {
+                if (!canEdit) return false;
+                const items = Array.from(event.clipboardData?.items || []);
+                const imageItem = items.find((item) => item.type?.startsWith('image/'));
+                if (!imageItem) return false;
+                const file = imageItem.getAsFile();
+                if (!file) return false;
+                event.preventDefault();
+                uploadAndInsertImage(file);
+                return true;
+            },
         },
         onUpdate: ({ editor: ed }) => {
             if (isHydratingRef.current) return;
@@ -213,6 +257,10 @@ export default function WordEditor({
             scheduleAutoSave();
         },
     });
+
+    useEffect(() => {
+        editorInstanceRef.current = editor;
+    }, [editor]);
 
     const loadDoc = useCallback(async () => {
         setLoading(true);
@@ -661,6 +709,24 @@ export default function WordEditor({
                             >
                                 <Link2 className="h-3.5 w-3.5" />
                             </ToolbarBtn>
+                            <ToolbarBtn
+                                title="Insert Image"
+                                disabled={uploadingImage}
+                                onClick={() => imageInputRef.current?.click()}
+                            >
+                                {uploadingImage ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
+                            </ToolbarBtn>
+                            <input
+                                ref={imageInputRef}
+                                type="file"
+                                accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+                                className="hidden"
+                                onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (file) uploadAndInsertImage(file);
+                                }}
+                            />
                             <ToolbarBtn
                                 title="Insert 3x3 Table"
                                 onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}

@@ -224,6 +224,8 @@ Route::prefix('v1/di')
             ->name('word-docs.index');
         Route::post('/word-docs', [\App\Http\Controllers\Api\DocumentIntelligence\WordDocumentController::class, 'store'])
             ->name('word-docs.store');
+        Route::post('/word-docs/upload-image', [\App\Http\Controllers\Document\CompanyDocumentImageController::class, 'store'])
+            ->name('word-docs.upload-image');
         Route::get('/word-docs/{uuid}', [\App\Http\Controllers\Api\DocumentIntelligence\WordDocumentController::class, 'show'])
             ->whereUuid('uuid')
             ->name('word-docs.show');

@@ -2,6 +2,7 @@
 
 namespace App\DocumentIntelligence\WordDocs;
 
+use App\DocumentIntelligence\Conversion\HtmlToDocxConverter;
 use App\Models\DocumentIntelligence\CompanyWordDocument;
 use App\Models\DocumentIntelligence\CompanyWordDocumentActivity;
 use App\Models\Security\DocumentEncryptionKeyGrant;
@@ -380,64 +381,10 @@ class WordDocumentService
      */
     public function buildDocxBinary(CompanyWordDocument $doc): string
     {
-        $tmpFile = tempnam(sys_get_temp_dir(), 'stt_docx_');
-        if ($tmpFile === false) {
-            throw new \RuntimeException('Unable to allocate temporary file for DOCX export.');
-        }
-        @chmod($tmpFile, 0600);
+        $plainHtml = $this->decryptHtml($doc);
+        $result = app(HtmlToDocxConverter::class)->convert($plainHtml, $doc->title, false);
 
-        try {
-            $zip = new ZipArchive;
-            if ($zip->open($tmpFile, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-                throw new \RuntimeException('Unable to create DOCX archive.');
-            }
-
-            $contentTypes = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-                . '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-                . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-                . '<Default Extension="xml" ContentType="application/xml"/>'
-                . '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
-                . '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
-                . '</Types>';
-
-            $rootRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-                . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
-                . '</Relationships>';
-
-            $docRels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-                . '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                . '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
-                . '</Relationships>';
-
-            $stylesXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-                . '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-                . '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="22"/></w:rPr></w:style>'
-                . '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/><w:color w:val="1E293B"/></w:rPr></w:style>'
-                . '<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:pPr><w:spacing w:before="200" w:after="80"/></w:pPr><w:rPr><w:b/><w:sz w:val="28"/><w:color w:val="334155"/></w:rPr></w:style>'
-                . '<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:pPr><w:spacing w:before="160" w:after="60"/></w:pPr><w:rPr><w:b/><w:sz w:val="24"/><w:color w:val="475569"/></w:rPr></w:style>'
-                . '</w:styles>';
-
-            $plainHtml = $this->decryptHtml($doc);
-            $bodyXml = $this->htmlToWordprocessingMl($plainHtml, $doc->title);
-
-            $documentXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-                . '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-                . '<w:body>' . $bodyXml
-                . '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>'
-                . '</w:body></w:document>';
-
-            $zip->addFromString('[Content_Types].xml', $contentTypes);
-            $zip->addFromString('_rels/.rels', $rootRels);
-            $zip->addFromString('word/_rels/document.xml.rels', $docRels);
-            $zip->addFromString('word/styles.xml', $stylesXml);
-            $zip->addFromString('word/document.xml', $documentXml);
-            $zip->close();
-
-            return (string) file_get_contents($tmpFile);
-        } finally {
-            @unlink($tmpFile);
-        }
+        return $result['binary'];
     }
 
     protected function htmlToWordprocessingMl(string $html, string $fallbackTitle): string
