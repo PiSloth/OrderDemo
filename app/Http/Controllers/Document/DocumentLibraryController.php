@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CompanyDocument;
 use App\Models\CompanyDocumentType;
 use App\Models\Department;
+use App\Models\DocumentIntelligence\CompanyWordDocument;
 use App\Models\User;
 use App\Services\CompanyDocumentService;
 use App\Services\Document\DocumentSearchService;
@@ -19,151 +20,39 @@ use Inertia\Response;
 
 class DocumentLibraryController extends Controller
 {
-    public function index(Request $request, DocumentSearchService $searchService): Response
+    public function index(Request $request, DocumentSearchService $searchService): RedirectResponse|Response
     {
-        $user = $request->user();
-        $mode = in_array($request->input('mode'), ['department', 'type'], true) ? $request->input('mode') : 'department';
         $docId = $request->input('doc');
-        $search = (string) $request->input('q', $request->input('search', ''));
-        $department = (string) $request->input('department', '');
-        $category = (string) $request->input('category', '');
-        $creator = (string) $request->input('creator', '');
-        $announcementOnly = $request->boolean('announcementOnly', false);
-        $version = (string) $request->input('version', '');
-        $publishedFrom = (string) $request->input('publishedFrom', '');
-        $publishedTo = (string) $request->input('publishedTo', '');
-        $sort = in_array($request->input('sort'), ['relevance', 'newest', 'oldest', 'title_asc', 'title_desc'], true)
-            ? $request->input('sort')
-            : 'relevance';
-        $page = (int) $request->input('page', 1);
 
-        // Fetch tree documents (lightweight attributes)
-        $docs = CompanyDocument::query()
-            ->visibleTo($user)
-            ->with(['department:id,name', 'type:id,name', 'author:id,name'])
-            ->orderBy('title')
-            ->get(['id', 'title', 'department_id', 'company_document_type_id', 'created_by', 'announced_at']);
-
-        $treeByDepartment = $this->groupedByDepartment($docs);
-        $treeByType = $this->groupedByType($docs);
-
-        // Fetch selected document if specified, or default to first document if available and no search
-        $selected = null;
-        if (!empty($docId)) {
-            $selected = CompanyDocument::query()
-                ->visibleTo($user)
-                ->with([
-                    'department',
-                    'type',
-                    'author',
-                    'lastEditor',
-                    'currentRevision',
-                    'revisions' => fn($q) => $q->with(['editor:id,name', 'department:id,name', 'type:id,name'])->orderByDesc('version'),
-                    'trainings' => fn($q) => $q->with([
-                        'category:id,name',
-                        'scopes.department:id,name',
-                        'scopes.officePosition:id,name',
-                    ]),
-                    'questions' => fn($q) => $q->with(['options', 'creator:id,name'])->orderBy('sort_order'),
-                ])
-                ->find((int) $docId);
-        }
-
-        // Run search & pagination
-        $searchPayload = $searchService->search(
-            user: $user,
-            query: $search,
-            filters: [
-                'department_id' => $department,
-                'company_document_type_id' => $category,
-                'created_by' => $creator,
-                'announcement_only' => $announcementOnly,
-                'version' => $version,
-                'published_from' => $publishedFrom,
-                'published_to' => $publishedTo,
-            ],
-            sort: $sort,
-            page: $page,
-            perPage: 12,
-        );
-
-        $filterOptions = Cache::remember('document_library_filter_meta_v1', now()->addMinutes(10), function (): array {
-            return [
-                'departments' => Department::query()->orderBy('name')->get(['id', 'name']),
-                'categories' => CompanyDocumentType::query()->orderBy('name')->get(['id', 'name']),
-                'creators' => User::query()->orderBy('name')->get(['id', 'name']),
-            ];
-        });
-
-        $suggestions = $searchService->suggestions($user, $search, 6);
-
-        return Inertia::render('Document/Library/Index', [
-            'treeByDepartment' => $treeByDepartment,
-            'treeByType' => $treeByType,
-            'selectedDocument' => $selected,
-            'searchResults' => $searchPayload['results'],
-            'searchPaginator' => $searchPayload['paginator'],
-            'searchMeta' => $searchPayload['meta'],
-            'filterOptions' => $filterOptions,
-            'suggestions' => $suggestions,
-            'can' => [
-                'create' => (bool) $user?->can('document.create'),
-                'update' => (bool) $user?->can('document.update'),
-                'delete' => (bool) $user?->can('document.delete'),
-                'test_question' => [
-                    'view' => (bool) $user?->can('test-question.view'),
-                    'create' => (bool) $user?->can('test-question.create'),
-                    'update' => (bool) $user?->can('test-question.update'),
-                    'delete' => (bool) $user?->can('test-question.delete'),
-                ],
-            ],
-            'permissions' => [
-                'can_create' => (bool) $user?->can('document.create'),
-                'can_update' => (bool) $user?->can('document.update'),
-                'can_delete' => (bool) $user?->can('document.delete'),
-                'can_view_test_question' => (bool) $user?->can('test-question.view'),
-                'can_create_test_question' => (bool) $user?->can('test-question.create'),
-                'can_update_test_question' => (bool) $user?->can('test-question.update'),
-                'can_delete_test_question' => (bool) $user?->can('test-question.delete'),
-            ],
-            'filters' => [
-                'mode' => $mode,
-                'doc' => $docId ? (string) $docId : ($selected ? (string) $selected->id : ''),
-                'q' => $search,
-                'department' => $department,
-                'category' => $category,
-                'creator' => $creator,
-                'announcementOnly' => $announcementOnly,
-                'version' => $version,
-                'publishedFrom' => $publishedFrom,
-                'publishedTo' => $publishedTo,
-                'sort' => $sort,
-            ],
-        ]);
+        return $this->redirectToDrive(is_numeric($docId) ? (int) $docId : null);
     }
 
     public function show(CompanyDocument $document, Request $request): RedirectResponse
     {
-        return redirect()->route('document.library.index', array_merge($request->query(), ['doc' => $document->id]));
+        return $this->redirectToDrive((int) $document->id);
     }
 
-    public function create(): Response
+    public function create(): RedirectResponse|Response
     {
-        $this->authorize('create', CompanyDocument::class);
+        return $this->redirectToDrive(null);
+    }
 
-        $departments = Department::query()->orderBy('name')->get(['id', 'name']);
-        $documentTypes = CompanyDocumentType::query()->orderBy('name')->get(['id', 'name']);
-        $trainings = \App\Models\Training\Training::query()
-            ->where('status', 'active')
-            ->with(['category:id,name', 'scopes.department:id,name', 'scopes.officePosition:id,name'])
-            ->orderBy('title')
-            ->get(['id', 'code', 'title', 'training_category_id', 'passing_score', 'retrain_interval', 'retrain_unit']);
+    protected function redirectToDrive(?int $docId): RedirectResponse
+    {
+        if ($docId !== null && $docId > 0) {
+            $doc = CompanyDocument::withTrashed()->find($docId);
+            if ($doc && ! empty($doc->uuid)) {
+                if (CompanyWordDocument::query()->where('uuid', $doc->uuid)->exists()) {
+                    return redirect("/document-intelligence/docs/{$doc->uuid}");
+                }
 
-        return Inertia::render('Document/Library/Create', [
-            'departments' => $departments,
-            'documentTypes' => $documentTypes,
-            'trainings' => $trainings,
-        ]);
+                if (! $doc->trashed()) {
+                    return redirect("/document-intelligence/documents/{$doc->uuid}");
+                }
+            }
+        }
+
+        return redirect('/document-intelligence');
     }
 
     public function store(Request $request, CompanyDocumentService $service, \App\Services\Training\TrainingAssignmentService $assignmentService): RedirectResponse
@@ -229,33 +118,9 @@ class DocumentLibraryController extends Controller
             ->with('message', 'Document created successfully.');
     }
 
-    public function edit(CompanyDocument $document): Response
+    public function edit(CompanyDocument $document): RedirectResponse|Response
     {
-        $this->authorize('update', $document);
-
-        $document->load([
-            'department',
-            'type',
-            'author',
-            'lastEditor',
-            'trainings:id,code,title,passing_score,status,training_category_id',
-            'revisions' => fn($q) => $q->with(['editor:id,name', 'department:id,name', 'type:id,name'])->orderByDesc('version'),
-        ]);
-
-        $departments = Department::query()->orderBy('name')->get(['id', 'name']);
-        $documentTypes = CompanyDocumentType::query()->orderBy('name')->get(['id', 'name']);
-        $trainings = \App\Models\Training\Training::query()
-            ->where('status', 'active')
-            ->with(['category:id,name', 'scopes.department:id,name', 'scopes.officePosition:id,name'])
-            ->orderBy('title')
-            ->get(['id', 'code', 'title', 'training_category_id', 'passing_score', 'retrain_interval', 'retrain_unit']);
-
-        return Inertia::render('Document/Library/Edit', [
-            'document' => $document,
-            'departments' => $departments,
-            'documentTypes' => $documentTypes,
-            'trainings' => $trainings,
-        ]);
+        return $this->redirectToDrive((int) $document->id);
     }
 
     public function update(Request $request, CompanyDocument $document, CompanyDocumentService $service, \App\Services\Training\TrainingAssignmentService $assignmentService): RedirectResponse

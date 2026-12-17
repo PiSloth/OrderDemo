@@ -482,25 +482,10 @@ export const NAV_GROUPS = [
         color: '#0284c7',
         items: [
             {
-                id: 'doc-browse',
-                title: 'Browse Documents',
-                href: '/document/library',
-                icon: 'folder',
-                exact: true,
-                inertia: true,
-            },
-            {
                 id: 'doc-intelligence',
                 title: 'STT Drive',
                 href: '/document-intelligence',
                 icon: 'hard-drive',
-                inertia: true,
-            },
-            {
-                id: 'doc-create',
-                title: 'New Document',
-                href: '/document/library/create',
-                icon: 'file-plus',
                 inertia: true,
             },
             {

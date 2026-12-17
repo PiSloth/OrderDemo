@@ -528,7 +528,7 @@ export default function TrainingsIndex({
                             label={d.title}
                             size="small"
                             component="a"
-                            href={`/document/library?doc=${d.id}`}
+                            href={d.uuid ? `/document-intelligence/docs/${d.uuid}` : `/document/library?doc=${d.id}`}
                             target="_blank"
                             clickable
                             variant="outlined"

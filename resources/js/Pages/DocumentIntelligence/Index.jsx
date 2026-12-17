@@ -120,6 +120,10 @@ export default function Index({
     const [binItems, setBinItems] = useState([]);
     const [loadingBin, setLoadingBin] = useState(false);
     const [loadingDocs, setLoadingDocs] = useState(true);
+    const [aiStatusData, setAiStatusData] = useState(null);
+    const [loadingAiStatus, setLoadingAiStatus] = useState(false);
+    const [reindexingUuid, setReindexingUuid] = useState(null);
+    const [reindexingAll, setReindexingAll] = useState(false);
     const fetchSeqRef = useRef(0);
     const [search, setSearch] = useState('');
     const [departmentId, setDepartmentId] = useState('');
@@ -180,7 +184,7 @@ export default function Index({
             const scopeParam = activeSection === 'shared' ? 'shared' : activeSection === 'drive' ? 'drive' : undefined;
             const loadLiveItems = activeSection === 'drive' || activeSection === 'shared';
 
-            const [docRes, sheetRes, wordRes] = await Promise.all([
+            const [docRes, sheetRes, wordRes, aiStatusRes] = await Promise.all([
                 axios.get('/api/v1/di/documents', {
                     params: {
                         search: search || undefined,
@@ -212,11 +216,17 @@ export default function Index({
                           },
                       })
                     : Promise.resolve({ data: { data: [] } }),
+                activeSection === 'ai_docs'
+                    ? axios.get('/api/v1/di/documents/ai-indexing-status').catch(() => ({ data: { data: null } }))
+                    : Promise.resolve({ data: { data: null } }),
             ]);
             if (seq !== fetchSeqRef.current) return; // Ignore stale response from rapid folder switching
             setDocuments(docRes.data?.data ?? []);
             setSheets(sheetRes.data?.data ?? []);
             setWordDocs(wordRes.data?.data ?? []);
+            if (activeSection === 'ai_docs') {
+                setAiStatusData(aiStatusRes.data?.data ?? null);
+            }
         } catch {
             if (seq === fetchSeqRef.current) {
                 toast.error('Failed to load drive items.');
@@ -541,6 +551,53 @@ export default function Index({
             toast.error(err?.response?.data?.message || 'Failed to rename folder.');
         } finally {
             setSavingFolderRename(false);
+        }
+    };
+
+    const refreshAiStatus = async () => {
+        setLoadingAiStatus(true);
+        try {
+            const res = await axios.get('/api/v1/di/documents/ai-indexing-status');
+            setAiStatusData(res.data?.data ?? null);
+        } catch {
+            toast.error('Failed to refresh AI indexing status.');
+        } finally {
+            setLoadingAiStatus(false);
+        }
+    };
+
+    const handleReindexSingle = async (uuid, title) => {
+        if (reindexingUuid) return;
+        setReindexingUuid(uuid);
+        try {
+            await axios.post(`/api/v1/di/documents/${uuid}/reindex`);
+            toast.success(`Re-indexing queued for "${title}".`);
+            await refreshAiStatus();
+            fetchDocuments();
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Re-index request failed.');
+        } finally {
+            setReindexingUuid(null);
+        }
+    };
+
+    const handleReindexAllNeeded = async () => {
+        const targets = (aiStatusData?.needs_reindex || []).filter((item) => item.can_manage);
+        if (targets.length === 0 || reindexingAll) return;
+        setReindexingAll(true);
+        let queued = 0;
+        try {
+            for (const item of targets) {
+                try {
+                    await axios.post(`/api/v1/di/documents/${item.uuid}/reindex`);
+                    queued++;
+                } catch {}
+            }
+            toast.success(`Queued re-indexing for ${queued} file(s).`);
+            await refreshAiStatus();
+            fetchDocuments();
+        } finally {
+            setReindexingAll(false);
         }
     };
 
@@ -1376,6 +1433,205 @@ export default function Index({
                                     onScroll={() => contextMenu && setContextMenu(null)}
                                     className="flex-1 overflow-y-auto px-5 py-4 space-y-6"
                                 >
+                                    {/* AI Indexing Completion Rate & Re-index Needed Panel (AI-Indexed Files view) */}
+                                    {activeSection === 'ai_docs' && aiStatusData?.summary && (
+                                        <section className="space-y-4">
+                                            <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-gradient-to-br from-slate-50/90 to-blue-50/40 dark:from-slate-900 dark:to-slate-900/70 p-4 shadow-xs">
+                                                <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                                                    <div className="flex items-center gap-2.5">
+                                                        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
+                                                            <Sparkles className="h-4 w-4" />
+                                                        </div>
+                                                        <div>
+                                                            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                                                AI Indexing Completion Rate
+                                                            </h2>
+                                                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                                                {aiStatusData.summary.completed_count} of {aiStatusData.summary.total_enabled} AI-enabled files are up to date
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="flex items-center gap-2">
+                                                        <span
+                                                            className={`text-xl font-bold tabular-nums ${
+                                                                aiStatusData.summary.completion_rate >= 100
+                                                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                                                    : aiStatusData.summary.completion_rate >= 70
+                                                                      ? 'text-blue-600 dark:text-blue-400'
+                                                                      : 'text-amber-600 dark:text-amber-400'
+                                                            }`}
+                                                        >
+                                                            {aiStatusData.summary.completion_rate}%
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            disabled={loadingAiStatus}
+                                                            onClick={refreshAiStatus}
+                                                            className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-slate-700 disabled:opacity-50"
+                                                            title="Refresh AI indexing stats"
+                                                        >
+                                                            <RotateCcw className={`h-3.5 w-3.5 ${loadingAiStatus ? 'animate-spin' : ''}`} />
+                                                            <span>Refresh</span>
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                {/* Progress Bar */}
+                                                <div className="h-2.5 w-full overflow-hidden rounded-full bg-stone-200/80 dark:bg-slate-800">
+                                                    <div
+                                                        className={`h-full rounded-full transition-all duration-500 ${
+                                                            aiStatusData.summary.completion_rate >= 100
+                                                                ? 'bg-emerald-500'
+                                                                : aiStatusData.summary.completion_rate >= 70
+                                                                  ? 'bg-blue-600'
+                                                                  : 'bg-amber-500'
+                                                        }`}
+                                                        style={{ width: `${Math.min(100, Math.max(0, aiStatusData.summary.completion_rate))}%` }}
+                                                    />
+                                                </div>
+
+                                                {/* Breakdown Pills */}
+                                                <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
+                                                    <span className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 px-2.5 py-0.5 text-slate-700 dark:text-slate-200">
+                                                        <CheckCircle2 className="h-3 w-3 text-emerald-500" />
+                                                        Uploaded Files Indexed: <strong>{aiStatusData.summary.file_docs_completed}/{aiStatusData.summary.file_docs_enabled}</strong>
+                                                    </span>
+                                                    <span className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 px-2.5 py-0.5 text-slate-700 dark:text-slate-200">
+                                                        <FileText className="h-3 w-3 text-blue-500" />
+                                                        Live Word (MySQL Instant): <strong>{aiStatusData.summary.live_word_enabled}</strong>
+                                                    </span>
+                                                    {aiStatusData.summary.version_mismatch_count > 0 && (
+                                                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100/80 dark:bg-amber-500/20 px-2.5 py-0.5 font-semibold text-amber-800 dark:text-amber-300">
+                                                            <AlertCircle className="h-3 w-3" />
+                                                            Version Mismatch: {aiStatusData.summary.version_mismatch_count}
+                                                        </span>
+                                                    )}
+                                                    {aiStatusData.summary.pending_count > 0 && (
+                                                        <span className="inline-flex items-center gap-1 rounded-full bg-sky-100/80 dark:bg-sky-500/20 px-2.5 py-0.5 font-semibold text-sky-800 dark:text-sky-300">
+                                                            <Clock className="h-3 w-3" />
+                                                            Queued: {aiStatusData.summary.pending_count}
+                                                        </span>
+                                                    )}
+                                                    {aiStatusData.summary.failed_count > 0 && (
+                                                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100/80 dark:bg-rose-500/20 px-2.5 py-0.5 font-semibold text-rose-800 dark:text-rose-300">
+                                                            <AlertCircle className="h-3 w-3" />
+                                                            Failed: {aiStatusData.summary.failed_count}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+
+                                            {/* Re-index Needed Files List */}
+                                            {aiStatusData.needs_reindex?.length > 0 ? (
+                                                <div className="rounded-2xl border border-amber-200/90 dark:border-amber-800/60 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+                                                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/70 dark:border-amber-800/50 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-2.5">
+                                                        <div className="flex items-center gap-2 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                                                            <AlertCircle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                                                            <span>Files Needing Re-index ({aiStatusData.needs_reindex.length})</span>
+                                                        </div>
+                                                        {aiStatusData.needs_reindex.some((item) => item.can_manage) && (
+                                                            <button
+                                                                type="button"
+                                                                disabled={reindexingAll}
+                                                                onClick={handleReindexAllNeeded}
+                                                                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+                                                            >
+                                                                {reindexingAll ? <Loader2 className="h-3 w-3 animate-spin" /> : <RotateCcw className="h-3 w-3" />}
+                                                                <span>{reindexingAll ? 'Queueing...' : 'Re-index All Needed'}</span>
+                                                            </button>
+                                                        )}
+                                                    </div>
+
+                                                    <div className="divide-y divide-stone-100 dark:divide-slate-800">
+                                                        {aiStatusData.needs_reindex.map((item) => (
+                                                            <div
+                                                                key={item.uuid}
+                                                                className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs hover:bg-stone-50/70 dark:hover:bg-slate-800/40"
+                                                            >
+                                                                <div className="min-w-0 flex-1">
+                                                                    <div className="flex items-center gap-2">
+                                                                        <a
+                                                                            href={`/document-intelligence/documents/${item.uuid}`}
+                                                                            target="_blank"
+                                                                            rel="noopener noreferrer"
+                                                                            className="truncate font-medium text-slate-900 dark:text-white hover:text-blue-600"
+                                                                        >
+                                                                            {item.title}
+                                                                        </a>
+                                                                        {item.file_extension && (
+                                                                            <span className="rounded bg-stone-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-500">
+                                                                                .{item.file_extension}
+                                                                            </span>
+                                                                        )}
+                                                                        <span
+                                                                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                                                                item.reason === 'version_mismatch'
+                                                                                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                                                                                    : item.reason === 'failed'
+                                                                                      ? 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300'
+                                                                                      : item.reason === 'pending' || item.reason === 'processing'
+                                                                                        ? 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300'
+                                                                                        : 'bg-stone-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                                                            }`}
+                                                                        >
+                                                                            {item.reason === 'version_mismatch'
+                                                                                ? 'Version Mismatch'
+                                                                                : item.reason === 'failed'
+                                                                                  ? 'Indexing Failed'
+                                                                                  : item.reason === 'pending' || item.reason === 'processing'
+                                                                                    ? 'Queued'
+                                                                                    : 'Not Indexed'}
+                                                                        </span>
+                                                                    </div>
+                                                                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                                                        <span>
+                                                                            Indexed:{' '}
+                                                                            <strong className="text-slate-700 dark:text-slate-200">
+                                                                                {item.indexed_version ? `v${item.indexed_version}` : 'None'}
+                                                                            </strong>
+                                                                            {' → '}Current:{' '}
+                                                                            <strong className="text-slate-700 dark:text-slate-200">
+                                                                                {item.current_version ? `v${item.current_version}` : '—'}
+                                                                            </strong>
+                                                                        </span>
+                                                                        {item.department && <span>· {item.department}</span>}
+                                                                        {item.indexing_error && (
+                                                                            <span className="truncate max-w-[320px] text-rose-600 dark:text-rose-400" title={item.indexing_error}>
+                                                                                · {item.indexing_error}
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+
+                                                                {item.can_manage && (
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={reindexingUuid === item.uuid || reindexingAll}
+                                                                        onClick={() => handleReindexSingle(item.uuid, item.title)}
+                                                                        className="inline-flex items-center gap-1 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-500/15 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 disabled:opacity-50"
+                                                                    >
+                                                                        {reindexingUuid === item.uuid ? (
+                                                                            <Loader2 className="h-3 w-3 animate-spin" />
+                                                                        ) : (
+                                                                            <RotateCcw className="h-3 w-3" />
+                                                                        )}
+                                                                        <span>Re-index</span>
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="flex items-center gap-2 rounded-xl border border-emerald-200/80 dark:border-emerald-800/50 bg-emerald-50/60 dark:bg-emerald-950/20 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">
+                                                    <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                                                    <span>All AI-enabled files are indexed and match their latest version.</span>
+                                                </div>
+                                            )}
+                                        </section>
+                                    )}
+
                                     {/* Folders Row (Google Drive style) */}
                                     {visibleSubFolders.length > 0 && (
                                         <section>

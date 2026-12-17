@@ -545,7 +545,7 @@ export default function TestBuilder({
                                 color="info"
                                 endIcon={<OpenInNewIcon sx={{ fontSize: 14 }} />}
                                 component="a"
-                                href={`/document/library?doc=${doc.id}`}
+                                href={doc.uuid ? `/document-intelligence/docs/${doc.uuid}` : `/document/library?doc=${doc.id}`}
                                 target="_blank"
                                 rel="noreferrer"
                                 sx={{ textTransform: 'none', fontSize: '0.75rem' }}

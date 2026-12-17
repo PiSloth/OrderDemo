@@ -82,6 +82,19 @@ class DatasetRegistry
             analysisIds: ['branch_performance_score'],
             scopeMode: 'branch',
         ));
+
+        $this->register(new DatasetDefinition(
+            id: 'stt_drive_documents',
+            name: 'STT Drive AI Documents',
+            description: 'AI-enabled STT Drive uploaded files (PDF/DOCX/TXT) and Live Word SOPs used for AI chat Q&A, policy guidance, and document analysis.',
+            sourceTables: ['company_documents', 'company_document_revisions', 'company_document_chunks', 'company_word_documents'],
+            dimensions: ['document', 'department', 'folder', 'version'],
+            metrics: ['indexed_chunks', 'word_count', 'relevance_score'],
+            allowedFilters: ['document_uuid', 'department_id', 'category_id'],
+            requiredPermissions: ['authenticated'],
+            analysisIds: ['document_rag_search'],
+            scopeMode: 'permission_scoped',
+        ));
     }
 
     public function register(DatasetDefinition $dataset): void

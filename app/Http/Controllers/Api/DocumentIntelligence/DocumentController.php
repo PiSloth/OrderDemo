@@ -9,10 +9,12 @@ use App\DocumentIntelligence\Jobs\ProcessDocumentVersionJob;
 use App\DocumentIntelligence\Preview\DocumentPreviewDataService;
 use App\DocumentIntelligence\SharedAvatarBuilder;
 use App\DocumentIntelligence\Sheets\KnowledgeSheetService;
+use App\DocumentIntelligence\WordDocs\WordDocumentPermissionService;
 use App\DocumentIntelligence\WordDocs\WordDocumentService;
 use App\Http\Controllers\Controller;
 use App\Models\CompanyDocument;
 use App\Models\CompanyDocumentRevision;
+use App\Models\DocumentIntelligence\CompanyWordDocument;
 use App\Models\DocumentIntelligence\CompanyWordDocumentPermission;
 use App\Models\Training\TestQuestion;
 use Illuminate\Http\JsonResponse;
@@ -31,8 +33,120 @@ class DocumentController extends Controller
         protected DocumentPreviewDataService $previewDataService,
         protected KnowledgeSheetService $sheetService,
         protected WordDocumentService $wordService,
+        protected WordDocumentPermissionService $wordPermissionService,
         protected SharedAvatarBuilder $avatarBuilder,
     ) {}
+
+    public function aiIndexingStatus(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        // 1. All viewable AI-enabled file-based CompanyDocuments
+        $docQuery = CompanyDocument::query()
+            ->with([
+                'department:id,name',
+                'currentRevision:id,company_document_id,version,file_extension,indexing_status,indexing_error,indexed_at',
+                'revisions' => fn ($q) => $q
+                    ->select(['id', 'company_document_id', 'version', 'indexing_status', 'indexed_at'])
+                    ->where('indexing_status', CompanyDocumentRevision::INDEXING_COMPLETED)
+                    ->orderByDesc('version'),
+            ])
+            ->where('ai_enabled', true);
+
+        $this->permissionService->scopeViewable($docQuery, $user, false);
+        $fileDocs = $docQuery->orderByDesc('updated_at')->get();
+
+        $fileDocsEnabled = $fileDocs->count();
+        $fileDocsCompleted = 0;
+        $versionMismatchCount = 0;
+        $pendingCount = 0;
+        $failedCount = 0;
+        $notIndexedCount = 0;
+        $needsReindex = [];
+
+        foreach ($fileDocs as $doc) {
+            $currentRev = $doc->currentRevision;
+            $latestIndexedRev = $doc->revisions->first();
+
+            $currentVersion = $currentRev ? (int) $currentRev->version : null;
+            $indexedVersion = $latestIndexedRev ? (int) $latestIndexedRev->version : null;
+            $status = (string) ($currentRev?->indexing_status ?? CompanyDocumentRevision::INDEXING_SKIPPED);
+
+            $isVersionMismatch = $currentVersion !== null
+                && $indexedVersion !== null
+                && $indexedVersion < $currentVersion;
+
+            $isUpToDate = $currentRev !== null
+                && $status === CompanyDocumentRevision::INDEXING_COMPLETED
+                && ! $isVersionMismatch;
+
+            if ($isUpToDate) {
+                $fileDocsCompleted++;
+                continue;
+            }
+
+            if ($isVersionMismatch) {
+                $reason = 'version_mismatch';
+                $versionMismatchCount++;
+            } elseif ($status === CompanyDocumentRevision::INDEXING_FAILED) {
+                $reason = 'failed';
+                $failedCount++;
+            } elseif (in_array($status, [CompanyDocumentRevision::INDEXING_PENDING, CompanyDocumentRevision::INDEXING_PROCESSING], true)) {
+                $reason = $status;
+                $pendingCount++;
+            } else {
+                $reason = 'not_indexed';
+                $notIndexedCount++;
+            }
+
+            $needsReindex[] = [
+                'uuid' => (string) $doc->uuid,
+                'title' => (string) $doc->title,
+                'department' => $doc->department?->name,
+                'file_extension' => $currentRev?->file_extension,
+                'current_version' => $currentVersion,
+                'indexed_version' => $indexedVersion,
+                'indexing_status' => $status,
+                'indexing_error' => $currentRev?->indexing_error,
+                'reason' => $reason,
+                'can_manage' => $this->permissionService->canManage($user, $doc),
+                'updated_at' => $doc->updated_at?->toISOString(),
+            ];
+        }
+
+        // 2. All viewable AI-enabled unencrypted Live Word docs (instantly indexed in MySQL content_text)
+        $wordQuery = CompanyWordDocument::query()
+            ->where('status', '!=', 'archived')
+            ->where('ai_enabled', true)
+            ->where('is_encrypted', false);
+        $this->wordPermissionService->scopeViewable($wordQuery, $user);
+        $liveWordEnabled = $wordQuery->count();
+
+        $totalEnabled = $fileDocsEnabled + $liveWordEnabled;
+        $completedCount = $fileDocsCompleted + $liveWordEnabled;
+        $completionRate = $totalEnabled > 0
+            ? round(($completedCount / $totalEnabled) * 100, 1)
+            : 100.0;
+
+        return response()->json([
+            'data' => [
+                'summary' => [
+                    'total_enabled' => $totalEnabled,
+                    'completed_count' => $completedCount,
+                    'completion_rate' => $completionRate,
+                    'file_docs_enabled' => $fileDocsEnabled,
+                    'file_docs_completed' => $fileDocsCompleted,
+                    'live_word_enabled' => $liveWordEnabled,
+                    'needs_reindex_count' => count($needsReindex),
+                    'version_mismatch_count' => $versionMismatchCount,
+                    'pending_count' => $pendingCount,
+                    'failed_count' => $failedCount,
+                    'not_indexed_count' => $notIndexedCount,
+                ],
+                'needs_reindex' => $needsReindex,
+            ],
+        ]);
+    }
 
     public function index(Request $request): JsonResponse
     {

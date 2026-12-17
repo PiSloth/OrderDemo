@@ -21,7 +21,7 @@ export function AppLayout({
     children,
     className,
 }) {
-    const containerWidth = fullWidth ? 'w-full' : 'mx-auto max-w-7xl';
+    const containerWidth = fullWidth ? 'w-full' : 'mx-auto w-full max-w-7xl';
 
     const handleMobileMenuToggle = () => {
         window.dispatchEvent(new CustomEvent('toggle-main-aside'));

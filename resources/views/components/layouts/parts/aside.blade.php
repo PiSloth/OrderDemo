@@ -517,7 +517,7 @@
                 </li>
 
                 <!-- 9. Document Library Group -->
-                <li x-show="!search || 'document library browse new email list'.includes(search.toLowerCase())">
+                <li x-show="!search || 'document library stt drive email list'.includes(search.toLowerCase())">
                     <button type="button" @click="openGroup = openGroup === 'document' ? '' : 'document'"
                         class="w-full flex items-center justify-between p-2 text-sm font-semibold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition"
                         x-bind:class="openGroup === 'document' ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100' : 'text-slate-600 dark:text-slate-300'">
@@ -530,19 +530,11 @@
                     </button>
 
                     <ul x-show="openGroup === 'document'" x-cloak class="mt-1 space-y-1 pl-2 tree-submenu">
-                        @php $active = request()->routeIs('document.library.index'); @endphp
+                        @php $active = request()->is('document-intelligence*'); @endphp
                         <li>
-                            <a href="{{ route('document.library.index') }}"
+                            <a href="/document-intelligence"
                                 class="{{ $linkBase }} {{ $active ? $linkActive : $linkInactive }}">
-                                <span class="ml-1">Browse Documents</span>
-                            </a>
-                        </li>
-
-                        @php $active = request()->routeIs('document.library.create'); @endphp
-                        <li>
-                            <a href="{{ route('document.library.create') }}"
-                                class="{{ $linkBase }} {{ $active ? $linkActive : $linkInactive }}">
-                                <span class="ml-1">New Document</span>
+                                <span class="ml-1">STT Drive</span>
                             </a>
                         </li>
 

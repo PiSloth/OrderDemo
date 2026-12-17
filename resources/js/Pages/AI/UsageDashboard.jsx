@@ -187,43 +187,43 @@ export default function UsageDashboard({
         >
             <Toaster position="top-right" />
 
-            {/* View Tabs */}
-            <div className="mb-5 flex items-center gap-2 border-b border-stone-200/80 dark:border-slate-800 pb-3">
+            {/* View Tabs (equal-width fixed grid so tabs never shift position) */}
+            <div className="mb-5 grid w-full grid-cols-1 sm:grid-cols-3 gap-2 border-b border-stone-200/80 dark:border-slate-800 pb-3">
                 <button
                     type="button"
                     onClick={() => setActiveTab('analytics')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
                         activeTab === 'analytics'
-                            ? 'bg-blue-600 text-white'
+                            ? 'bg-blue-600 text-white shadow-xs'
                             : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-stone-200 dark:border-slate-800 hover:bg-stone-100 dark:hover:bg-slate-800'
                     }`}
                 >
-                    <TrendingUp className="h-3.5 w-3.5" />
-                    Usage Analytics
+                    <TrendingUp className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Usage Analytics</span>
                 </button>
                 <button
                     type="button"
                     onClick={() => setActiveTab('settings')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
                         activeTab === 'settings'
-                            ? 'bg-blue-600 text-white'
+                            ? 'bg-blue-600 text-white shadow-xs'
                             : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-stone-200 dark:border-slate-800 hover:bg-stone-100 dark:hover:bg-slate-800'
                     }`}
                 >
-                    <SlidersHorizontal className="h-3.5 w-3.5" />
-                    Optimization & Limits
+                    <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Optimization &amp; Limits</span>
                 </button>
                 <button
                     type="button"
                     onClick={() => setActiveTab('registry')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
                         activeTab === 'registry'
-                            ? 'bg-blue-600 text-white'
+                            ? 'bg-blue-600 text-white shadow-xs'
                             : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-stone-200 dark:border-slate-800 hover:bg-stone-100 dark:hover:bg-slate-800'
                     }`}
                 >
-                    <Database className="h-3.5 w-3.5" />
-                    Allowed Database Registry
+                    <Database className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">Allowed Database Registry</span>
                 </button>
             </div>
 

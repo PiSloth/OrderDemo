@@ -252,6 +252,95 @@ class MigrateRichTextToLiveWordTest extends TestCase
         $this->assertSame('Renamed SOP Folder', $folder->fresh()->name);
     }
 
+    public function test_legacy_document_library_routes_smart_redirect_to_stt_drive_and_live_word(): void
+    {
+        $owner = User::query()->orderBy('id')->firstOrFail();
+
+        // /document/library -> /document-intelligence
+        $this->actingAs($owner)
+            ->get('/document/library')
+            ->assertRedirect('/document-intelligence');
+
+        // /document/library?doc={id} for a migrated (archived) doc -> /document-intelligence/docs/{uuid}
+        $doc = $this->createEditorDocument('Legacy Bookmark SOP', '<p>Hello</p>');
+        $this->artisan('documents:migrate-richtext-to-live-word', [
+            '--id' => [$doc->id],
+            '--archive-source' => true,
+        ])->assertSuccessful();
+
+        $this->actingAs($owner)
+            ->get("/document/library?doc={$doc->id}")
+            ->assertRedirect("/document-intelligence/docs/{$doc->uuid}");
+    }
+
+    public function test_ai_indexing_status_reports_completion_rate_and_version_mismatch(): void
+    {
+        $owner = User::query()->orderBy('id')->firstOrFail();
+        $type = CompanyDocumentType::query()->firstOrCreate(['name' => 'General']);
+
+        // Create a file doc whose v1 is indexed (completed) but current v2 is skipped -> version_mismatch!
+        $doc = CompanyDocument::withoutSyncingToSearch(function () use ($owner, $type): CompanyDocument {
+            return CompanyDocument::create([
+                'title' => 'Mismatch Policy Doc',
+                'body' => '',
+                'company_document_type_id' => $type->id,
+                'department_id' => $owner->department_id,
+                'owner_id' => $owner->id,
+                'source_type' => CompanyDocument::SOURCE_FILE,
+                'status' => CompanyDocument::STATUS_APPROVED,
+                'visibility' => CompanyDocument::VISIBILITY_COMPANY,
+                'ai_enabled' => true,
+                'created_by' => $owner->id,
+                'updated_by' => $owner->id,
+            ]);
+        });
+
+        \App\Models\CompanyDocumentRevision::create([
+            'company_document_id' => $doc->id,
+            'company_document_type_id' => $type->id,
+            'department_id' => $owner->department_id,
+            'version' => 1,
+            'status' => CompanyDocument::STATUS_SUPERSEDED,
+            'is_current' => false,
+            'title' => $doc->title,
+            'body' => '',
+            'file_extension' => 'docx',
+            'indexing_status' => \App\Models\CompanyDocumentRevision::INDEXING_COMPLETED,
+            'indexed_at' => now()->subHour(),
+            'edited_by' => $owner->id,
+        ]);
+
+        $v2 = \App\Models\CompanyDocumentRevision::create([
+            'company_document_id' => $doc->id,
+            'company_document_type_id' => $type->id,
+            'department_id' => $owner->department_id,
+            'version' => 2,
+            'status' => CompanyDocument::STATUS_APPROVED,
+            'is_current' => true,
+            'title' => $doc->title,
+            'body' => '',
+            'file_extension' => 'docx',
+            'indexing_status' => \App\Models\CompanyDocumentRevision::INDEXING_SKIPPED,
+            'edited_by' => $owner->id,
+        ]);
+
+        CompanyDocument::withoutSyncingToSearch(fn () => $doc->forceFill(['current_revision_id' => $v2->id])->save());
+
+        $res = $this->actingAs($owner)
+            ->getJson('/api/v1/di/documents/ai-indexing-status')
+            ->assertOk();
+
+        $needsReindex = collect($res->json('data.needs_reindex'));
+        $entry = $needsReindex->firstWhere('uuid', $doc->uuid);
+
+        $this->assertNotNull($entry);
+        $this->assertSame('version_mismatch', $entry['reason']);
+        $this->assertSame(1, $entry['indexed_version']);
+        $this->assertSame(2, $entry['current_version']);
+        $this->assertGreaterThanOrEqual(1, (int) $res->json('data.summary.version_mismatch_count'));
+        $this->assertLessThan(100.0, (float) $res->json('data.summary.completion_rate'));
+    }
+
     protected function createEditorDocument(string $title, string $body): CompanyDocument
     {
         $user = User::query()->orderBy('id')->firstOrFail();

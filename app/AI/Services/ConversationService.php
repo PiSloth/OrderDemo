@@ -2,8 +2,12 @@
 
 namespace App\AI\Services;
 
+use App\AI\Analysis\Registry\DatasetRegistry;
 use App\AI\Analysis\Services\AIAnalysisOrchestrator;
 use App\AI\Exceptions\AIProviderException;
+use App\DocumentIntelligence\Assistant\CitationBuilder;
+use App\DocumentIntelligence\Contracts\VectorSearchInterface;
+use App\DocumentIntelligence\Retrieval\ContextBuilder;
 use App\Models\AI\AIConversation;
 use App\Models\AI\AIMessage;
 use App\Models\AI\AIUsageLog;
@@ -11,7 +15,9 @@ use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Throwable;
 
 class ConversationService
 {
@@ -23,6 +29,10 @@ class ConversationService
         protected ModelRouterService $modelRouter,
         protected BusinessMetricsContextService $businessMetrics,
         protected AIAnalysisOrchestrator $analysisOrchestrator,
+        protected DatasetRegistry $datasetRegistry,
+        protected VectorSearchInterface $vectorSearch,
+        protected ContextBuilder $documentContextBuilder,
+        protected CitationBuilder $citationBuilder,
     ) {}
 
     public function listForUser(User $user, int $perPage = 20): LengthAwarePaginator
@@ -110,9 +120,11 @@ class ConversationService
 
         $businessContext = $this->businessMetrics->buildCompactContextForUser($user, (string) $userMessage->content);
         $analysisOutcome = $this->analysisOrchestrator->resolveAndRun($user, (string) $userMessage->content, $conversation);
+        $driveContext = $this->buildSttDriveContext($user, (string) $userMessage->content);
         $combinedContext = trim(implode("\n\n", array_filter([
             $businessContext,
             $analysisOutcome['context_block'] ?? null,
+            $driveContext['context_block'] ?? null,
         ]))) ?: null;
 
         $optimized = $this->contextService->buildOptimizedContext($user, $conversation, $combinedContext);
@@ -150,7 +162,13 @@ class ConversationService
             throw $e;
         }
 
-        $assistantMessage = DB::transaction(function () use ($conversation, $aiResponse, $resolvedModel, $routing, $optimized, $analysisOutcome) {
+        $assistantMessage = DB::transaction(function () use ($conversation, $aiResponse, $resolvedModel, $routing, $optimized, $analysisOutcome, $driveContext) {
+            $sources = [];
+            if (! empty($driveContext['used_chunks'])) {
+                $citations = $this->citationBuilder->buildValidatedCitations($aiResponse->content, $driveContext['used_chunks']);
+                $sources = array_map(static fn ($c) => $c->toArray(), $citations);
+            }
+
             $message = AIMessage::create([
                 'conversation_id' => $conversation->id,
                 'role' => AIMessage::ROLE_ASSISTANT,
@@ -166,7 +184,7 @@ class ConversationService
                     'complexity' => $routing['complexity'],
                     'routed_automatically' => $routing['routed_automatically'],
                     'analysis_report' => $analysisOutcome ? $analysisOutcome['result']->toArray() : null,
-                    'sources' => [], // Reserved for future RAG citations
+                    'sources' => $sources,
                 ]),
             ]);
 
@@ -224,12 +242,22 @@ class ConversationService
 
         $businessContext = $this->businessMetrics->buildCompactContextForUser($user, (string) $userMessage->content);
         $analysisOutcome = $this->analysisOrchestrator->resolveAndRun($user, (string) $userMessage->content, $conversation);
+        $driveContext = $this->buildSttDriveContext($user, (string) $userMessage->content);
         $combinedContext = trim(implode("\n\n", array_filter([
             $businessContext,
             $analysisOutcome['context_block'] ?? null,
+            $driveContext['context_block'] ?? null,
         ]))) ?: null;
 
         $optimized = $this->contextService->buildOptimizedContext($user, $conversation, $combinedContext);
+
+        $streamSources = [];
+        if (! empty($driveContext['used_chunks'])) {
+            $streamSources = array_map(
+                static fn ($c) => $c->toArray(),
+                $this->citationBuilder->buildValidatedCitations('', $driveContext['used_chunks'])
+            );
+        }
 
         $assistantMessage = AIMessage::create([
             'conversation_id' => $conversation->id,
@@ -237,7 +265,7 @@ class ConversationService
             'content' => '',
             'status' => AIMessage::STATUS_STREAMING,
             'metadata' => [
-                'sources' => [],
+                'sources' => $streamSources,
                 'summary_used' => $optimized['summary_used'],
                 'complexity' => $routing['complexity'],
                 'analysis_report' => $analysisOutcome ? $analysisOutcome['result']->toArray() : null,
@@ -433,5 +461,47 @@ class ConversationService
         $singleLine = preg_replace('/\s+/u', ' ', trim($prompt)) ?? trim($prompt);
 
         return Str::limit($singleLine, 72, '...');
+    }
+
+    /**
+     * Retrieve relevant AI-enabled STT Drive documents (uploaded files & Live Word SOPs)
+     * for AI Chat context when the stt_drive_documents dataset is enabled in Allowed Database Registry.
+     *
+     * @return array{context_block: ?string, used_chunks: array<int, \App\DocumentIntelligence\DTOs\RetrievedChunkDTO>}
+     */
+    protected function buildSttDriveContext(User $user, string $prompt): array
+    {
+        if (! $this->datasetRegistry->isEnabled('stt_drive_documents')) {
+            return ['context_block' => null, 'used_chunks' => []];
+        }
+
+        $trimmed = trim($prompt);
+        if (mb_strlen($trimmed, 'UTF-8') < 3) {
+            return ['context_block' => null, 'used_chunks' => []];
+        }
+
+        try {
+            $retrieved = $this->vectorSearch->search($user, $trimmed, [], 4);
+            if ($retrieved === []) {
+                return ['context_block' => null, 'used_chunks' => []];
+            }
+
+            $built = $this->documentContextBuilder->build($retrieved);
+            if (trim($built['context']) === '') {
+                return ['context_block' => null, 'used_chunks' => []];
+            }
+
+            return [
+                'context_block' => "AUTHORIZED STT DRIVE DOCUMENTS (AI-enabled company SOPs & files — use these to answer policy/procedure/document questions and cite [SOURCE N] when referenced):\n\n" . $built['context'],
+                'used_chunks' => $built['used_chunks'],
+            ];
+        } catch (Throwable $e) {
+            Log::warning('STT Drive AI context retrieval failed; continuing without document context', [
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
+            return ['context_block' => null, 'used_chunks' => []];
+        }
     }
 }

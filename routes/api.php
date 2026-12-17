@@ -162,6 +162,8 @@ Route::prefix('v1/di')
 
         Route::get('/documents', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'index'])
             ->name('documents.index');
+        Route::get('/documents/ai-indexing-status', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'aiIndexingStatus'])
+            ->name('documents.ai-indexing-status');
         Route::post('/documents', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'store'])
             ->name('documents.store');
         Route::get('/documents/{uuid}', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'show'])
