@@ -61,6 +61,7 @@ export default function DocumentQuestionStudio({
   canCreate = true,
   canUpdate = true,
   canDelete = true,
+  syncUrl = null,
   onQuestionsUpdated
 }) {
   const [questions, setQuestions] = useState([]);
@@ -261,7 +262,8 @@ export default function DocumentQuestionStudio({
         })),
       };
 
-      const response = await axios.put(`/document/library/${doc.id}/questions/sync`, payload);
+      const targetUrl = syncUrl || `/document/library/${doc.id}/questions/sync`;
+      const response = await axios.put(targetUrl, payload);
       setSuccessMessage('Document assessment questions saved and synced across all referencing catalogs.');
 
       if (onQuestionsUpdated && response.data?.questions) {

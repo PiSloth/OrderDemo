@@ -23,6 +23,7 @@ import {
     Loader2,
     Menu,
     PanelLeft,
+    Pencil,
     Plus,
     Presentation,
     RotateCcw,
@@ -144,6 +145,9 @@ export default function Index({
     const [folderName, setFolderName] = useState('');
     const [folderVisibility, setFolderVisibility] = useState('department');
     const [creatingFolder, setCreatingFolder] = useState(false);
+    const [renamingFolder, setRenamingFolder] = useState(null);
+    const [renameFolderName, setRenameFolderName] = useState('');
+    const [savingFolderRename, setSavingFolderRename] = useState(false);
 
     const [showSheetModal, setShowSheetModal] = useState(false);
     const [sheetTitle, setSheetTitle] = useState('');
@@ -505,6 +509,38 @@ export default function Index({
             toast.error(err?.response?.data?.message || 'Failed to create folder.');
         } finally {
             setCreatingFolder(false);
+        }
+    };
+
+    const openRenameFolderModal = (folder) => {
+        if (!folder) return;
+        setRenamingFolder(folder);
+        setRenameFolderName(folder.name || '');
+    };
+
+    const handleRenameFolder = async (e) => {
+        e.preventDefault();
+        if (!renamingFolder || !renameFolderName.trim()) return;
+        setSavingFolderRename(true);
+        try {
+            const res = await axios.patch(`/api/v1/di/folders/${renamingFolder.id}`, {
+                name: renameFolderName.trim(),
+            });
+            const updated = res.data?.data;
+            if (updated) {
+                setFolders((prev) =>
+                    prev
+                        .map((f) => (Number(f.id) === Number(updated.id) ? { ...f, ...updated } : f))
+                        .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+                );
+            }
+            setRenamingFolder(null);
+            setRenameFolderName('');
+            toast.success('Folder renamed.');
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Failed to rename folder.');
+        } finally {
+            setSavingFolderRename(false);
         }
     };
 
@@ -1288,6 +1324,16 @@ export default function Index({
                                                 >
                                                     {bf.name}
                                                 </button>
+                                                {idx === breadcrumbFolders.length - 1 && bf.can_rename && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openRenameFolderModal(bf)}
+                                                        className="rounded-lg p-1 text-slate-400 hover:bg-stone-100 hover:text-blue-600 dark:hover:bg-slate-800 transition-colors"
+                                                        title="Rename this folder"
+                                                    >
+                                                        <Pencil className="h-3.5 w-3.5" />
+                                                    </button>
+                                                )}
                                             </React.Fragment>
                                         ))}
                                     </div>
@@ -1336,12 +1382,11 @@ export default function Index({
                                             <h2 className="text-xs font-medium text-slate-500 mb-2.5">Folders</h2>
                                             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
                                                 {visibleSubFolders.map((folder) => (
-                                                    <button
+                                                    <div
                                                         key={folder.id}
-                                                        type="button"
                                                         data-drive-item="true"
                                                         onClick={() => selectFolderWithPath(folder.id)}
-                                                        className="flex items-center justify-between gap-2 rounded-xl bg-[#F0F4F9] dark:bg-slate-800/80 px-3.5 py-3 text-left hover:bg-[#E2E9F3] dark:hover:bg-slate-800 transition-colors"
+                                                        className="group flex items-center justify-between gap-2 rounded-xl bg-[#F0F4F9] dark:bg-slate-800/80 px-3.5 py-3 text-left hover:bg-[#E2E9F3] dark:hover:bg-slate-800 transition-colors cursor-pointer"
                                                     >
                                                         <div className="flex items-center gap-2.5 min-w-0">
                                                             <Folder className="h-5 w-5 shrink-0 text-slate-600 dark:text-slate-300 fill-slate-500/20" />
@@ -1349,8 +1394,23 @@ export default function Index({
                                                                 {folder.name}
                                                             </span>
                                                         </div>
-                                                        <SharedAvatarStack avatars={folder.shared_avatars} maxVisible={2} />
-                                                    </button>
+                                                        <div className="flex items-center gap-1 shrink-0">
+                                                            <SharedAvatarStack avatars={folder.shared_avatars} maxVisible={2} />
+                                                            {folder.can_rename && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        openRenameFolderModal(folder);
+                                                                    }}
+                                                                    className="opacity-0 group-hover:opacity-100 rounded-full p-1 text-slate-500 hover:bg-white/80 hover:text-blue-600 dark:hover:bg-slate-700 transition-all"
+                                                                    title="Rename folder"
+                                                                >
+                                                                    <Pencil className="h-3.5 w-3.5" />
+                                                                </button>
+                                                            )}
+                                                        </div>
+                                                    </div>
                                                 ))}
                                             </div>
                                         </section>
@@ -2412,6 +2472,49 @@ export default function Index({
                             </button>
                             <button type="submit" disabled={creatingFolder} className="rounded-lg bg-blue-600 px-4 py-1.5 font-medium text-white">
                                 {creatingFolder ? 'Creating...' : 'Create'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {/* Rename Folder Modal */}
+            {renamingFolder && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+                    <form
+                        onSubmit={handleRenameFolder}
+                        className="w-full max-w-sm rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3 text-xs"
+                    >
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Rename Folder</h3>
+                            <button type="button" onClick={() => setRenamingFolder(null)} className="text-slate-400 hover:text-slate-600">
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+                        <input
+                            type="text"
+                            required
+                            autoFocus
+                            value={renameFolderName}
+                            onChange={(e) => setRenameFolderName(e.target.value)}
+                            placeholder="Folder name"
+                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-transparent px-3 py-2 text-xs"
+                        />
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button
+                                type="button"
+                                disabled={savingFolderRename}
+                                onClick={() => setRenamingFolder(null)}
+                                className="rounded-lg border border-stone-200 dark:border-slate-700 px-3 py-1.5"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={savingFolderRename || !renameFolderName.trim()}
+                                className="rounded-lg bg-blue-600 px-4 py-1.5 font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+                            >
+                                {savingFolderRename ? 'Saving...' : 'Rename'}
                             </button>
                         </div>
                     </form>

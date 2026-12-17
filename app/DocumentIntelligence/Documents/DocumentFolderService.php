@@ -42,9 +42,34 @@ class DocumentFolderService
         $folders = $query->get();
         foreach ($folders as $folder) {
             $folder->setAttribute('shared_avatars', $this->avatarBuilder->buildForItem($folder));
+            $folder->setAttribute('can_rename', $this->canRename($user, $folder));
         }
 
         return $folders;
+    }
+
+    public function canRename(User $user, CompanyDocumentFolder $folder): bool
+    {
+        if ((bool) ($user->suspended ?? false)) {
+            return false;
+        }
+
+        return $this->permissionService->isGlobalManager($user)
+            || (int) $folder->created_by === (int) $user->id;
+    }
+
+    public function rename(User $user, CompanyDocumentFolder $folder, string $name): CompanyDocumentFolder
+    {
+        $folder->forceFill([
+            'name' => trim($name),
+        ])->save();
+
+        $folder->load(['department:id,name', 'creator:id,name,profile_photo_path'])
+            ->loadCount('documents');
+        $folder->setAttribute('shared_avatars', $this->avatarBuilder->buildForItem($folder));
+        $folder->setAttribute('can_rename', $this->canRename($user, $folder));
+
+        return $folder;
     }
 
     /**
@@ -52,7 +77,7 @@ class DocumentFolderService
      */
     public function create(User $user, array $data): CompanyDocumentFolder
     {
-        return CompanyDocumentFolder::create([
+        $folder = CompanyDocumentFolder::create([
             'parent_id' => $data['parent_id'] ?? null,
             'department_id' => $data['department_id'] ?? $user->department_id,
             'name' => trim((string) $data['name']),
@@ -60,5 +85,9 @@ class DocumentFolderService
             'visibility' => (string) ($data['visibility'] ?? CompanyDocumentFolder::VISIBILITY_DEPARTMENT),
             'created_by' => $user->id,
         ]);
+
+        $folder->setAttribute('can_rename', true);
+
+        return $folder;
     }
 }

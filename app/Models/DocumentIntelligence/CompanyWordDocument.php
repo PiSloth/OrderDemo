@@ -83,4 +83,9 @@ class CompanyWordDocument extends Model
     {
         return $this->hasMany(CompanyWordDocumentActivity::class, 'word_document_id')->orderByDesc('created_at')->orderByDesc('id');
     }
+
+    public function questions(): HasMany
+    {
+        return $this->hasMany(\App\Models\Training\TestQuestion::class, 'word_document_id')->orderBy('sort_order');
+    }
 }

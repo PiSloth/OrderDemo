@@ -7,11 +7,14 @@ use App\DocumentIntelligence\WordDocs\WordDocumentPermissionService;
 use App\DocumentIntelligence\WordDocs\WordDocumentService;
 use App\Http\Controllers\Controller;
 use App\Models\DocumentIntelligence\CompanyWordDocument;
+use App\Models\Training\TestOption;
+use App\Models\Training\TestQuestion;
 use App\Security\Encryption\DTOs\EncryptionMetadata;
 use App\Security\Encryption\Exceptions\EncryptionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 
 class WordDocumentController extends Controller
 {
@@ -90,8 +93,8 @@ class WordDocumentController extends Controller
         $user = $request->user();
         $doc = $this->wordService->findByUuidOrFail($uuid);
 
-        if (! $this->permissionService->canEdit($user, $doc)) {
-            abort(403, 'You do not have permission to edit this Word document.');
+        if (! $this->permissionService->canManage($user, $doc)) {
+            abort(403, 'You do not have manage permission to edit this Word document.');
         }
 
         $validated = $request->validate([
@@ -228,12 +231,137 @@ class WordDocumentController extends Controller
         }
     }
 
+    public function questions(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        $doc = $this->wordService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canView($user, $doc)) {
+            abort(403, 'You do not have permission to view this Word document.');
+        }
+
+        abort_unless(
+            $user->can('test-question.view') || $this->permissionService->canManage($user, $doc),
+            403,
+            'Unauthorized to view test questions.'
+        );
+
+        $questions = $doc->questions()
+            ->with(['options', 'creator:id,name', 'updater:id,name'])
+            ->orderBy('sort_order')
+            ->get();
+
+        return response()->json([
+            'word_document_id' => $doc->id,
+            'uuid' => $doc->uuid,
+            'title' => $doc->title,
+            'questions' => $questions,
+        ]);
+    }
+
+    public function syncQuestions(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        $doc = $this->wordService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canView($user, $doc)) {
+            abort(403, 'You do not have permission to access this Word document.');
+        }
+
+        abort_unless(
+            $user->can('test-question.create') || $user->can('test-question.update'),
+            403,
+            'Unauthorized to modify test questions.'
+        );
+
+        $validated = $request->validate([
+            'questions' => ['present', 'array'],
+            'questions.*.id' => ['nullable'],
+            'questions.*.question' => ['required', 'string'],
+            'questions.*.question_type' => ['required', 'string', 'in:MULTIPLE_CHOICE,TRUE_FALSE,MULTI_SELECT'],
+            'questions.*.marks' => ['required', 'numeric', 'min:0.1'],
+            'questions.*.document_section_reference' => ['nullable', 'string', 'max:255'],
+            'questions.*.options' => ['required', 'array', 'min:2'],
+            'questions.*.options.*.id' => ['nullable'],
+            'questions.*.options.*.answer' => ['required', 'string'],
+            'questions.*.options.*.is_correct' => ['required', 'boolean'],
+        ]);
+
+        foreach ($validated['questions'] as $qData) {
+            $hasCorrect = collect($qData['options'])->contains(fn ($opt) => ! empty($opt['is_correct']));
+            if (! $hasCorrect) {
+                return response()->json([
+                    'message' => 'Every question must have at least one marked correct answer.',
+                ], 422);
+            }
+        }
+
+        DB::transaction(function () use ($doc, $validated, $user): void {
+            $existingQuestionIds = [];
+
+            foreach ($validated['questions'] as $qIndex => $qData) {
+                $questionId = ! empty($qData['id']) && is_numeric($qData['id']) ? (int) $qData['id'] : null;
+
+                $question = $questionId ? TestQuestion::find($questionId) : null;
+                if (! $question || (int) $question->word_document_id !== (int) $doc->id) {
+                    $question = new TestQuestion([
+                        'word_document_id' => $doc->id,
+                        'scope' => 'document',
+                        'created_by' => $user->id,
+                    ]);
+                }
+
+                $question->question = $qData['question'];
+                $question->question_type = $qData['question_type'];
+                $question->marks = $qData['marks'];
+                $question->document_section_reference = $qData['document_section_reference'] ?? null;
+                $question->sort_order = $qIndex + 1;
+                $question->updated_by = $user->id;
+                $question->save();
+
+                $existingQuestionIds[] = $question->id;
+
+                $existingOptionIds = [];
+                foreach ($qData['options'] as $oIndex => $oData) {
+                    $optionId = ! empty($oData['id']) && is_numeric($oData['id']) ? (int) $oData['id'] : null;
+
+                    $option = $optionId ? TestOption::find($optionId) : null;
+                    if (! $option || (int) $option->test_question_id !== (int) $question->id) {
+                        $option = new TestOption(['test_question_id' => $question->id]);
+                    }
+
+                    $option->answer = $oData['answer'];
+                    $option->is_correct = (bool) $oData['is_correct'];
+                    $option->sort_order = $oIndex + 1;
+                    $option->save();
+
+                    $existingOptionIds[] = $option->id;
+                }
+
+                TestOption::where('test_question_id', $question->id)
+                    ->whereNotIn('id', $existingOptionIds)
+                    ->delete();
+            }
+
+            TestQuestion::where('word_document_id', $doc->id)
+                ->whereNotIn('id', $existingQuestionIds)
+                ->delete();
+        });
+
+        return response()->json([
+            'message' => 'Live Word test questions synchronized successfully.',
+            'questions' => $doc->questions()->with(['options', 'creator:id,name', 'updater:id,name'])->orderBy('sort_order')->get(),
+        ]);
+    }
+
     /**
      * @return array<string, mixed>
      */
     protected function serializeDoc(CompanyWordDocument $doc, $user, bool $detailed = false, array $lookups = []): array
     {
+        $canManage = $this->permissionService->canManage($user, $doc);
         $base = [
+            'id' => $doc->id,
             'uuid' => $doc->uuid,
             'title' => $doc->title,
             'description' => $doc->description,
@@ -252,9 +380,9 @@ class WordDocumentController extends Controller
             'owner' => $doc->owner ? ['id' => $doc->owner->id, 'name' => $doc->owner->name] : null,
             'can' => [
                 'view' => $this->permissionService->canView($user, $doc),
-                'edit' => $this->permissionService->canEdit($user, $doc),
+                'edit' => $canManage,
                 'download' => $this->permissionService->canDownload($user, $doc),
-                'manage' => $this->permissionService->canManage($user, $doc),
+                'manage' => $canManage,
                 'share' => $this->permissionService->canShare($user, $doc),
                 'delete' => $this->permissionService->canDelete($user, $doc),
             ],
@@ -263,6 +391,11 @@ class WordDocumentController extends Controller
 
         if ($detailed) {
             $base['content_html'] = $this->wordService->decryptHtml($doc);
+            $canViewQuestions = $user->can('test-question.view') || $canManage;
+            $base['questions'] = $canViewQuestions
+                ? $doc->questions()->with(['options', 'creator:id,name', 'updater:id,name'])->orderBy('sort_order')->get()->toArray()
+                : [];
+            $base['questions_count'] = count($base['questions']);
             $base['activities'] = $doc->activities->take(40)->map(static fn ($a): array => [
                 'id' => $a->id,
                 'user_name' => $a->user?->name ?? 'System',

@@ -3,6 +3,7 @@
 namespace App\Models\Training;
 
 use App\Models\CompanyDocument;
+use App\Models\DocumentIntelligence\CompanyWordDocument;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -17,6 +18,7 @@ class TestQuestion extends Model
     protected $fillable = [
         'test_id',
         'company_document_id',
+        'word_document_id',
         'training_id',
         'scope', // 'document', 'catalog', 'global'
         'document_section_reference',
@@ -66,6 +68,11 @@ class TestQuestion extends Model
     public function companyDocument(): BelongsTo
     {
         return $this->belongsTo(CompanyDocument::class, 'company_document_id');
+    }
+
+    public function wordDocument(): BelongsTo
+    {
+        return $this->belongsTo(CompanyWordDocument::class, 'word_document_id');
     }
 
     public function training(): BelongsTo

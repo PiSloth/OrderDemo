@@ -34,8 +34,14 @@ class WordDocumentPageController extends Controller
 
         return Inertia::render('DocumentIntelligence/WordEditor', [
             'docUuid' => $doc->uuid,
-            'canEdit' => $this->permissionService->canEdit($user, $doc),
+            'canEdit' => $canManage,
             'canManage' => $canManage,
+            'questionPermissions' => [
+                'view' => (bool) $user?->can('test-question.view'),
+                'create' => (bool) $user?->can('test-question.create'),
+                'update' => (bool) $user?->can('test-question.update'),
+                'delete' => (bool) $user?->can('test-question.delete'),
+            ],
             'folders' => $this->folderService->listForUser($user),
             'departments' => Department::orderBy('name')->get(['id', 'name']),
             'users' => User::where(fn ($q) => $q->where('suspended', false)->orWhereNull('suspended'))->orderBy('name')->get(['id', 'name', 'email']),

@@ -13,9 +13,13 @@ use App\DocumentIntelligence\WordDocs\WordDocumentService;
 use App\Http\Controllers\Controller;
 use App\Models\CompanyDocument;
 use App\Models\CompanyDocumentRevision;
+use App\Models\DocumentIntelligence\CompanyWordDocumentPermission;
+use App\Models\Training\TestQuestion;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DocumentController extends Controller
@@ -398,19 +402,70 @@ class DocumentController extends Controller
         }
 
         if (in_array($ext, ['docx', 'txt'], true)) {
+            $replaceSource = $request->boolean('replace_source', false);
+
+            if ($replaceSource && ! $this->permissionService->canManage($user, $doc)) {
+                abort(403, 'You need manage permission to convert and replace this Word file.');
+            }
+
             $html = $this->previewDataService->parseDocFileToHtml($doc, $rev);
-            $wordDoc = $this->wordService->create($user, [
-                'title' => $doc->title . ' (Live)',
-                'description' => $doc->description,
-                'folder_id' => $doc->folder_id,
-                'department_id' => $doc->department_id,
-                'visibility' => $doc->visibility,
-                'content_html' => $html,
-            ]);
+
+            $wordDoc = DB::transaction(function () use ($user, $doc, $html, $replaceSource) {
+                $created = $this->wordService->create($user, [
+                    'title' => $replaceSource ? $doc->title : ($doc->title . ' (Live)'),
+                    'description' => $doc->description,
+                    'folder_id' => $doc->folder_id,
+                    'department_id' => $doc->department_id,
+                    'visibility' => $doc->visibility,
+                    'content_html' => $html,
+                    'ai_enabled' => true,
+                    'is_encrypted' => false,
+                ]);
+
+                if ($replaceSource) {
+                    // Copy document permissions to Live Word
+                    foreach ($doc->permissions as $perm) {
+                        CompanyWordDocumentPermission::create([
+                            'word_document_id' => $created->id,
+                            'grantee_type' => $perm->grantee_type,
+                            'grantee_id' => (int) $perm->grantee_id,
+                            'can_view' => (bool) $perm->can_view,
+                            'can_edit' => (bool) $perm->can_manage,
+                            'can_download' => (bool) $perm->can_download,
+                            'can_manage' => (bool) $perm->can_manage,
+                            'granted_by' => $perm->granted_by ?: $user->id,
+                        ]);
+                    }
+
+                    // Carry over any linked test questions
+                    TestQuestion::query()
+                        ->where('company_document_id', $doc->id)
+                        ->whereNull('word_document_id')
+                        ->update(['word_document_id' => $created->id]);
+
+                    // Remove disk files and soft-delete source CompanyDocument to prevent duplicates
+                    foreach ($doc->revisions as $revision) {
+                        if ($revision->storage_path) {
+                            $disk = $revision->storage_disk ?: (string) config('document_intelligence.storage_disk', 'documents_private');
+                            if (Storage::disk($disk)->exists($revision->storage_path)) {
+                                Storage::disk($disk)->delete($revision->storage_path);
+                            }
+                        }
+                    }
+
+                    CompanyDocument::withoutSyncingToSearch(function () use ($doc, $user): void {
+                        $doc->forceFill(['updated_by' => $user->id])->save();
+                        $doc->delete();
+                    });
+                }
+
+                return $created;
+            });
 
             return response()->json([
                 'type' => 'word',
                 'uuid' => $wordDoc->uuid,
+                'replaced' => $replaceSource,
                 'url' => "/document-intelligence/docs/{$wordDoc->uuid}",
             ], 201);
         }

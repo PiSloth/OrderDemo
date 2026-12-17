@@ -5,6 +5,7 @@ import toast, { Toaster } from 'react-hot-toast';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
+    AlertTriangle,
     ArrowLeft,
     Download,
     Edit3,
@@ -56,6 +57,7 @@ export default function Show({
     const [isLiveEditing, setIsLiveEditing] = useState(false);
     const [savingVersion, setSavingVersion] = useState(false);
     const [convertingLive, setConvertingLive] = useState(false);
+    const [showConvertWordModal, setShowConvertWordModal] = useState(false);
     const univerViewerRef = useRef(null);
     const [summaryMode, setSummaryMode] = useState('short');
     const [summaryResult, setSummaryResult] = useState(null);
@@ -198,17 +200,26 @@ export default function Show({
     const isWordOrTxt = ['docx', 'txt'].includes(ext);
     const isFullPageViewer = isExcel || isWordOrTxt || isPdf;
 
-    const handleOpenAsLiveCopy = async () => {
+    const handleOpenAsLiveCopy = async (replaceSource = false) => {
         if (convertingLive) return;
         setConvertingLive(true);
         try {
-            const res = await axios.post(`/api/v1/di/documents/${doc.uuid}/open-as-live`);
+            const res = await axios.post(`/api/v1/di/documents/${doc.uuid}/open-as-live`, {
+                replace_source: replaceSource,
+            });
             if (res.data?.url) {
-                toast.success(isExcel ? 'Opened as Live Knowledge Sheet!' : 'Opened as Live Word Document!');
+                setShowConvertWordModal(false);
+                toast.success(
+                    isExcel
+                        ? 'Opened as Live Knowledge Sheet!'
+                        : replaceSource
+                          ? 'Converted to Live Word (MySQL) with no duplicate file!'
+                          : 'Opened as Live Word Document!'
+                );
                 router.visit(res.data.url);
             }
         } catch (err) {
-            toast.error(err?.response?.data?.message || 'Unable to create live copy.');
+            toast.error(err?.response?.data?.message || 'Unable to convert to live document.');
         } finally {
             setConvertingLive(false);
         }
@@ -273,8 +284,22 @@ export default function Show({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                            {/* Live Edit Controls (for uploaded Word/Excel only; gated by manage permission + per-file live_edit_enabled) */}
-                            {!isPdf && canManage &&
+                            {/* Word (.docx/.txt) Live Edit: Convert directly to MySQL Live Word (no duplicate) with compatibility warning */}
+                            {isWordOrTxt && canManage && (
+                                <button
+                                    type="button"
+                                    disabled={convertingLive}
+                                    onClick={() => setShowConvertWordModal(true)}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+                                    title="Convert to MySQL Live Word for full editing (replaces uploaded file with no duplicate)"
+                                >
+                                    <Edit3 className="h-3.5 w-3.5" />
+                                    <span>Edit Live</span>
+                                </button>
+                            )}
+
+                            {/* Excel Live Edit Controls (Univer Sheets, gated by manage permission + per-file live_edit_enabled) */}
+                            {isExcel && canManage &&
                                 (doc.live_edit_enabled ? (
                                     isLiveEditing ? (
                                         <>
@@ -318,16 +343,16 @@ export default function Show({
                                     </button>
                                 ))}
 
-                            {!isPdf && canUpload && (
+                            {isExcel && canUpload && (
                                 <button
                                     type="button"
                                     disabled={convertingLive}
-                                    onClick={handleOpenAsLiveCopy}
+                                    onClick={() => handleOpenAsLiveCopy(false)}
                                     className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-slate-700 px-2.5 py-1.5 hover:bg-stone-100 dark:hover:bg-slate-800 disabled:opacity-50"
                                     title="Create a collaborative auto-saving Live copy in Drive"
                                 >
                                     {convertingLive ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ExternalLink className="h-3.5 w-3.5 text-blue-600" />}
-                                    <span className="hidden md:inline">{isExcel ? 'Copy to Live Sheet' : 'Copy to Live Word'}</span>
+                                    <span className="hidden md:inline">Copy to Live Sheet</span>
                                 </button>
                             )}
 
@@ -403,6 +428,80 @@ export default function Show({
                         )}
                     </div>
                 </div>
+
+                {/* Compatibility Warning Modal before converting uploaded .docx to MySQL Live Word */}
+                {showConvertWordModal && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]">
+                        <div className="w-full max-w-md rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden">
+                            <div className="flex items-start gap-3 border-b border-stone-200 dark:border-slate-800 bg-amber-50/70 dark:bg-amber-950/30 px-5 py-4">
+                                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400">
+                                    <AlertTriangle className="h-5 w-5" />
+                                </div>
+                                <div>
+                                    <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                        Convert to Live Word (Compatible Style)
+                                    </h3>
+                                    <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                                        Please review before switching this Word file to Live Edit.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="space-y-3 px-5 py-4 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                                <p>
+                                    Converting <strong className="text-slate-900 dark:text-white">{doc.title}</strong> to{' '}
+                                    <strong className="text-blue-600 dark:text-blue-400">Live Word (MySQL)</strong> enables
+                                    auto-save, inline image &amp; table editing, Test Questions, and instant AI search.
+                                </p>
+                                <div className="rounded-xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-950/20 p-3 space-y-1.5">
+                                    <p className="font-semibold text-amber-800 dark:text-amber-300">What may change:</p>
+                                    <ul className="list-disc pl-4 space-y-1 text-[11px] text-amber-900/80 dark:text-amber-200/90">
+                                        <li>
+                                            Complex Microsoft Word layouts (multi-column pages, headers/footers, custom margins,
+                                            or floating shapes) will be adjusted to <strong>Live Word compatible styles</strong>.
+                                        </li>
+                                        <li>
+                                            Text, headings, tables, and embedded images are preserved.
+                                        </li>
+                                        <li>
+                                            To avoid duplicate files and save storage, the uploaded <code>.{ext}</code> file will
+                                            be replaced by the new Live Word document.
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+
+                            <div className="flex items-center justify-end gap-2 border-t border-stone-200 dark:border-slate-800 bg-stone-50/70 dark:bg-slate-900/80 px-5 py-3 text-xs">
+                                <button
+                                    type="button"
+                                    disabled={convertingLive}
+                                    onClick={() => setShowConvertWordModal(false)}
+                                    className="rounded-lg border border-stone-200 dark:border-slate-700 px-3 py-1.5 font-medium text-slate-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800 disabled:opacity-50"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={convertingLive}
+                                    onClick={() => handleOpenAsLiveCopy(true)}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-1.5 font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+                                >
+                                    {convertingLive ? (
+                                        <>
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                            <span>Converting...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Edit3 className="h-3.5 w-3.5" />
+                                            <span>Convert &amp; Edit Live</span>
+                                        </>
+                                    )}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
         );
     }

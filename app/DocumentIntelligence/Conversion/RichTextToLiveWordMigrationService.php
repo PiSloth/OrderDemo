@@ -204,6 +204,12 @@ class RichTextToLiveWordMigrationService
                     'created_at' => now(),
                 ]);
 
+                // Carry over any existing Test Questions linked to the source CompanyDocument
+                \App\Models\Training\TestQuestion::query()
+                    ->where('company_document_id', $document->id)
+                    ->whereNull('word_document_id')
+                    ->update(['word_document_id' => $wordDoc->id]);
+
                 if ($archiveSource) {
                     // Clean up any previously generated .docx files on disk if this doc was converted before
                     foreach ($document->revisions as $rev) {

@@ -9,12 +9,31 @@ import Placeholder from '@tiptap/extension-placeholder';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import { Color, TextStyle } from '@tiptap/extension-text-style';
 import Image from '@tiptap/extension-image';
+
+const ResizableImage = Image.extend({
+    draggable: true,
+    addAttributes() {
+        return {
+            ...this.parent?.(),
+            width: {
+                default: null,
+                parseHTML: (element) => element.style?.width || element.getAttribute('width') || null,
+                renderHTML: (attributes) => {
+                    if (!attributes.width) return {};
+                    return { style: `width: ${attributes.width};` };
+                },
+            },
+        };
+    },
+});
 import {
     AlignCenter,
     AlignJustify,
     AlignLeft,
     AlignRight,
+    ArrowDown,
     ArrowLeft,
+    ArrowUp,
     Bold,
     CheckCircle2,
     Columns3,
@@ -23,6 +42,7 @@ import {
     Heading1,
     Heading2,
     Heading3,
+    HelpCircle,
     History,
     ImagePlus,
     Info,
@@ -37,8 +57,10 @@ import {
     Printer,
     Quote,
     Redo2,
+    RefreshCw,
     Rows3,
     Save,
+    Scissors,
     Shield,
     Strikethrough,
     Table as TableIcon,
@@ -50,6 +72,7 @@ import {
 import AppAsideBar from '../../components/navigation/AppAsideBar';
 import WordInfoDrawer from '../../components/documentIntelligence/WordInfoDrawer';
 import DocumentUnlockScreen from '../../components/documentIntelligence/DocumentUnlockScreen';
+import DocumentQuestionStudio from '../../components/Document/DocumentQuestionStudio';
 import {
     decryptStringWithDek,
     E2EE_MODE,
@@ -83,13 +106,19 @@ function ToolbarBtn({ active = false, disabled = false, onClick, title, children
 
 export default function WordEditor({
     docUuid,
-    canEdit = false,
+    canEdit: rawCanEdit = false,
     canManage = false,
+    questionPermissions = {},
     folders: initialFolders = [],
     departments = [],
     users = [],
     roles = [],
 }) {
+    const canEdit = Boolean(rawCanEdit && canManage);
+    const canViewQuestions = Boolean(questionPermissions?.view || canManage);
+    const canCreateQuestions = Boolean(questionPermissions?.create);
+    const canUpdateQuestions = Boolean(questionPermissions?.update);
+    const canDeleteQuestions = Boolean(questionPermissions?.delete);
     const [doc, setDoc] = useState(null);
     const [folders, setFolders] = useState(initialFolders);
     const [loading, setLoading] = useState(true);
@@ -108,6 +137,8 @@ export default function WordEditor({
     const [savingShare, setSavingShare] = useState(false);
     const [unlockedDek, setUnlockedDek] = useState(null);
     const [uploadingImage, setUploadingImage] = useState(false);
+    const [questions, setQuestions] = useState([]);
+    const [questionStudioOpen, setQuestionStudioOpen] = useState(false);
 
     const saveTimerRef = useRef(null);
     const titleRef = useRef('');
@@ -116,9 +147,10 @@ export default function WordEditor({
     const docModeRef = useRef('none');
     const isHydratingRef = useRef(true);
     const imageInputRef = useRef(null);
+    const replaceImageInputRef = useRef(null);
     const editorInstanceRef = useRef(null);
 
-    const uploadAndInsertImage = useCallback(async (file) => {
+    const uploadAndInsertImage = useCallback(async (file, replaceSelected = false) => {
         if (!file || !canEdit) return;
         setUploadingImage(true);
         try {
@@ -129,8 +161,17 @@ export default function WordEditor({
             });
             const url = res.data?.url;
             if (url && editorInstanceRef.current) {
-                editorInstanceRef.current.chain().focus().setImage({ src: url, alt: file.name || 'image' }).run();
-                toast.success('Image inserted.');
+                if (replaceSelected && editorInstanceRef.current.isActive('image')) {
+                    editorInstanceRef.current
+                        .chain()
+                        .focus()
+                        .updateAttributes('image', { src: url, alt: file.name || 'image' })
+                        .run();
+                    toast.success('Image replaced.');
+                } else {
+                    editorInstanceRef.current.chain().focus().setImage({ src: url, alt: file.name || 'image' }).run();
+                    toast.success('Image inserted.');
+                }
             }
         } catch (err) {
             toast.error(err?.response?.data?.message || 'Image upload failed.');
@@ -138,6 +179,51 @@ export default function WordEditor({
             setUploadingImage(false);
         }
     }, [canEdit]);
+
+    const handleMoveSelectedImage = useCallback((direction) => {
+        const ed = editorInstanceRef.current;
+        if (!ed || !ed.isActive('image')) return;
+        const { state, view } = ed;
+        const { selection } = state;
+        const pos = selection.from;
+        const node = state.doc.nodeAt(pos);
+        if (!node || node.type.name !== 'image') return;
+
+        const $pos = state.doc.resolve(pos);
+        const index = $pos.index($pos.depth);
+        const parent = $pos.parent;
+
+        if (direction === 'up' && index > 0) {
+            const prevNode = parent.child(index - 1);
+            const targetPos = pos - prevNode.nodeSize;
+            const tr = state.tr
+                .delete(pos, pos + node.nodeSize)
+                .insert(targetPos, node);
+            view.dispatch(tr.scrollIntoView());
+            ed.commands.setNodeSelection(targetPos);
+        } else if (direction === 'down' && index < parent.childCount - 1) {
+            const nextNode = parent.child(index + 1);
+            const insertPos = pos + nextNode.nodeSize;
+            const tr = state.tr
+                .delete(pos, pos + node.nodeSize)
+                .insert(insertPos, node);
+            view.dispatch(tr.scrollIntoView());
+            ed.commands.setNodeSelection(insertPos);
+        }
+    }, []);
+
+    const handleCutSelectedImage = useCallback(async () => {
+        const ed = editorInstanceRef.current;
+        if (!ed || !ed.isActive('image')) return;
+        const attrs = ed.getAttributes('image');
+        try {
+            if (attrs?.src && navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(attrs.src);
+            }
+        } catch {}
+        ed.chain().focus().deleteSelection().run();
+        toast.success('Image cut (removed from document).');
+    }, []);
 
     const isE2ee = doc?.encryption_mode === E2EE_MODE;
     const isLocked = isE2ee && !unlockedDek;
@@ -222,11 +308,11 @@ export default function WordEditor({
             TableRow,
             TableHeader,
             TableCell,
-            Image.configure({
+            ResizableImage.configure({
                 inline: false,
                 allowBase64: true,
                 HTMLAttributes: {
-                    class: 'max-w-full h-auto rounded-lg my-3 border border-stone-200 dark:border-slate-700',
+                    class: 'max-w-full h-auto rounded-lg my-3 border border-stone-200 dark:border-slate-700 cursor-pointer transition-all',
                 },
             }),
             Placeholder.configure({
@@ -236,7 +322,7 @@ export default function WordEditor({
         content: '',
         editorProps: {
             attributes: {
-                class: 'word-doc-editor focus:outline-none min-h-[820px] prose prose-slate dark:prose-invert max-w-none',
+                class: 'word-doc-editor focus:outline-none min-h-[820px] prose prose-slate dark:prose-invert max-w-none [&_.ProseMirror-selectednode]:ring-2 [&_.ProseMirror-selectednode]:ring-blue-500 [&_.ProseMirror-selectednode]:ring-offset-2',
             },
             handlePaste: (view, event) => {
                 if (!canEdit) return false;
@@ -275,6 +361,7 @@ export default function WordEditor({
                 titleRef.current = data.title || 'Untitled Document';
                 setWordCount(data.word_count ?? 0);
                 setActivities(data.activities || []);
+                setQuestions(Array.isArray(data.questions) ? data.questions : []);
                 setVisibility(data.visibility || 'department');
                 setGrants(data.permissions || []);
                 setLastSavedAt(data.updated_at);
@@ -480,6 +567,24 @@ export default function WordEditor({
                             >
                                 <Lock className="h-3.5 w-3.5" />
                                 <span>Lock</span>
+                            </button>
+                        )}
+                        {canViewQuestions && !isLocked && (
+                            <button
+                                type="button"
+                                onClick={() => setQuestionStudioOpen(true)}
+                                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-medium transition-colors ${
+                                    questions.length > 0
+                                        ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50/80 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/25'
+                                        : 'border-stone-200 dark:border-slate-700 hover:bg-stone-100 dark:hover:bg-slate-800'
+                                }`}
+                                title="Review or create test questions side-by-side with this document"
+                            >
+                                <HelpCircle className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                                <span className="hidden sm:inline">Test Questions</span>
+                                <span className="rounded-full bg-indigo-600 text-white px-1.5 py-0.5 text-[10px] font-bold leading-none">
+                                    {questions.length}
+                                </span>
                             </button>
                         )}
                         {canDownload && !isE2ee && (
@@ -727,12 +832,78 @@ export default function WordEditor({
                                     if (file) uploadAndInsertImage(file);
                                 }}
                             />
+                            <input
+                                ref={replaceImageInputRef}
+                                type="file"
+                                accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+                                className="hidden"
+                                onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (file) uploadAndInsertImage(file, true);
+                                }}
+                            />
                             <ToolbarBtn
                                 title="Insert 3x3 Table"
                                 onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
                             >
                                 <TableIcon className="h-3.5 w-3.5" />
                             </ToolbarBtn>
+
+                            {editor.isActive('image') && (
+                                <>
+                                    <span className="mx-1 h-4 w-px bg-stone-200 dark:bg-slate-700" />
+                                    <span className="text-[10px] font-semibold uppercase tracking-wide text-blue-600 dark:text-blue-400 px-1">
+                                        Image:
+                                    </span>
+                                    {['25%', '50%', '75%', '100%'].map((w) => (
+                                        <button
+                                            key={w}
+                                            type="button"
+                                            title={`Set image width to ${w}`}
+                                            onClick={() => editor.chain().focus().updateAttributes('image', { width: w }).run()}
+                                            className={`h-6 px-1.5 rounded text-[10px] font-medium transition-colors ${
+                                                editor.getAttributes('image')?.width === w
+                                                    ? 'bg-blue-600 text-white'
+                                                    : 'text-slate-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'
+                                            }`}
+                                        >
+                                            {w}
+                                        </button>
+                                    ))}
+                                    <ToolbarBtn
+                                        title="Replace Selected Image"
+                                        disabled={uploadingImage}
+                                        onClick={() => replaceImageInputRef.current?.click()}
+                                    >
+                                        <RefreshCw className="h-3.5 w-3.5 text-blue-600" />
+                                    </ToolbarBtn>
+                                    <ToolbarBtn
+                                        title="Move Image Up"
+                                        onClick={() => handleMoveSelectedImage('up')}
+                                    >
+                                        <ArrowUp className="h-3.5 w-3.5 text-slate-600 dark:text-slate-300" />
+                                    </ToolbarBtn>
+                                    <ToolbarBtn
+                                        title="Move Image Down"
+                                        onClick={() => handleMoveSelectedImage('down')}
+                                    >
+                                        <ArrowDown className="h-3.5 w-3.5 text-slate-600 dark:text-slate-300" />
+                                    </ToolbarBtn>
+                                    <ToolbarBtn
+                                        title="Cut Image"
+                                        onClick={handleCutSelectedImage}
+                                    >
+                                        <Scissors className="h-3.5 w-3.5 text-amber-600" />
+                                    </ToolbarBtn>
+                                    <ToolbarBtn
+                                        title="Delete Image"
+                                        onClick={() => editor.chain().focus().deleteSelection().run()}
+                                    >
+                                        <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                                    </ToolbarBtn>
+                                </>
+                            )}
 
                             {editor.isActive('table') && (
                                 <>
@@ -777,7 +948,7 @@ export default function WordEditor({
                                 onUnlocked={handleUnlocked}
                             />
                         ) : (
-                            <div className="mx-auto w-full max-w-[816px] min-h-[1056px] rounded-sm border border-stone-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-8 py-10 sm:px-16 sm:py-14 shadow-sm print:border-0 print:shadow-none print:px-0 print:py-0">
+                            <div className="mx-auto w-full max-w-[816px] shrink-0 h-auto min-h-[1056px] mb-10 rounded-sm border border-stone-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-8 py-10 sm:px-16 sm:py-14 shadow-sm print:border-0 print:shadow-none print:px-0 print:py-0">
                                 <EditorContent editor={editor} />
                             </div>
                         )}
@@ -963,6 +1134,28 @@ export default function WordEditor({
                         </div>
                     </form>
                 </div>
+            )}
+
+            {canViewQuestions && doc && !isLocked && (
+                <DocumentQuestionStudio
+                    open={questionStudioOpen}
+                    onClose={() => setQuestionStudioOpen(false)}
+                    document={{
+                        id: doc.id,
+                        title: title || doc.title,
+                        body: htmlRef.current || doc.content_html || '',
+                        department: doc.department,
+                        type: { name: 'Live Word SOP' },
+                        questions,
+                    }}
+                    syncUrl={`/api/v1/di/word-docs/${doc.uuid}/questions/sync`}
+                    canCreate={canCreateQuestions}
+                    canUpdate={canUpdateQuestions}
+                    canDelete={canDeleteQuestions}
+                    onQuestionsUpdated={(updatedQuestions) => {
+                        setQuestions(updatedQuestions || []);
+                    }}
+                />
             )}
         </div>
     );

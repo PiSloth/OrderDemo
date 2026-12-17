@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\DocumentIntelligence;
 use App\DocumentIntelligence\Documents\DocumentFolderService;
 use App\DocumentIntelligence\Documents\DocumentPermissionService;
 use App\Http\Controllers\Controller;
+use App\Models\DocumentIntelligence\CompanyDocumentFolder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -39,5 +40,24 @@ class DocumentFolderController extends Controller
         $folder = $this->folderService->create($request->user(), $validated);
 
         return response()->json(['data' => $folder], 201);
+    }
+
+    public function update(Request $request, CompanyDocumentFolder $folder): JsonResponse
+    {
+        $user = $request->user();
+        if (! $this->folderService->canRename($user, $folder)) {
+            abort(403, 'You do not have permission to rename this folder.');
+        }
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:160'],
+        ]);
+
+        $updated = $this->folderService->rename($user, $folder, $validated['name']);
+
+        return response()->json([
+            'message' => 'Folder renamed.',
+            'data' => $updated,
+        ]);
     }
 }

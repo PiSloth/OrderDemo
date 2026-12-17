@@ -156,6 +156,9 @@ Route::prefix('v1/di')
             ->name('folders.index');
         Route::post('/folders', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentFolderController::class, 'store'])
             ->name('folders.store');
+        Route::patch('/folders/{folder}', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentFolderController::class, 'update'])
+            ->whereNumber('folder')
+            ->name('folders.update');
 
         Route::get('/documents', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'index'])
             ->name('documents.index');
@@ -241,6 +244,12 @@ Route::prefix('v1/di')
         Route::get('/word-docs/{uuid}/export-docx', [\App\Http\Controllers\Api\DocumentIntelligence\WordDocumentController::class, 'exportDocx'])
             ->whereUuid('uuid')
             ->name('word-docs.export-docx');
+        Route::get('/word-docs/{uuid}/questions', [\App\Http\Controllers\Api\DocumentIntelligence\WordDocumentController::class, 'questions'])
+            ->whereUuid('uuid')
+            ->name('word-docs.questions.index');
+        Route::put('/word-docs/{uuid}/questions/sync', [\App\Http\Controllers\Api\DocumentIntelligence\WordDocumentController::class, 'syncQuestions'])
+            ->whereUuid('uuid')
+            ->name('word-docs.questions.sync');
         Route::delete('/word-docs/{uuid}', [\App\Http\Controllers\Api\DocumentIntelligence\WordDocumentController::class, 'destroy'])
             ->whereUuid('uuid')
             ->name('word-docs.destroy');

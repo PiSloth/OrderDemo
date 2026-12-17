@@ -4,7 +4,11 @@ namespace App\DocumentIntelligence\Preview;
 
 use App\Models\CompanyDocument;
 use App\Models\CompanyDocumentRevision;
+use DOMDocument;
+use DOMElement;
+use DOMXPath;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use SimpleXMLElement;
 use ZipArchive;
 
@@ -1086,10 +1090,27 @@ class DocumentPreviewDataService
     }
 
     /**
-     * Convert an uploaded .docx or .txt file into clean HTML for Live Word Document creation.
+     * Convert an uploaded .docx or .txt file into rich HTML (headings, inline styles, lists, tables, and embedded images)
+     * for Live Word Document creation.
      */
     public function parseDocFileToHtml(CompanyDocument $document, CompanyDocumentRevision $revision): string
     {
+        $ext = strtolower((string) $revision->file_extension);
+        $disk = $revision->storage_disk ?: (string) config('document_intelligence.storage_disk', 'documents_private');
+
+        if (! $revision->storage_path || ! Storage::disk($disk)->exists($revision->storage_path)) {
+            return '<h1>' . e($document->title) . '</h1><p></p>';
+        }
+
+        $realPath = Storage::disk($disk)->path($revision->storage_path);
+
+        if ($ext === 'docx') {
+            $richHtml = $this->parseDocxToRichHtml($realPath);
+            if ($richHtml !== '') {
+                return $richHtml;
+            }
+        }
+
         $payload = $this->buildPreviewPayload($document, $revision);
         if (($payload['mode'] ?? '') !== 'doc') {
             return '<h1>' . e($document->title) . '</h1><p></p>';
@@ -1107,6 +1128,309 @@ class DocumentPreviewDataService
         }
 
         return $html !== '' ? $html : '<h1>' . e($document->title) . '</h1><p></p>';
+    }
+
+    /**
+     * Parse an OOXML .docx archive into TipTap-compatible HTML, extracting embedded images to public storage.
+     */
+    protected function parseDocxToRichHtml(string $path): string
+    {
+        $zip = new ZipArchive;
+        if ($zip->open($path) !== true) {
+            return '';
+        }
+
+        try {
+            $docXml = $zip->getFromName('word/document.xml');
+            if (! is_string($docXml) || trim($docXml) === '') {
+                return '';
+            }
+
+            // Build relationship map (rId -> target & type) for images and hyperlinks
+            $rels = [];
+            $relsXml = $zip->getFromName('word/_rels/document.xml.rels');
+            if (is_string($relsXml) && $relsXml !== '') {
+                $rXml = @simplexml_load_string($relsXml);
+                if ($rXml instanceof SimpleXMLElement) {
+                    foreach ($rXml->Relationship as $rel) {
+                        $attrs = $rel->attributes();
+                        $rels[(string) $attrs['Id']] = [
+                            'target' => (string) $attrs['Target'],
+                            'type' => (string) $attrs['Type'],
+                        ];
+                    }
+                }
+            }
+
+            $dom = new DOMDocument;
+            $prev = libxml_use_internal_errors(true);
+            $loaded = $dom->loadXML($docXml, LIBXML_NONET);
+            libxml_clear_errors();
+            libxml_use_internal_errors($prev);
+
+            if (! $loaded) {
+                return '';
+            }
+
+            $xpath = new DOMXPath($dom);
+            $xpath->registerNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main');
+            $xpath->registerNamespace('r', 'http://schemas.openxmlformats.org/officeDocument/2006/relationships');
+            $xpath->registerNamespace('a', 'http://schemas.openxmlformats.org/drawingml/2006/main');
+            $xpath->registerNamespace('wp', 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing');
+
+            $bodyNode = $xpath->query('//w:body')->item(0);
+            if (! $bodyNode instanceof DOMElement) {
+                return '';
+            }
+
+            $uploadedMediaCache = [];
+            $html = '';
+            $inList = false;
+
+            foreach ($bodyNode->childNodes as $child) {
+                if (! $child instanceof DOMElement) {
+                    continue;
+                }
+
+                $localName = $child->localName;
+
+                if ($localName === 'p') {
+                    $hasNumPr = ($xpath->query('./w:pPr/w:numPr', $child)?->length ?? 0) > 0;
+                    $paraHtml = $this->renderDocxParagraphToHtml($child, $xpath, $zip, $rels, $uploadedMediaCache, $hasNumPr);
+
+                    if ($hasNumPr) {
+                        if (! $inList) {
+                            $html .= '<ul>';
+                            $inList = true;
+                        }
+                        $html .= $paraHtml;
+                    } else {
+                        if ($inList) {
+                            $html .= '</ul>';
+                            $inList = false;
+                        }
+                        $html .= $paraHtml;
+                    }
+                } elseif ($localName === 'tbl') {
+                    if ($inList) {
+                        $html .= '</ul>';
+                        $inList = false;
+                    }
+                    $html .= $this->renderDocxTableToHtml($child, $xpath, $zip, $rels, $uploadedMediaCache);
+                }
+            }
+
+            if ($inList) {
+                $html .= '</ul>';
+            }
+
+            return trim($html);
+        } finally {
+            $zip->close();
+        }
+    }
+
+    /**
+     * @param  array<string, array{target: string, type: string}>  $rels
+     * @param  array<string, string>  $uploadedMediaCache
+     */
+    protected function renderDocxParagraphToHtml(
+        DOMElement $pNode,
+        DOMXPath $xpath,
+        ZipArchive $zip,
+        array $rels,
+        array &$uploadedMediaCache,
+        bool $asListItem = false
+    ): string {
+        $styleVal = (string) ($xpath->query('./w:pPr/w:pStyle/@w:val', $pNode)?->item(0)?->nodeValue ?? '');
+        $jcVal = strtolower((string) ($xpath->query('./w:pPr/w:jc/@w:val', $pNode)?->item(0)?->nodeValue ?? ''));
+
+        $tag = 'p';
+        if ($asListItem) {
+            $tag = 'li';
+        } elseif (preg_match('/^(Heading|Title)1?$/i', $styleVal)) {
+            $tag = 'h1';
+        } elseif (preg_match('/^Heading2$/i', $styleVal)) {
+            $tag = 'h2';
+        } elseif (preg_match('/^Heading[3-6]$/i', $styleVal)) {
+            $tag = 'h3';
+        }
+
+        $alignMap = ['center' => 'center', 'right' => 'right', 'both' => 'justify', 'justify' => 'justify'];
+        $styleAttr = isset($alignMap[$jcVal]) ? ' style="text-align: ' . $alignMap[$jcVal] . ';"' : '';
+
+        $innerHtml = '';
+        $imagesHtml = '';
+
+        foreach ($pNode->childNodes as $child) {
+            if (! $child instanceof DOMElement) {
+                continue;
+            }
+
+            if ($child->localName === 'hyperlink') {
+                $rId = (string) $child->getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+                $href = $rels[$rId]['target'] ?? '';
+                $linkInner = '';
+                foreach ($child->childNodes as $rNode) {
+                    if ($rNode instanceof DOMElement && $rNode->localName === 'r') {
+                        $linkInner .= $this->renderDocxRunToHtml($rNode, $xpath, $zip, $rels, $uploadedMediaCache, $imagesHtml);
+                    }
+                }
+                if ($href !== '' && preg_match('/^https?:\/\//i', $href)) {
+                    $innerHtml .= '<a href="' . e($href) . '">' . $linkInner . '</a>';
+                } else {
+                    $innerHtml .= $linkInner;
+                }
+            } elseif ($child->localName === 'r') {
+                $innerHtml .= $this->renderDocxRunToHtml($child, $xpath, $zip, $rels, $uploadedMediaCache, $imagesHtml);
+            }
+        }
+
+        $out = '';
+        if (trim(strip_tags($innerHtml)) !== '' || $imagesHtml === '') {
+            $out .= "<{$tag}{$styleAttr}>{$innerHtml}</{$tag}>";
+        }
+        if ($imagesHtml !== '') {
+            $out .= $imagesHtml;
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, array{target: string, type: string}>  $rels
+     * @param  array<string, string>  $uploadedMediaCache
+     */
+    protected function renderDocxRunToHtml(
+        DOMElement $rNode,
+        DOMXPath $xpath,
+        ZipArchive $zip,
+        array $rels,
+        array &$uploadedMediaCache,
+        string &$imagesHtml
+    ): string {
+        // Extract any embedded images (<w:drawing>...<a:blip r:embed="rIdX"/>)
+        foreach ($xpath->query('.//a:blip', $rNode) ?: [] as $blip) {
+            if (! $blip instanceof DOMElement) {
+                continue;
+            }
+            $rId = (string) $blip->getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'embed');
+            if ($rId === '' || ! isset($rels[$rId])) {
+                continue;
+            }
+            $target = ltrim($rels[$rId]['target'], '/');
+            $zipPath = str_starts_with($target, 'word/') ? $target : ('word/' . $target);
+
+            if (! isset($uploadedMediaCache[$zipPath])) {
+                $binary = $zip->getFromName($zipPath);
+                if (is_string($binary) && $binary !== '') {
+                    $ext = strtolower(pathinfo($zipPath, PATHINFO_EXTENSION));
+                    if ($ext === 'jpeg') {
+                        $ext = 'jpg';
+                    }
+                    if (in_array($ext, ['png', 'jpg', 'gif', 'webp', 'svg'], true)) {
+                        $storedPath = 'company-documents/images/' . Str::uuid() . '.' . $ext;
+                        Storage::disk('public')->put($storedPath, $binary);
+                        $publicUrl = Storage::disk('public')->url($storedPath);
+                        $relPath = parse_url($publicUrl, PHP_URL_PATH) ?: ('/storage/' . $storedPath);
+                        $uploadedMediaCache[$zipPath] = $relPath;
+                    }
+                }
+            }
+
+            if (! empty($uploadedMediaCache[$zipPath])) {
+                $imagesHtml .= '<p><img src="' . e($uploadedMediaCache[$zipPath]) . '" alt="Imported image" /></p>';
+            }
+        }
+
+        $textParts = [];
+        foreach ($rNode->childNodes as $child) {
+            if (! $child instanceof DOMElement) {
+                continue;
+            }
+            if ($child->localName === 't') {
+                $textParts[] = e((string) $child->textContent);
+            } elseif ($child->localName === 'br') {
+                $textParts[] = '<br>';
+            } elseif ($child->localName === 'tab') {
+                $textParts[] = '&nbsp;&nbsp;&nbsp;&nbsp;';
+            }
+        }
+
+        $content = implode('', $textParts);
+        if ($content === '') {
+            return '';
+        }
+
+        $isBold = ($xpath->query('./w:rPr/w:b', $rNode)?->length ?? 0) > 0;
+        $isItalic = ($xpath->query('./w:rPr/w:i', $rNode)?->length ?? 0) > 0;
+        $isUnderline = ($xpath->query('./w:rPr/w:u', $rNode)?->length ?? 0) > 0;
+        $isStrike = ($xpath->query('./w:rPr/w:strike', $rNode)?->length ?? 0) > 0;
+        $colorHex = strtoupper(trim((string) ($xpath->query('./w:rPr/w:color/@w:val', $rNode)?->item(0)?->nodeValue ?? '')));
+
+        if ($isStrike) {
+            $content = "<s>{$content}</s>";
+        }
+        if ($isUnderline) {
+            $content = "<u>{$content}</u>";
+        }
+        if ($isItalic) {
+            $content = "<em>{$content}</em>";
+        }
+        if ($isBold) {
+            $content = "<strong>{$content}</strong>";
+        }
+        if (preg_match('/^[0-9A-F]{6}$/', $colorHex) && $colorHex !== '000000' && $colorHex !== 'AUTO') {
+            $content = '<span style="color: #' . $colorHex . ';">' . $content . '</span>';
+        }
+
+        return $content;
+    }
+
+    /**
+     * @param  array<string, array{target: string, type: string}>  $rels
+     * @param  array<string, string>  $uploadedMediaCache
+     */
+    protected function renderDocxTableToHtml(
+        DOMElement $tblNode,
+        DOMXPath $xpath,
+        ZipArchive $zip,
+        array $rels,
+        array &$uploadedMediaCache
+    ): string {
+        $rowsHtml = '';
+        $rowIndex = 0;
+
+        foreach ($xpath->query('./w:tr', $tblNode) ?: [] as $tr) {
+            if (! $tr instanceof DOMElement) {
+                continue;
+            }
+            $cellsHtml = '';
+            $cellTag = $rowIndex === 0 ? 'th' : 'td';
+
+            foreach ($xpath->query('./w:tc', $tr) ?: [] as $tc) {
+                if (! $tc instanceof DOMElement) {
+                    continue;
+                }
+                $colspan = (int) ($xpath->query('./w:tcPr/w:gridSpan/@w:val', $tc)?->item(0)?->nodeValue ?? 1);
+                $colspanAttr = $colspan > 1 ? ' colspan="' . $colspan . '"' : '';
+
+                $cellInner = '';
+                foreach ($xpath->query('./w:p', $tc) ?: [] as $pNode) {
+                    if ($pNode instanceof DOMElement) {
+                        $cellInner .= $this->renderDocxParagraphToHtml($pNode, $xpath, $zip, $rels, $uploadedMediaCache, false);
+                    }
+                }
+                $cellsHtml .= "<{$cellTag}{$colspanAttr}>{$cellInner}</{$cellTag}>";
+            }
+
+            if ($cellsHtml !== '') {
+                $rowsHtml .= "<tr>{$cellsHtml}</tr>";
+                $rowIndex++;
+            }
+        }
+
+        return $rowsHtml !== '' ? "<table><tbody>{$rowsHtml}</tbody></table>" : '';
     }
 
     protected function columnIndexToLetters(int $index): string
