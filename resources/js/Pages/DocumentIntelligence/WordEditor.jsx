@@ -72,6 +72,7 @@ import {
 import AppAsideBar from '../../components/navigation/AppAsideBar';
 import WordInfoDrawer from '../../components/documentIntelligence/WordInfoDrawer';
 import DocumentUnlockScreen from '../../components/documentIntelligence/DocumentUnlockScreen';
+import OnlyOfficeEditor from '../../components/documentIntelligence/OnlyOfficeEditor';
 import DocumentQuestionStudio from '../../components/Document/DocumentQuestionStudio';
 import {
     decryptStringWithDek,
@@ -108,6 +109,7 @@ export default function WordEditor({
     docUuid,
     canEdit: rawCanEdit = false,
     canManage = false,
+    onlyOfficeEnabled = false,
     questionPermissions = {},
     folders: initialFolders = [],
     departments = [],
@@ -139,6 +141,7 @@ export default function WordEditor({
     const [uploadingImage, setUploadingImage] = useState(false);
     const [questions, setQuestions] = useState([]);
     const [questionStudioOpen, setQuestionStudioOpen] = useState(false);
+    const [forceFallbackEditor, setForceFallbackEditor] = useState(false);
 
     const saveTimerRef = useRef(null);
     const titleRef = useRef('');
@@ -146,6 +149,7 @@ export default function WordEditor({
     const dekRef = useRef(null);
     const docModeRef = useRef('none');
     const isHydratingRef = useRef(true);
+    const useOnlyOfficeRef = useRef(false);
     const imageInputRef = useRef(null);
     const replaceImageInputRef = useRef(null);
     const editorInstanceRef = useRef(null);
@@ -228,6 +232,8 @@ export default function WordEditor({
     const isE2ee = doc?.encryption_mode === E2EE_MODE;
     const isLocked = isE2ee && !unlockedDek;
     const canDownload = Boolean(doc?.can?.download);
+    const useOnlyOffice = Boolean(onlyOfficeEnabled && !forceFallbackEditor && doc && !isE2ee);
+    useOnlyOfficeRef.current = useOnlyOffice;
 
     const updateWordCountFromText = useCallback((text) => {
         const trimmed = (text || '').trim();
@@ -261,11 +267,17 @@ export default function WordEditor({
                     });
                 }
 
-                const res = await axios.put(`/api/v1/di/word-docs/${docUuid}/autosave`, {
-                    title: (overrideTitle ?? titleRef.current).trim() || 'Untitled Document',
-                    content_html: contentToSend,
-                    word_count: plainWords,
-                });
+                const payload = useOnlyOfficeRef.current
+                    ? {
+                        title: (overrideTitle ?? titleRef.current).trim() || 'Untitled Document',
+                    }
+                    : {
+                        title: (overrideTitle ?? titleRef.current).trim() || 'Untitled Document',
+                        content_html: contentToSend,
+                        word_count: plainWords,
+                    };
+
+                const res = await axios.put(`/api/v1/di/word-docs/${docUuid}/autosave`, payload);
                 const updated = res.data?.data;
                 if (updated) {
                     setDoc(updated);
@@ -648,7 +660,7 @@ export default function WordEditor({
                                 <span>Share</span>
                             </button>
                         )}
-                        {canEdit && (
+                        {canEdit && !useOnlyOffice && (
                             <button
                                 type="button"
                                 onClick={() => persistNow()}
@@ -661,8 +673,8 @@ export default function WordEditor({
                     </div>
                 </header>
 
-                {/* Google Docs–style Formatting Toolbar */}
-                {canEdit && editor && !isLocked && (
+                {/* Google Docs–style Formatting Toolbar (TipTap fallback / E2EE mode) */}
+                {canEdit && editor && !isLocked && !useOnlyOffice && (
                     <div className="shrink-0 border-b border-stone-200/90 dark:border-slate-800 bg-[#EDF2FA] dark:bg-slate-900/90 px-3 py-1.5 flex flex-wrap items-center gap-1 print:hidden">
                         <div className="flex items-center gap-0.5 rounded-full bg-white dark:bg-slate-950 border border-stone-200/80 dark:border-slate-800 px-2 py-0.5 shadow-2xs flex-wrap">
                             <ToolbarBtn
@@ -934,25 +946,43 @@ export default function WordEditor({
 
                 {/* Document Page Canvas + Optional History Drawer */}
                 <div className="flex flex-1 min-h-0 overflow-hidden">
-                    <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-8 print:p-0 print:overflow-visible flex flex-col">
-                        {loading ? (
-                            <div className="flex h-full items-center justify-center text-xs text-slate-400">
-                                <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading Word document...
-                            </div>
-                        ) : isLocked ? (
-                            <DocumentUnlockScreen
-                                targetType="word"
-                                docUuid={doc.uuid}
-                                docTitle={doc.title}
-                                encryptionMetadata={doc.encryption_metadata}
-                                onUnlocked={handleUnlocked}
+                    {useOnlyOffice ? (
+                        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+                            <OnlyOfficeEditor
+                                type="word"
+                                uuid={doc.uuid}
+                                onStateChange={(st) => {
+                                    if (st === 'saved' || st === 'dirty' || st === 'error') {
+                                        setSaveState(st);
+                                        if (st === 'saved') {
+                                            setLastSavedAt(new Date().toISOString());
+                                        }
+                                    }
+                                }}
+                                onFallback={() => setForceFallbackEditor(true)}
                             />
-                        ) : (
-                            <div className="mx-auto w-full max-w-[816px] shrink-0 h-auto min-h-[1056px] mb-10 rounded-sm border border-stone-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-8 py-10 sm:px-16 sm:py-14 shadow-sm print:border-0 print:shadow-none print:px-0 print:py-0">
-                                <EditorContent editor={editor} />
-                            </div>
-                        )}
-                    </main>
+                        </main>
+                    ) : (
+                        <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-8 print:p-0 print:overflow-visible flex flex-col">
+                            {loading ? (
+                                <div className="flex h-full items-center justify-center text-xs text-slate-400">
+                                    <Loader2 className="h-5 w-5 animate-spin mr-2" /> Loading Word document...
+                                </div>
+                            ) : isLocked ? (
+                                <DocumentUnlockScreen
+                                    targetType="word"
+                                    docUuid={doc.uuid}
+                                    docTitle={doc.title}
+                                    encryptionMetadata={doc.encryption_metadata}
+                                    onUnlocked={handleUnlocked}
+                                />
+                            ) : (
+                                <div className="mx-auto w-full max-w-[816px] shrink-0 h-auto min-h-[1056px] mb-10 rounded-sm border border-stone-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-8 py-10 sm:px-16 sm:py-14 shadow-sm print:border-0 print:shadow-none print:px-0 print:py-0">
+                                    <EditorContent editor={editor} />
+                                </div>
+                            )}
+                        </main>
+                    )}
 
                     {showInfoDrawer && doc && (
                         <div className="print:hidden flex">

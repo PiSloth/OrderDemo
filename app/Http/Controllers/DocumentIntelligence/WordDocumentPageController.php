@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\DocumentIntelligence;
 
 use App\DocumentIntelligence\Documents\DocumentFolderService;
+use App\DocumentIntelligence\OnlyOffice\OnlyOfficeDocumentService;
 use App\DocumentIntelligence\WordDocs\WordDocumentPermissionService;
 use App\DocumentIntelligence\WordDocs\WordDocumentService;
 use App\Http\Controllers\Controller;
@@ -36,6 +37,7 @@ class WordDocumentPageController extends Controller
             'docUuid' => $doc->uuid,
             'canEdit' => $canManage,
             'canManage' => $canManage,
+            'onlyOfficeEnabled' => app(OnlyOfficeDocumentService::class)->canUseForWord($doc),
             'questionPermissions' => [
                 'view' => (bool) $user?->can('test-question.view'),
                 'create' => (bool) $user?->can('test-question.create'),

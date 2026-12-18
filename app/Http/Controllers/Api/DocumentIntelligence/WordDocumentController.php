@@ -186,7 +186,10 @@ class WordDocumentController extends Controller
         }
 
         $filename = preg_replace('/[^a-zA-Z0-9_-]/', '_', $doc->title) . '.docx';
-        $binary = $this->wordService->buildDocxBinary($doc);
+        $onlyOffice = app(\App\DocumentIntelligence\OnlyOffice\OnlyOfficeDocumentService::class);
+        $binary = ! empty($doc->onlyoffice_file_path) && $onlyOffice->canUseForWord($doc)
+            ? $onlyOffice->readWordBinary($doc)
+            : $this->wordService->buildDocxBinary($doc);
 
         return response($binary, 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

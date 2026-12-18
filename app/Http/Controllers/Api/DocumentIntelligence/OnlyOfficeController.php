@@ -1,0 +1,228 @@
+<?php
+
+namespace App\Http\Controllers\Api\DocumentIntelligence;
+
+use App\DocumentIntelligence\OnlyOffice\OnlyOfficeDocumentService;
+use App\DocumentIntelligence\OnlyOffice\OnlyOfficeJwtService;
+use App\DocumentIntelligence\Sheets\KnowledgeSheetService;
+use App\DocumentIntelligence\Sheets\SheetPermissionService;
+use App\DocumentIntelligence\WordDocs\WordDocumentPermissionService;
+use App\DocumentIntelligence\WordDocs\WordDocumentService;
+use App\Http\Controllers\Controller;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+class OnlyOfficeController extends Controller
+{
+    public function __construct(
+        protected OnlyOfficeDocumentService $onlyOfficeService,
+        protected OnlyOfficeJwtService $jwtService,
+        protected WordDocumentService $wordService,
+        protected WordDocumentPermissionService $wordPermissions,
+        protected KnowledgeSheetService $sheetService,
+        protected SheetPermissionService $sheetPermissions,
+    ) {}
+
+    /**
+     * Authenticated endpoint: return DocsAPI.DocEditor config for a Live Doc or Live Sheet.
+     */
+    public function config(Request $request, string $type, string $uuid): JsonResponse
+    {
+        if (! $this->onlyOfficeService->isEnabled()) {
+            return response()->json([
+                'enabled' => false,
+                'message' => 'OnlyOffice integration is currently disabled.',
+            ], 200);
+        }
+
+        $user = $request->user();
+
+        if ($type === OnlyOfficeDocumentService::TYPE_WORD) {
+            $doc = $this->wordService->findByUuidOrFail($uuid);
+
+            if (! $this->wordPermissions->canView($user, $doc)) {
+                abort(403, 'You do not have permission to view this Word document.');
+            }
+
+            if (! $this->onlyOfficeService->canUseForWord($doc)) {
+                return response()->json([
+                    'enabled' => false,
+                    'reason' => 'e2ee',
+                    'message' => 'Password-encrypted (E2EE) documents use the browser-only editor.',
+                ], 200);
+            }
+
+            $canEdit = $this->wordPermissions->canManage($user, $doc);
+            $canDownload = $this->wordPermissions->canDownload($user, $doc);
+            $config = $this->onlyOfficeService->buildWordEditorConfig($doc, $user, $canEdit, $canDownload);
+
+            return response()->json([
+                'enabled' => true,
+                'documentServerUrl' => $this->onlyOfficeService->documentServerUrl(),
+                'config' => $config,
+            ]);
+        }
+
+        if ($type === OnlyOfficeDocumentService::TYPE_SHEET) {
+            $sheet = $this->sheetService->findByUuidOrFail($uuid);
+
+            if (! $this->sheetPermissions->canView($user, $sheet)) {
+                abort(403, 'You do not have permission to view this knowledge sheet.');
+            }
+
+            if (! $this->onlyOfficeService->canUseForSheet($sheet)) {
+                return response()->json([
+                    'enabled' => false,
+                    'reason' => 'e2ee',
+                    'message' => 'Password-encrypted (E2EE) sheets use the browser-only editor.',
+                ], 200);
+            }
+
+            $canEdit = $this->sheetPermissions->canEdit($user, $sheet);
+            $canDownload = $this->sheetPermissions->canDownload($user, $sheet);
+            $config = $this->onlyOfficeService->buildSheetEditorConfig($sheet, $user, $canEdit, $canDownload);
+
+            return response()->json([
+                'enabled' => true,
+                'documentServerUrl' => $this->onlyOfficeService->documentServerUrl(),
+                'config' => $config,
+            ]);
+        }
+
+        abort(404, 'Unsupported OnlyOffice document type.');
+    }
+
+    /**
+     * Server-to-server signed endpoint: stream the .docx or .xlsx binary to OnlyOffice Document Server.
+     */
+    public function file(Request $request, string $type, string $uuid): Response
+    {
+        if (! $request->hasValidRelativeSignature()) {
+            abort(403, 'Invalid or expired OnlyOffice file download signature.');
+        }
+
+        // If JWT is configured and OnlyOffice sent an Authorization header, verify it as well
+        if ($this->jwtService->isConfigured() && $request->hasHeader($this->jwtService->headerName())) {
+            if ($this->jwtService->verifyFromRequest($request) === null) {
+                abort(403, 'Invalid OnlyOffice JWT signature.');
+            }
+        }
+
+        if ($type === OnlyOfficeDocumentService::TYPE_WORD) {
+            $doc = $this->wordService->findByUuidOrFail($uuid);
+            abort_unless($this->onlyOfficeService->canUseForWord($doc), 422, 'Document cannot be opened in OnlyOffice.');
+
+            $binary = $this->onlyOfficeService->readWordBinary($doc);
+            $filename = preg_replace('/[^a-zA-Z0-9_-]/', '_', $doc->title ?: 'document') . '.docx';
+
+            return response($binary, 200, [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                'Content-Disposition' => 'inline; filename="' . $filename . '"',
+                'Content-Length' => (string) strlen($binary),
+                'Cache-Control' => 'no-store, no-cache, must-revalidate',
+            ]);
+        }
+
+        if ($type === OnlyOfficeDocumentService::TYPE_SHEET) {
+            $sheet = $this->sheetService->findByUuidOrFail($uuid);
+            abort_unless($this->onlyOfficeService->canUseForSheet($sheet), 422, 'Sheet cannot be opened in OnlyOffice.');
+
+            $binary = $this->onlyOfficeService->readSheetBinary($sheet);
+            $filename = preg_replace('/[^a-zA-Z0-9_-]/', '_', $sheet->title ?: 'sheet') . '.xlsx';
+
+            return response($binary, 200, [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Content-Disposition' => 'inline; filename="' . $filename . '"',
+                'Content-Length' => (string) strlen($binary),
+                'Cache-Control' => 'no-store, no-cache, must-revalidate',
+            ]);
+        }
+
+        abort(404, 'Unsupported OnlyOffice document type.');
+    }
+
+    /**
+     * Server-to-server signed callback endpoint called by OnlyOffice Document Server on save events.
+     * Must return {"error": 0} on success so OnlyOffice marks the document as saved.
+     */
+    public function callback(Request $request, string $type, string $uuid): JsonResponse
+    {
+        if (! $request->hasValidRelativeSignature()) {
+            Log::warning('OnlyOffice callback rejected: invalid URL signature', [
+                'type' => $type,
+                'uuid' => $uuid,
+            ]);
+
+            return response()->json(['error' => 1, 'message' => 'Invalid signature'], 403);
+        }
+
+        $payload = $request->all();
+
+        if ($this->jwtService->isConfigured()) {
+            $verified = $this->jwtService->verifyFromRequest($request);
+            if ($verified === null) {
+                Log::warning('OnlyOffice callback rejected: invalid or missing JWT', [
+                    'type' => $type,
+                    'uuid' => $uuid,
+                ]);
+
+                return response()->json(['error' => 1, 'message' => 'Invalid JWT'], 403);
+            }
+            $payload = array_merge($payload, $verified);
+        }
+
+        $status = (int) ($payload['status'] ?? 0);
+
+        // Status 2 = ready for saving (all users closed), Status 6 = force save while editing
+        if (in_array($status, [2, 6], true)) {
+            $downloadUrl = (string) ($payload['url'] ?? '');
+            if ($downloadUrl === '') {
+                Log::error('OnlyOffice callback missing download url', [
+                    'type' => $type,
+                    'uuid' => $uuid,
+                    'status' => $status,
+                ]);
+
+                return response()->json(['error' => 1, 'message' => 'Missing download url'], 422);
+            }
+
+            $actorUserId = null;
+            if (! empty($payload['users']) && is_array($payload['users'])) {
+                $firstUser = $payload['users'][0] ?? null;
+                if (is_numeric($firstUser)) {
+                    $actorUserId = (int) $firstUser;
+                }
+            } elseif (! empty($payload['actions'][0]['userid']) && is_numeric($payload['actions'][0]['userid'])) {
+                $actorUserId = (int) $payload['actions'][0]['userid'];
+            }
+
+            try {
+                $isForceSave = ($status === 6);
+
+                if ($type === OnlyOfficeDocumentService::TYPE_WORD) {
+                    $doc = $this->wordService->findByUuidOrFail($uuid);
+                    $this->onlyOfficeService->saveWordFromCallback($doc, $downloadUrl, $actorUserId, $isForceSave);
+                } elseif ($type === OnlyOfficeDocumentService::TYPE_SHEET) {
+                    $sheet = $this->sheetService->findByUuidOrFail($uuid);
+                    $this->onlyOfficeService->saveSheetFromCallback($sheet, $downloadUrl, $actorUserId, $isForceSave);
+                } else {
+                    return response()->json(['error' => 1, 'message' => 'Unsupported type'], 404);
+                }
+            } catch (Throwable $e) {
+                Log::error('OnlyOffice callback save failed', [
+                    'type' => $type,
+                    'uuid' => $uuid,
+                    'status' => $status,
+                    'error' => $e->getMessage(),
+                ]);
+
+                return response()->json(['error' => 1, 'message' => 'Failed to save document'], 500);
+            }
+        }
+
+        return response()->json(['error' => 0]);
+    }
+}

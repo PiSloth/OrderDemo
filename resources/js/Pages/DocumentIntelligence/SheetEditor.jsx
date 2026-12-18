@@ -23,6 +23,7 @@ import {
 import AppAsideBar from '../../components/navigation/AppAsideBar';
 import SheetInfoDrawer from '../../components/documentIntelligence/SheetInfoDrawer';
 import DocumentUnlockScreen from '../../components/documentIntelligence/DocumentUnlockScreen';
+import OnlyOfficeEditor from '../../components/documentIntelligence/OnlyOfficeEditor';
 import {
     decryptJsonWithDek,
     E2EE_MODE,
@@ -145,6 +146,7 @@ export default function SheetEditor({
     sheetUuid,
     canEdit = false,
     canManage = false,
+    onlyOfficeEnabled = false,
     folders: initialFolders = [],
     departments = [],
     users = [],
@@ -171,6 +173,7 @@ export default function SheetEditor({
     const [participants, setParticipants] = useState([]);
     const [conflictInfo, setConflictInfo] = useState(null);
     const [remoteUpdateNotice, setRemoteUpdateNotice] = useState(null);
+    const [forceFallbackEditor, setForceFallbackEditor] = useState(false);
 
     const containerRef = useRef(null);
     const univerRef = useRef(null);
@@ -182,10 +185,13 @@ export default function SheetEditor({
     const readyForAutoSaveRef = useRef(false);
     const lastVersionRef = useRef(null);
     const saveStateRef = useRef('saved');
+    const useOnlyOfficeRef = useRef(false);
 
     const isE2ee = sheetData?.encryption_mode === E2EE_MODE;
     const isLocked = isE2ee && !unlockedDek;
     const canDownload = Boolean(sheetData?.can?.download);
+    const useOnlyOffice = Boolean(onlyOfficeEnabled && !forceFallbackEditor && sheetData && !isE2ee);
+    useOnlyOfficeRef.current = useOnlyOffice;
 
     useEffect(() => {
         titleRef.current = title;
@@ -267,7 +273,7 @@ export default function SheetEditor({
 
             const res = await axios.put(`/api/v1/di/sheets/${sheetUuid}/autosave`, {
                 title: overrideTitle ?? titleRef.current,
-                ...(workbookToSend ? { workbook_data: workbookToSend } : {}),
+                ...(!useOnlyOfficeRef.current && workbookToSend ? { workbook_data: workbookToSend } : {}),
                 expected_version: lastVersionRef.current,
                 force_overwrite: forceOverwrite,
             });
@@ -299,7 +305,7 @@ export default function SheetEditor({
 
     // Lightweight live presence heartbeat & viewer auto-refresh (every 8s, PHP + Cache only)
     useEffect(() => {
-        if (loading || !sheetData || isLocked) return undefined;
+        if (loading || !sheetData || isLocked || useOnlyOffice) return undefined;
 
         let active = true;
 
@@ -339,10 +345,11 @@ export default function SheetEditor({
             active = false;
             clearInterval(interval);
         };
-    }, [loading, sheetData?.uuid, isLocked, canEdit, sheetUuid, loadSheet]);
+    }, [loading, sheetData?.uuid, isLocked, useOnlyOffice, canEdit, sheetUuid, loadSheet]);
 
     const scheduleAutoSave = useCallback((overrideTitle = null) => {
-        if (!canEdit || !readyForAutoSaveRef.current) return;
+        if (!canEdit) return;
+        if (!useOnlyOfficeRef.current && !readyForAutoSaveRef.current) return;
         setSaveState('dirty');
         if (saveTimerRef.current) {
             clearTimeout(saveTimerRef.current);
@@ -354,7 +361,7 @@ export default function SheetEditor({
 
     // Mount Univer Sheets lazily (code-split so other pages stay fast)
     useEffect(() => {
-        if (loading || !sheetData || isLocked || !containerRef.current) return;
+        if (loading || !sheetData || isLocked || useOnlyOffice || !containerRef.current) return;
 
         let cancelled = false;
         let readyTimer = null;
@@ -600,11 +607,16 @@ export default function SheetEditor({
             exportWorkbookToCsv(snapshot, title);
             return;
         }
+        if (useOnlyOffice) {
+            window.location.href = `/api/v1/di/sheets/${sheetUuid}/export-xlsx`;
+            return;
+        }
         window.location.href = `/api/v1/di/sheets/${sheetUuid}/export-csv`;
     };
 
-    // Ctrl+S shortcut to save immediately
+    // Ctrl+S shortcut to save immediately (fallback Univer mode only; OnlyOffice handles Ctrl+S natively)
     useEffect(() => {
+        if (useOnlyOffice) return undefined;
         const onKeyDown = (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
                 e.preventDefault();
@@ -615,7 +627,7 @@ export default function SheetEditor({
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [canEdit, persistWorkbook]);
+    }, [canEdit, persistWorkbook, useOnlyOffice]);
 
     const handleTitleChange = (val) => {
         setTitle(val);
@@ -729,7 +741,7 @@ export default function SheetEditor({
                         </button>
                     )}
 
-                    {canEdit && (
+                    {canEdit && !useOnlyOffice && (
                         <button
                             type="button"
                             onClick={() => persistWorkbook()}
@@ -781,7 +793,7 @@ export default function SheetEditor({
                             type="button"
                             onClick={handleExportCsv}
                             className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 font-medium hover:bg-stone-100 dark:hover:bg-slate-800"
-                            title={isE2ee ? 'Export CSV (Client-Side Decrypted)' : 'Export CSV'}
+                            title={isE2ee ? 'Export CSV (Client-Side Decrypted)' : useOnlyOffice ? 'Download Excel (.xlsx)' : 'Export CSV'}
                         >
                             <Download className="h-3.5 w-3.5" />
                         </button>
@@ -823,6 +835,17 @@ export default function SheetEditor({
                             docTitle={sheetData.title}
                             encryptionMetadata={sheetData.encryption_metadata}
                             onUnlocked={handleUnlocked}
+                        />
+                    ) : useOnlyOffice ? (
+                        <OnlyOfficeEditor
+                            type="sheet"
+                            uuid={sheetData.uuid}
+                            onStateChange={(st) => {
+                                if (st === 'saved' || st === 'dirty' || st === 'error') {
+                                    setSaveState(st);
+                                }
+                            }}
+                            onFallback={() => setForceFallbackEditor(true)}
                         />
                     ) : (
                         <div ref={containerRef} className="univer-canvas-host w-full h-full" />

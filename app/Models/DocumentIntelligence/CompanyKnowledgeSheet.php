@@ -31,6 +31,8 @@ class CompanyKnowledgeSheet extends Model
         'status',
         'columns_schema',
         'workbook_data',
+        'onlyoffice_file_path',
+        'onlyoffice_revision',
         'is_encrypted',
         'encryption_mode',
         'encryption_key_version',
@@ -42,6 +44,7 @@ class CompanyKnowledgeSheet extends Model
 
     protected $casts = [
         'columns_schema' => 'array',
+        'onlyoffice_revision' => 'integer',
         'is_encrypted' => 'boolean',
         'encryption_metadata' => 'array',
         'ai_enabled' => 'boolean',

@@ -300,6 +300,31 @@ class KnowledgeSheetController extends Controller
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
+    public function exportXlsx(Request $request, string $uuid): \Illuminate\Http\Response|JsonResponse
+    {
+        $user = $request->user();
+        $sheet = $this->sheetService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canDownload($user, $sheet)) {
+            abort(403, 'You do not have download permission for this sheet.');
+        }
+
+        if ($sheet->encryption_mode === EncryptionMetadata::MODE_CLIENT_PASSPHRASE_E2EE) {
+            return response()->json([
+                'message' => 'Password-encrypted sheets cannot be exported server-side. Unlock the sheet in your browser to export.',
+            ], 422);
+        }
+
+        $filename = preg_replace('/[^a-zA-Z0-9_-]/', '_', $sheet->title ?: 'sheet') . '.xlsx';
+        $binary = app(\App\DocumentIntelligence\OnlyOffice\OnlyOfficeDocumentService::class)->readSheetBinary($sheet);
+
+        return response($binary, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Content-Length' => (string) strlen($binary),
+        ]);
+    }
+
     public function updateEncryption(Request $request, string $uuid): JsonResponse
     {
         $sheet = $this->sheetService->findByUuidOrFail($uuid);

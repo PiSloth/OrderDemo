@@ -223,6 +223,9 @@ Route::prefix('v1/di')
         Route::get('/sheets/{uuid}/export-csv', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'exportCsv'])
             ->whereUuid('uuid')
             ->name('sheets.export-csv');
+        Route::get('/sheets/{uuid}/export-xlsx', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'exportXlsx'])
+            ->whereUuid('uuid')
+            ->name('sheets.export-xlsx');
         Route::delete('/sheets/{uuid}', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'destroy'])
             ->whereUuid('uuid')
             ->name('sheets.destroy');
@@ -280,6 +283,12 @@ Route::prefix('v1/di')
             ->whereNumber('userId')
             ->name('e2ee.grants.destroy');
 
+        // OnlyOffice Document Server config (authenticated user session)
+        Route::get('/onlyoffice/{type}/{uuid}/config', [\App\Http\Controllers\Api\DocumentIntelligence\OnlyOfficeController::class, 'config'])
+            ->whereIn('type', ['word', 'sheet'])
+            ->whereUuid('uuid')
+            ->name('onlyoffice.config');
+
         // Admin-only Drive Bin (Trash)
         Route::get('/bin', [\App\Http\Controllers\Api\DocumentIntelligence\DriveBinController::class, 'index'])
             ->name('bin.index');
@@ -299,5 +308,19 @@ Route::prefix('v1/di')
             Route::post('/qa/ask', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentAssistantController::class, 'ask'])
                 ->name('qa.ask');
         });
+    });
+
+// OnlyOffice server-to-server signed endpoints (called directly by docs.shwetatar.com)
+Route::prefix('v1/onlyoffice')
+    ->name('api.onlyoffice.')
+    ->group(function () {
+        Route::get('/{type}/{uuid}/file', [\App\Http\Controllers\Api\DocumentIntelligence\OnlyOfficeController::class, 'file'])
+            ->whereIn('type', ['word', 'sheet'])
+            ->whereUuid('uuid')
+            ->name('file');
+        Route::post('/{type}/{uuid}/callback', [\App\Http\Controllers\Api\DocumentIntelligence\OnlyOfficeController::class, 'callback'])
+            ->whereIn('type', ['word', 'sheet'])
+            ->whereUuid('uuid')
+            ->name('callback');
     });
 

@@ -33,6 +33,8 @@ class CompanyWordDocument extends Model
         'status',
         'content_html',
         'content_text',
+        'onlyoffice_file_path',
+        'onlyoffice_revision',
         'word_count',
         'is_encrypted',
         'encryption_mode',
@@ -45,6 +47,7 @@ class CompanyWordDocument extends Model
 
     protected $casts = [
         'word_count' => 'integer',
+        'onlyoffice_revision' => 'integer',
         'is_encrypted' => 'boolean',
         'encryption_metadata' => 'array',
         'ai_enabled' => 'boolean',
