@@ -211,6 +211,9 @@ Route::prefix('v1/di')
         Route::put('/sheets/{uuid}/autosave', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'autoSave'])
             ->whereUuid('uuid')
             ->name('sheets.autosave');
+        Route::post('/sheets/{uuid}/presence', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'presence'])
+            ->whereUuid('uuid')
+            ->name('sheets.presence');
         Route::put('/sheets/{uuid}/permissions', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'syncPermissions'])
             ->whereUuid('uuid')
             ->name('sheets.permissions.sync');

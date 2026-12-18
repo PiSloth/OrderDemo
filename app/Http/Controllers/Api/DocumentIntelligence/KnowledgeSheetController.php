@@ -11,6 +11,7 @@ use App\Security\Encryption\DTOs\EncryptionMetadata;
 use App\Security\Encryption\Exceptions\EncryptionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class KnowledgeSheetController extends Controller
@@ -100,7 +101,37 @@ class KnowledgeSheetController extends Controller
             'columns_schema' => ['sometimes', 'array', 'min:1', 'max:40'],
             'workbook_data' => ['sometimes', 'nullable'],
             'rows' => ['sometimes', 'array', 'max:2000'],
+            'expected_version' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'force_overwrite' => ['sometimes', 'boolean'],
         ]);
+
+        // Optimistic concurrency check: prevent silently overwriting another user's newer save
+        $expectedVersion = isset($validated['expected_version']) ? trim((string) $validated['expected_version']) : '';
+        $forceOverwrite = (bool) ($validated['force_overwrite'] ?? false);
+        $currentVersion = $sheet->updated_at?->toISOString();
+
+        if (
+            $expectedVersion !== ''
+            && ! $forceOverwrite
+            && $currentVersion !== null
+            && $sheet->updated_by !== null
+            && (int) $sheet->updated_by !== (int) $user->id
+            && $currentVersion !== $expectedVersion
+        ) {
+            $editorName = $sheet->updated_by
+                ? (\App\Models\User::whereKey($sheet->updated_by)->value('name') ?? 'Another colleague')
+                : 'Another colleague';
+
+            return response()->json([
+                'code' => 'version_conflict',
+                'message' => "{$editorName} saved newer changes to this sheet while you were editing.",
+                'server_version' => $currentVersion,
+                'updated_by_id' => (int) $sheet->updated_by,
+                'updated_by_name' => $editorName,
+            ], 409);
+        }
+
+        unset($validated['expected_version'], $validated['force_overwrite']);
 
         try {
             $updated = $this->sheetService->autoSave($sheet, $user, $validated);
@@ -108,11 +139,74 @@ class KnowledgeSheetController extends Controller
             return response()->json([
                 'message' => 'Saved.',
                 'saved_at' => now()->toISOString(),
+                'version' => $updated->updated_at?->toISOString(),
                 'data' => $this->serializeSheet($updated, $user, true),
             ]);
         } catch (EncryptionException $e) {
             return response()->json(['message' => $e->safeUserMessage()], 422);
         }
+    }
+
+    /**
+     * Lightweight presence heartbeat (Cache-backed, zero extra server required).
+     * Tracks active viewers/editors and reports the latest server version for live refresh.
+     */
+    public function presence(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        $sheet = $this->sheetService->findByUuidOrFail($uuid);
+
+        if (! $this->permissionService->canView($user, $sheet)) {
+            abort(403, 'You do not have permission to view this sheet.');
+        }
+
+        $requestedMode = (string) $request->input('mode', 'viewing');
+        $canEdit = $this->permissionService->canEdit($user, $sheet);
+        $mode = ($requestedMode === 'editing' && $canEdit) ? 'editing' : 'viewing';
+
+        $cacheKey = "di:sheet:presence:{$sheet->uuid}";
+        $nowTs = now()->timestamp;
+        $ttlSeconds = 30;
+        $entries = Cache::get($cacheKey, []);
+        if (! is_array($entries)) {
+            $entries = [];
+        }
+
+        // Prune stale heartbeats older than 25s
+        $active = [];
+        foreach ($entries as $uid => $info) {
+            if (! is_array($info) || ($nowTs - (int) ($info['seen_at'] ?? 0)) > 25) {
+                continue;
+            }
+            $active[(int) $uid] = $info;
+        }
+
+        $active[(int) $user->id] = [
+            'user_id' => (int) $user->id,
+            'name' => (string) $user->name,
+            'mode' => $mode,
+            'seen_at' => $nowTs,
+        ];
+
+        Cache::put($cacheKey, $active, now()->addSeconds($ttlSeconds));
+
+        $updatedByName = $sheet->updated_by
+            ? \App\Models\User::whereKey($sheet->updated_by)->value('name')
+            : null;
+
+        $participants = array_values(array_map(static fn (array $item): array => [
+            'user_id' => (int) $item['user_id'],
+            'name' => (string) $item['name'],
+            'mode' => (string) $item['mode'],
+            'is_self' => (int) $item['user_id'] === (int) $user->id,
+        ], $active));
+
+        return response()->json([
+            'version' => $sheet->updated_at?->toISOString(),
+            'updated_by_id' => $sheet->updated_by ? (int) $sheet->updated_by : null,
+            'updated_by_name' => $updatedByName,
+            'participants' => $participants,
+        ]);
     }
 
     public function syncPermissions(Request $request, string $uuid): JsonResponse

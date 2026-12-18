@@ -3,6 +3,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import axios from 'axios';
 import toast, { Toaster } from 'react-hot-toast';
 import {
+    AlertTriangle,
     ArrowLeft,
     Calendar,
     CheckCircle2,
@@ -13,8 +14,10 @@ import {
     Info,
     Loader2,
     Lock,
+    RefreshCw,
     Save,
     Shield,
+    Users,
     X,
 } from 'lucide-react';
 import AppAsideBar from '../../components/navigation/AppAsideBar';
@@ -165,6 +168,9 @@ export default function SheetEditor({
     const [unlockedDek, setUnlockedDek] = useState(null);
     const [decryptedWorkbook, setDecryptedWorkbook] = useState(null);
     const [datePickerState, setDatePickerState] = useState(null); // { row, column, value, pattern, top, left }
+    const [participants, setParticipants] = useState([]);
+    const [conflictInfo, setConflictInfo] = useState(null);
+    const [remoteUpdateNotice, setRemoteUpdateNotice] = useState(null);
 
     const containerRef = useRef(null);
     const univerRef = useRef(null);
@@ -174,6 +180,8 @@ export default function SheetEditor({
     const dekRef = useRef(null);
     const sheetModeRef = useRef('none');
     const readyForAutoSaveRef = useRef(false);
+    const lastVersionRef = useRef(null);
+    const saveStateRef = useRef('saved');
 
     const isE2ee = sheetData?.encryption_mode === E2EE_MODE;
     const isLocked = isE2ee && !unlockedDek;
@@ -183,26 +191,48 @@ export default function SheetEditor({
         titleRef.current = title;
     }, [title]);
 
-    const loadSheet = useCallback(async () => {
-        setLoading(true);
+    useEffect(() => {
+        saveStateRef.current = saveState;
+    }, [saveState]);
+
+    const loadSheet = useCallback(async (silent = false) => {
+        if (!silent) {
+            setLoading(true);
+        }
         try {
             const res = await axios.get(`/api/v1/di/sheets/${sheetUuid}`);
             const data = res.data?.data;
             if (data) {
+                lastVersionRef.current = data.updated_at || null;
                 setSheetData(data);
                 sheetModeRef.current = data.encryption_mode || 'none';
                 setTitle(data.title || 'Untitled Sheet');
                 setActivities(Array.isArray(data.activities) ? data.activities : []);
                 setVisibility(data.visibility || 'department');
                 setGrants(Array.isArray(data.permissions) ? data.permissions : []);
+                setConflictInfo(null);
+                setRemoteUpdateNotice(null);
+                setSaveState('saved');
                 if (data.encryption_mode !== E2EE_MODE) {
                     setDecryptedWorkbook(null);
+                } else if (dekRef.current && data.workbook_data) {
+                    const wb = await decryptJsonWithDek({
+                        dek: dekRef.current,
+                        uuid: data.uuid,
+                        contentType: 'sheet_workbook',
+                        envelope: data.workbook_data,
+                    });
+                    setDecryptedWorkbook(wb);
                 }
             }
         } catch {
-            toast.error('Unable to load knowledge sheet.');
+            if (!silent) {
+                toast.error('Unable to load knowledge sheet.');
+            }
         } finally {
-            setLoading(false);
+            if (!silent) {
+                setLoading(false);
+            }
         }
     }, [sheetUuid]);
 
@@ -210,7 +240,7 @@ export default function SheetEditor({
         loadSheet();
     }, [loadSheet]);
 
-    const persistWorkbook = useCallback(async (overrideTitle = null) => {
+    const persistWorkbook = useCallback(async (overrideTitle = null, forceOverwrite = false) => {
         if (!canEdit) return;
         const api = univerApiRef.current;
         const activeWorkbook = api?.getActiveWorkbook?.();
@@ -238,17 +268,78 @@ export default function SheetEditor({
             const res = await axios.put(`/api/v1/di/sheets/${sheetUuid}/autosave`, {
                 title: overrideTitle ?? titleRef.current,
                 ...(workbookToSend ? { workbook_data: workbookToSend } : {}),
+                expected_version: lastVersionRef.current,
+                force_overwrite: forceOverwrite,
             });
             const updated = res.data?.data;
+            const nextVersion = res.data?.version || updated?.updated_at || null;
+            if (nextVersion) {
+                lastVersionRef.current = nextVersion;
+            }
             if (updated?.activities) {
                 setActivities(updated.activities);
             }
+            setConflictInfo(null);
+            setRemoteUpdateNotice(null);
             setSaveState('saved');
-        } catch {
+        } catch (err) {
+            if (err?.response?.status === 409 && err?.response?.data?.code === 'version_conflict') {
+                setSaveState('error');
+                setConflictInfo({
+                    message: err.response.data.message || 'Another colleague saved newer changes.',
+                    updated_by_name: err.response.data.updated_by_name || 'Another colleague',
+                    server_version: err.response.data.server_version || null,
+                });
+                return;
+            }
             setSaveState('error');
             toast.error('Auto-save failed. Please click Save.');
         }
     }, [canEdit, sheetUuid]);
+
+    // Lightweight live presence heartbeat & viewer auto-refresh (every 8s, PHP + Cache only)
+    useEffect(() => {
+        if (loading || !sheetData || isLocked) return undefined;
+
+        let active = true;
+
+        const sendHeartbeat = async () => {
+            if (!active || document.hidden) return;
+            try {
+                const mode =
+                    canEdit && (saveStateRef.current === 'dirty' || saveStateRef.current === 'saving')
+                        ? 'editing'
+                        : 'viewing';
+                const res = await axios.post(`/api/v1/di/sheets/${sheetUuid}/presence`, { mode });
+                if (!active) return;
+
+                if (Array.isArray(res.data?.participants)) {
+                    setParticipants(res.data.participants);
+                }
+
+                const serverVersion = res.data?.version;
+                if (serverVersion && lastVersionRef.current && serverVersion !== lastVersionRef.current) {
+                    const editorName = res.data?.updated_by_name || 'A colleague';
+                    if (!canEdit || saveStateRef.current === 'saved') {
+                        await loadSheet(true);
+                        toast.success(`Updated by ${editorName}`, { duration: 2500 });
+                    } else {
+                        setRemoteUpdateNotice({ updated_by_name: editorName });
+                    }
+                }
+            } catch {
+                // Silent fail on transient network blips
+            }
+        };
+
+        sendHeartbeat();
+        const interval = setInterval(sendHeartbeat, 8000);
+
+        return () => {
+            active = false;
+            clearInterval(interval);
+        };
+    }, [loading, sheetData?.uuid, isLocked, canEdit, sheetUuid, loadSheet]);
 
     const scheduleAutoSave = useCallback((overrideTitle = null) => {
         if (!canEdit || !readyForAutoSaveRef.current) return;
@@ -604,6 +695,40 @@ export default function SheetEditor({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5 text-xs">
+                    {/* Active Collaborators Presence Indicator */}
+                    {participants.filter((p) => !p.is_self).length > 0 && (
+                        <div
+                            className="hidden md:flex items-center gap-1.5 rounded-full border border-blue-200/80 bg-blue-50/80 px-2.5 py-1 text-[11px] font-medium text-blue-800 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-200"
+                            title={participants
+                                .filter((p) => !p.is_self)
+                                .map((p) => `${p.name} (${p.mode})`)
+                                .join(', ')}
+                        >
+                            <Users className="h-3.5 w-3.5 shrink-0" />
+                            <span className="max-w-[160px] truncate">
+                                {(() => {
+                                    const others = participants.filter((p) => !p.is_self);
+                                    const editing = others.filter((p) => p.mode === 'editing');
+                                    if (editing.length > 0) {
+                                        return `${editing[0].name} editing${others.length > 1 ? ` +${others.length - 1}` : ''}`;
+                                    }
+                                    return `${others[0].name}${others.length > 1 ? ` +${others.length - 1}` : ''} viewing`;
+                                })()}
+                            </span>
+                        </div>
+                    )}
+
+                    {remoteUpdateNotice && !conflictInfo && (
+                        <button
+                            type="button"
+                            onClick={() => loadSheet(false)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200"
+                        >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            <span>New update by {remoteUpdateNotice.updated_by_name}</span>
+                        </button>
+                    )}
+
                     {canEdit && (
                         <button
                             type="button"
@@ -827,6 +952,45 @@ export default function SheetEditor({
                         <div className="flex justify-end gap-2 pt-2">
                             <button type="button" onClick={() => setShowPermissions(false)} className="rounded-lg border px-3 py-1.5">Cancel</button>
                             <button type="button" onClick={handleSavePermissions} className="rounded-lg bg-blue-600 px-4 py-1.5 font-medium text-white">Save</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Concurrent Edit Conflict Modal */}
+            {conflictInfo && (
+                <div className="fixed inset-0 z-[1400] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+                    <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-5 shadow-2xl dark:border-amber-500/30 dark:bg-slate-900">
+                        <div className="flex items-start gap-3">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                                <AlertTriangle className="h-5 w-5" />
+                            </div>
+                            <div className="min-w-0">
+                                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                    Concurrent Edit Detected
+                                </h3>
+                                <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                                    {conflictInfo.message} Choose whether to reload their latest version or overwrite with your changes.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+                            <button
+                                type="button"
+                                onClick={() => loadSheet(false)}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                            >
+                                <RefreshCw className="h-3.5 w-3.5" />
+                                <span>Reload Latest Version</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => persistWorkbook(null, true)}
+                                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300"
+                            >
+                                Keep Mine &amp; Overwrite
+                            </button>
                         </div>
                     </div>
                 </div>
