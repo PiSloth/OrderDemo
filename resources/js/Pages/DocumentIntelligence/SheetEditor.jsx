@@ -336,15 +336,29 @@ export default function SheetEditor({
                     }
                 }
 
-                if (canEdit && typeof univerAPI.onCommandExecuted === 'function') {
-                    commandDisposable = univerAPI.onCommandExecuted((command) => {
-                        if (
-                            readyForAutoSaveRef.current &&
-                            (command?.type === 2 || String(command?.id || '').includes('.mutation.'))
-                        ) {
-                            scheduleAutoSave();
-                        }
-                    });
+                const handleCommandExecuted = (event) => {
+                    if (!readyForAutoSaveRef.current) return;
+                    const cmdId = String(event?.id || '');
+                    // Ignore pure selection/viewport/UI operations; trigger on actual data/format/validation mutations
+                    const isMutation =
+                        event?.type === 2 ||
+                        cmdId.includes('.mutation.') ||
+                        cmdId.includes('data-validation.command.');
+
+                    if (isMutation) {
+                        scheduleAutoSave();
+                    }
+                };
+
+                if (canEdit) {
+                    if (univerAPI.Event?.CommandExecuted && typeof univerAPI.addEvent === 'function') {
+                        commandDisposable = univerAPI.addEvent(
+                            univerAPI.Event.CommandExecuted,
+                            handleCommandExecuted
+                        );
+                    } else if (typeof univerAPI.onCommandExecuted === 'function') {
+                        commandDisposable = univerAPI.onCommandExecuted(handleCommandExecuted);
+                    }
                 }
 
                 // Double-clicking a date-formatted cell opens a floating Date Picker popover
