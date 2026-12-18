@@ -466,4 +466,77 @@ class OnlyOfficeLiveEditorTest extends TestCase
         $this->assertNotNull(CompanyWordDocument::withTrashed()->find($wordDoc->id)->deleted_at);
         $this->assertNotNull(CompanyKnowledgeSheet::withTrashed()->find($sheet->id)->deleted_at);
     }
+
+    public function test_create_blank_creates_powerpoint_and_diagram_files_in_storage(): void
+    {
+        $user = User::factory()->create();
+        $role = Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
+        $user->assignRole($role);
+
+        // 1. Create blank PowerPoint (.pptx)
+        $pptxRes = $this->actingAs($user)->postJson('/api/v1/di/documents/create-blank', [
+            'type' => 'pptx',
+            'title' => 'Q4 Sales Deck',
+            'visibility' => 'company',
+        ]);
+
+        $pptxRes->assertCreated()
+            ->assertJsonPath('data.title', 'Q4 Sales Deck')
+            ->assertJsonPath('data.live_edit_enabled', true)
+            ->assertJsonPath('data.current_version.file_extension', 'pptx');
+
+        $pptxUuid = $pptxRes->json('data.uuid');
+        $pptxConfig = $this->actingAs($user)
+            ->getJson("/api/v1/di/onlyoffice/document/{$pptxUuid}/config");
+
+        $pptxConfig->assertOk()
+            ->assertJsonPath('enabled', true)
+            ->assertJsonPath('config.documentType', 'slide')
+            ->assertJsonPath('config.document.fileType', 'pptx')
+            ->assertJsonPath('config.editorConfig.mode', 'edit');
+
+        // Streamed PPTX binary must be a valid ZIP containing slide1.xml with the title
+        $fileRes = $this->get($pptxConfig->json('config.document.url'));
+        $fileRes->assertOk();
+        $pptxBinary = $fileRes->getContent();
+        $this->assertSame('PK', substr($pptxBinary, 0, 2));
+
+        $tmp = tempnam(sys_get_temp_dir(), 'test_pptx_');
+        file_put_contents($tmp, $pptxBinary);
+        try {
+            $zip = new ZipArchive();
+            $this->assertTrue($zip->open($tmp) === true);
+            $slideXml = $zip->getFromName('ppt/slides/slide1.xml');
+            $zip->close();
+            $this->assertIsString($slideXml);
+            $this->assertStringContainsString('Q4 Sales Deck', $slideXml);
+        } finally {
+            @unlink($tmp);
+        }
+
+        // 2. Create blank Diagram (.drawio) & save edited version
+        $diagRes = $this->actingAs($user)->postJson('/api/v1/di/documents/create-blank', [
+            'type' => 'drawio',
+            'title' => 'Order Workflow',
+            'visibility' => 'department',
+        ]);
+
+        $diagRes->assertCreated()
+            ->assertJsonPath('data.title', 'Order Workflow')
+            ->assertJsonPath('data.live_edit_enabled', true)
+            ->assertJsonPath('data.current_version.file_extension', 'drawio');
+
+        $diagUuid = $diagRes->json('data.uuid');
+        $updatedXml = '<mxfile host="STT Drive"><diagram id="page-1" name="Order Workflow"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="2" value="Start" vertex="1" parent="1"/></root></mxGraphModel></diagram></mxfile>';
+
+        $saveRes = $this->actingAs($user)->postJson("/api/v1/di/documents/{$diagUuid}/save-edited-version", [
+            'mode' => 'diagram',
+            'diagram_xml' => $updatedXml,
+            'change_notes' => 'Added Start node',
+        ]);
+
+        $saveRes->assertCreated()
+            ->assertJsonPath('version', 2)
+            ->assertJsonPath('data.current_version.file_extension', 'drawio');
+    }
 }

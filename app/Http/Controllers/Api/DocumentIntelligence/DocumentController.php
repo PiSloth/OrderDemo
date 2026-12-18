@@ -7,6 +7,7 @@ use App\DocumentIntelligence\Documents\DocumentPermissionService;
 use App\DocumentIntelligence\Documents\DocumentService;
 use App\DocumentIntelligence\Documents\DocumentVersionService;
 use App\DocumentIntelligence\Jobs\ProcessDocumentVersionJob;
+use App\DocumentIntelligence\OnlyOffice\BlankPptxBuilder;
 use App\DocumentIntelligence\OnlyOffice\WorkbookToXlsxConverter;
 use App\DocumentIntelligence\Preview\DocumentPreviewDataService;
 use App\DocumentIntelligence\SharedAvatarBuilder;
@@ -39,6 +40,7 @@ class DocumentController extends Controller
         protected SharedAvatarBuilder $avatarBuilder,
         protected HtmlToDocxConverter $htmlToDocxConverter,
         protected WorkbookToXlsxConverter $xlsxConverter,
+        protected BlankPptxBuilder $pptxBuilder,
     ) {}
 
     public function aiIndexingStatus(Request $request): JsonResponse
@@ -230,7 +232,7 @@ class DocumentController extends Controller
         }
 
         $validated = $request->validate([
-            'type' => ['required', 'string', 'in:docx,xlsx,word,sheet'],
+            'type' => ['required', 'string', 'in:docx,xlsx,pptx,drawio,word,sheet,presentation,diagram'],
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
             'folder_id' => ['nullable', 'integer', 'exists:company_document_folders,id'],
@@ -241,26 +243,37 @@ class DocumentController extends Controller
         ]);
 
         $title = trim((string) $validated['title']);
-        $isSheet = in_array($validated['type'], ['xlsx', 'sheet'], true);
-        $ext = $isSheet ? 'xlsx' : 'docx';
-        $mime = $isSheet
-            ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-            : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+        $type = (string) $validated['type'];
+        $isSheet = in_array($type, ['xlsx', 'sheet'], true);
+        $isPptx = in_array($type, ['pptx', 'presentation'], true);
+        $isDiagram = in_array($type, ['drawio', 'diagram'], true);
 
         if ($isSheet) {
+            $ext = 'xlsx';
+            $mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
             $binary = $this->xlsxConverter->convert(
                 workbookData: null,
                 columnsSchema: [],
                 rows: [],
                 title: $title ?: 'Sheet 1',
             );
+        } elseif ($isPptx) {
+            $ext = 'pptx';
+            $mime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+            $binary = $this->pptxBuilder->build($title);
+        } elseif ($isDiagram) {
+            $ext = 'drawio';
+            $mime = 'application/xml';
+            $binary = $this->starterDiagramXml($title);
         } else {
+            $ext = 'docx';
+            $mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
             $html = $this->starterTemplateHtml((string) ($validated['template'] ?? 'blank'), $title);
             $converted = $this->htmlToDocxConverter->convert($html, $title, false);
             $binary = $converted['binary'];
         }
 
-        $safeBase = preg_replace('/[^a-zA-Z0-9_-]/', '_', $title) ?: ($isSheet ? 'spreadsheet' : 'document');
+        $safeBase = preg_replace('/[^a-zA-Z0-9_-]/', '_', $title) ?: ($isSheet ? 'spreadsheet' : ($isPptx ? 'presentation' : ($isDiagram ? 'diagram' : 'document')));
         $tmpPath = tempnam(sys_get_temp_dir(), 'stt_new_file_') . '.' . $ext;
         file_put_contents($tmpPath, $binary);
 
@@ -312,6 +325,24 @@ class DocumentController extends Controller
             'proposal' => "<h1>{$safeTitle}</h1><p><strong>Prepared Date:</strong> {$today}</p><h2>Executive Summary</h2><p>Summarize the business opportunity, proposed solution, and expected impact.</p><h2>Problem Statement</h2><p></p><h2>Proposed Solution &amp; Timeline</h2><table><thead><tr><th>Phase</th><th>Deliverable</th><th>Target Date</th></tr></thead><tbody><tr><td>Phase 1</td><td></td><td></td></tr></tbody></table><h2>Budget &amp; Resources</h2><p></p>",
             default => "<h1>{$safeTitle}</h1><p></p>",
         };
+    }
+
+    protected function starterDiagramXml(string $title): string
+    {
+        $safeName = htmlspecialchars(trim($title) ?: 'Diagram', ENT_XML1 | ENT_QUOTES, 'UTF-8');
+
+        return <<<XML
+<mxfile host="STT Drive" agent="STT Drive">
+  <diagram id="page-1" name="{$safeName}">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
+XML;
     }
 
     public function show(Request $request, string $uuid): JsonResponse
@@ -526,9 +557,10 @@ class DocumentController extends Controller
         }
 
         $validated = $request->validate([
-            'mode' => ['required', 'string', 'in:sheet,doc'],
+            'mode' => ['required', 'string', 'in:sheet,doc,diagram'],
             'workbook_data' => ['required_if:mode,sheet', 'array'],
             'document_data' => ['required_if:mode,doc', 'array'],
+            'diagram_xml' => ['required_if:mode,diagram', 'string'],
             'change_notes' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -538,6 +570,10 @@ class DocumentController extends Controller
             $binary = $this->previewDataService->buildXlsxBinaryFromUniverWorkbook($validated['workbook_data']);
             $ext = 'xlsx';
             $mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+        } elseif ($validated['mode'] === 'diagram') {
+            $binary = (string) $validated['diagram_xml'];
+            $ext = 'drawio';
+            $mime = 'application/xml';
         } else {
             $binary = $this->previewDataService->buildDocxBinaryFromUniverDoc($validated['document_data'], $doc->title);
             $ext = 'docx';

@@ -15,12 +15,14 @@ import {
     Info,
     Loader2,
     Lock,
+    Presentation,
     RefreshCw,
     Save,
     Shield,
     Sparkles,
     Trash2,
     Upload,
+    Workflow,
 } from 'lucide-react';
 import AppLayout from '../../Layouts/AppLayout';
 import AppAsideBar from '../../components/navigation/AppAsideBar';
@@ -28,6 +30,7 @@ import PdfJsViewer from '../../components/documentIntelligence/PdfJsViewer';
 import DocxOriginalViewer from '../../components/documentIntelligence/DocxOriginalViewer';
 import UniverFileViewer from '../../components/documentIntelligence/UniverFileViewer';
 import OnlyOfficeEditor from '../../components/documentIntelligence/OnlyOfficeEditor';
+import DrawioEditor from '../../components/documentIntelligence/DrawioEditor';
 import DriveFileDrawer from '../../components/documentIntelligence/DriveFileDrawer';
 
 const ONLYOFFICE_EXTENSIONS = ['docx', 'doc', 'odt', 'rtf', 'txt', 'xlsx', 'xls', 'ods', 'csv', 'pptx', 'ppt', 'odp', 'pdf'];
@@ -208,11 +211,13 @@ export default function Show({
     const isExcel = ['xlsx', 'xls', 'csv'].includes(ext);
     const isWordOrTxt = ['docx', 'txt'].includes(ext);
     const isPresentation = ['pptx', 'ppt', 'odp'].includes(ext);
+    const isDiagram = ext === 'drawio';
     const isOnlyOfficeSupported = ONLYOFFICE_EXTENSIONS.includes(ext);
     const isOnlyOfficeEditable = ONLYOFFICE_EDITABLE_EXTENSIONS.includes(ext);
     const useOnlyOffice = Boolean(onlyOfficeEnabled && !forceFallbackViewer && !preferUniverViewer && isOnlyOfficeSupported);
     const isOnlyOfficeEditing = Boolean(useOnlyOffice && canManage && doc.live_edit_enabled && isOnlyOfficeEditable);
-    const isFullPageViewer = isExcel || isWordOrTxt || isPdf || isPresentation || isOnlyOfficeSupported;
+    const isDiagramEditing = Boolean(isDiagram && canManage && doc.live_edit_enabled);
+    const isFullPageViewer = isExcel || isWordOrTxt || isPdf || isPresentation || isDiagram || isOnlyOfficeSupported;
 
     const handleToggleOnlyOfficeEdit = async () => {
         if (!doc?.uuid || togglingLiveEdit) return;
@@ -262,7 +267,11 @@ export default function Show({
 
     if (isFullPageViewer) {
         const liveEditAllowed = Boolean(!isPdf && canManage && doc.live_edit_enabled);
-        const activeEditingBadge = useOnlyOffice ? isOnlyOfficeEditing : Boolean(isLiveEditing && liveEditAllowed);
+        const activeEditingBadge = useOnlyOffice
+            ? isOnlyOfficeEditing
+            : isDiagram
+              ? isDiagramEditing
+              : Boolean(isLiveEditing && liveEditAllowed);
 
         return (
             <div className="fixed inset-0 z-20 flex bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 lg:pl-[84px]">
@@ -283,10 +292,26 @@ export default function Show({
                             </Link>
                             <div
                                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white ${
-                                    isPdf ? 'bg-rose-600' : isExcel ? 'bg-emerald-600' : isPresentation ? 'bg-amber-600' : 'bg-blue-600'
+                                    isPdf
+                                        ? 'bg-rose-600'
+                                        : isExcel
+                                          ? 'bg-emerald-600'
+                                          : isPresentation
+                                            ? 'bg-amber-600'
+                                            : isDiagram
+                                              ? 'bg-violet-600'
+                                              : 'bg-blue-600'
                                 }`}
                             >
-                                {isExcel ? <FileSpreadsheet className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
+                                {isExcel ? (
+                                    <FileSpreadsheet className="h-4 w-4" />
+                                ) : isPresentation ? (
+                                    <Presentation className="h-4 w-4" />
+                                ) : isDiagram ? (
+                                    <Workflow className="h-4 w-4" />
+                                ) : (
+                                    <FileText className="h-4 w-4" />
+                                )}
                             </div>
                             <div className="min-w-0">
                                 <div className="flex items-center gap-2">
@@ -311,15 +336,19 @@ export default function Show({
                                         ? isOnlyOfficeEditing
                                             ? `OnlyOffice Editor${onlyOfficeState === 'dirty' ? ' · Unsaved changes' : onlyOfficeState === 'saved' ? ' · Saved' : ''}`
                                             : 'OnlyOffice Viewer'
-                                        : isPdf
-                                          ? 'PDF.js Preview'
-                                          : isExcel
-                                            ? 'Univer Sheets'
-                                            : isPresentation
-                                              ? 'Presentation File'
-                                              : isDocx && !isLiveEditing
-                                                ? 'Original Word Preview'
-                                                : 'Univer Docs'}{' '}
+                                        : isDiagram
+                                          ? isDiagramEditing
+                                              ? `Diagram Editor${onlyOfficeState === 'dirty' ? ' · Unsaved changes' : onlyOfficeState === 'saving' ? ' · Saving...' : onlyOfficeState === 'saved' ? ' · Saved' : ''}`
+                                              : 'Diagram Viewer'
+                                          : isPdf
+                                            ? 'PDF.js Preview'
+                                            : isExcel
+                                              ? 'Univer Sheets'
+                                              : isPresentation
+                                                ? 'Presentation File'
+                                                : isDocx && !isLiveEditing
+                                                  ? 'Original Word Preview'
+                                                  : 'Univer Docs'}{' '}
                                     · Status: <span className="uppercase">{doc.status}</span>
                                 </div>
                             </div>
@@ -351,6 +380,29 @@ export default function Show({
                                         <Edit3 className="h-3.5 w-3.5" />
                                     )}
                                     <span>{isOnlyOfficeEditing ? 'Switch to View Only' : 'Edit in OnlyOffice'}</span>
+                                </button>
+                            )}
+
+                            {/* Diagram Direct Edit Toggle for Managers */}
+                            {isDiagram && canManage && (
+                                <button
+                                    type="button"
+                                    disabled={togglingLiveEdit}
+                                    onClick={handleToggleOnlyOfficeEdit}
+                                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition-colors disabled:opacity-50 ${
+                                        isDiagramEditing
+                                            ? 'border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-700'
+                                            : 'bg-violet-600 text-white hover:bg-violet-500'
+                                    }`}
+                                >
+                                    {togglingLiveEdit ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : isDiagramEditing ? (
+                                        <Lock className="h-3.5 w-3.5" />
+                                    ) : (
+                                        <Edit3 className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>{isDiagramEditing ? 'Switch to View Only' : 'Edit Diagram'}</span>
                                 </button>
                             )}
 
@@ -474,6 +526,14 @@ export default function Show({
                                 reloadKey={onlyOfficeReloadKey}
                                 onStateChange={setOnlyOfficeState}
                                 onFallback={() => setForceFallbackViewer(true)}
+                            />
+                        ) : isDiagram ? (
+                            <DrawioEditor
+                                documentUuid={doc.uuid}
+                                version={rev?.version ?? 1}
+                                editable={isDiagramEditing}
+                                onStateChange={setOnlyOfficeState}
+                                onVersionSaved={(updated) => setDoc(updated)}
                             />
                         ) : isPdf ? (
                             <PdfJsViewer

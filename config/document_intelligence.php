@@ -12,6 +12,7 @@ return [
         // Ready for Phase 1.5 / Phase 3 Office preview extensions:
         'xlsx',
         'pptx',
+        'drawio',
     ],
 
     // Formats supported for Phase 1 AI text extraction

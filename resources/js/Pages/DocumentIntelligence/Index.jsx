@@ -33,6 +33,7 @@ import {
     Trash2,
     Upload,
     Users,
+    Workflow,
     X,
 } from 'lucide-react';
 import AppAsideBar from '../../components/navigation/AppAsideBar';
@@ -69,6 +70,7 @@ function getFileTypeMeta(ext) {
     if (e === 'docx' || e === 'doc') return { Icon: FileText, color: 'text-blue-600', bg: 'bg-blue-50 dark:bg-blue-500/15', label: 'WORD' };
     if (e === 'xlsx' || e === 'xls') return { Icon: FileSpreadsheet, color: 'text-emerald-600', bg: 'bg-emerald-50 dark:bg-emerald-500/15', label: 'EXCEL' };
     if (e === 'pptx' || e === 'ppt') return { Icon: Presentation, color: 'text-amber-600', bg: 'bg-amber-50 dark:bg-amber-500/15', label: 'SLIDES' };
+    if (e === 'drawio') return { Icon: Workflow, color: 'text-violet-600', bg: 'bg-violet-50 dark:bg-violet-500/15', label: 'DIAGRAM' };
     if (e === 'txt' || e === 'md') return { Icon: FileText, color: 'text-slate-600', bg: 'bg-slate-100 dark:bg-slate-800', label: 'TEXT' };
     return { Icon: File, color: 'text-indigo-600', bg: 'bg-indigo-50 dark:bg-indigo-500/15', label: (e || 'DOC').toUpperCase() };
 }
@@ -165,6 +167,11 @@ export default function Index({
     const [wordTemplate, setWordTemplate] = useState('blank');
     const [wordEncrypted, setWordEncrypted] = useState(false);
     const [creatingWord, setCreatingWord] = useState(false);
+
+    const [newFileModalType, setNewFileModalType] = useState(null); // null | 'pptx' | 'drawio'
+    const [newFileTitle, setNewFileTitle] = useState('');
+    const [newFileVisibility, setNewFileVisibility] = useState('department');
+    const [creatingNewFile, setCreatingNewFile] = useState(false);
 
     // Pending password-protected creation (uses the exact same DocumentPasswordModal experience)
     const [pendingEncryptedCreate, setPendingEncryptedCreate] = useState(null); // { type: 'word'|'sheet', uuid, title, visibility, template? }
@@ -676,6 +683,33 @@ export default function Index({
         }
     };
 
+    const handleCreateExtraFile = async (e) => {
+        e.preventDefault();
+        if (!newFileModalType || !newFileTitle.trim()) return;
+        const targetType = newFileModalType;
+        setCreatingNewFile(true);
+        try {
+            const res = await axios.post('/api/v1/di/documents/create-blank', {
+                type: targetType,
+                title: newFileTitle.trim(),
+                folder_id: selectedFolderId || null,
+                visibility: newFileVisibility,
+            });
+            const created = res.data?.data;
+            setNewFileTitle('');
+            setNewFileModalType(null);
+            if (created?.uuid) {
+                setDocuments((prev) => [created, ...prev.filter((d) => d.uuid !== created.uuid)]);
+                toast.success(targetType === 'pptx' ? 'PowerPoint (.pptx) created.' : 'Diagram (.drawio) created.');
+                window.open(`/document-intelligence/documents/${created.uuid}`, '_blank', 'noopener,noreferrer');
+            }
+        } catch (err) {
+            toast.error(err?.response?.data?.message || `Failed to create ${targetType === 'pptx' ? 'PowerPoint' : 'Diagram'}.`);
+        } finally {
+            setCreatingNewFile(false);
+        }
+    };
+
     const handleFinishEncryptedCreate = async ({ dek, encryptionMetadata }) => {
         if (!pendingEncryptedCreate) return;
         const item = pendingEncryptedCreate;
@@ -924,6 +958,30 @@ export default function Index({
                                 >
                                     <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
                                     <span>New Knowledge Sheet</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setShowNewMenu(false);
+                                        setNewFileTitle('');
+                                        setNewFileModalType('pptx');
+                                    }}
+                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
+                                >
+                                    <Presentation className="h-4 w-4 text-amber-600" />
+                                    <span>New PowerPoint</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setShowNewMenu(false);
+                                        setNewFileTitle('');
+                                        setNewFileModalType('drawio');
+                                    }}
+                                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
+                                >
+                                    <Workflow className="h-4 w-4 text-violet-600" />
+                                    <span>New Diagram</span>
                                 </button>
                             </div>
                         </>
@@ -2473,6 +2531,30 @@ export default function Index({
                             <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
                             <span>New Knowledge Sheet</span>
                         </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setContextMenu(null);
+                                setNewFileTitle('');
+                                setNewFileModalType('pptx');
+                            }}
+                            className="flex w-full items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
+                        >
+                            <Presentation className="h-4 w-4 text-amber-600" />
+                            <span>New PowerPoint</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setContextMenu(null);
+                                setNewFileTitle('');
+                                setNewFileModalType('drawio');
+                            }}
+                            className="flex w-full items-center gap-2.5 px-3.5 py-2 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
+                        >
+                            <Workflow className="h-4 w-4 text-violet-600" />
+                            <span>New Diagram</span>
+                        </button>
                     </div>
                 </>
             )}
@@ -2503,11 +2585,11 @@ export default function Index({
                         </label>
 
                         <label className="block">
-                            <span className="font-medium">File (PDF, DOCX, TXT, XLSX, PPTX) *</span>
+                            <span className="font-medium">File (PDF, DOCX, TXT, XLSX, PPTX, DRAWIO) *</span>
                             <input
                                 type="file"
                                 required={!uploadForm.file}
-                                accept=".pdf,.docx,.txt,.xlsx,.pptx"
+                                accept=".pdf,.docx,.txt,.xlsx,.pptx,.drawio"
                                 onChange={(e) => {
                                     const f = e.target.files?.[0] || null;
                                     setUploadForm((p) => ({
@@ -2689,6 +2771,68 @@ export default function Index({
                                 className="rounded-lg bg-emerald-600 px-4 py-1.5 font-medium text-white hover:bg-emerald-500"
                             >
                                 {creatingSheet ? 'Creating...' : 'Create & Open Live'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {/* New PowerPoint / Diagram Modal */}
+            {newFileModalType && (
+                <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/40 p-4">
+                    <form
+                        onSubmit={handleCreateExtraFile}
+                        className="w-full max-w-sm rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3 text-xs"
+                    >
+                        <div className="flex items-center gap-2">
+                            {newFileModalType === 'pptx' ? (
+                                <Presentation className="h-4 w-4 text-amber-600" />
+                            ) : (
+                                <Workflow className="h-4 w-4 text-violet-600" />
+                            )}
+                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                {newFileModalType === 'pptx' ? 'New PowerPoint (.pptx)' : 'New Diagram (.drawio)'}
+                            </h3>
+                        </div>
+                        <input
+                            type="text"
+                            required
+                            placeholder={
+                                newFileModalType === 'pptx'
+                                    ? 'Presentation title (e.g. Q4 Sales Review)'
+                                    : 'Diagram title (e.g. Order Approval Workflow)'
+                            }
+                            value={newFileTitle}
+                            onChange={(e) => setNewFileTitle(e.target.value)}
+                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                        />
+                        <select
+                            value={newFileVisibility}
+                            onChange={(e) => setNewFileVisibility(e.target.value)}
+                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                        >
+                            <option value="department">Department (Collaborative)</option>
+                            <option value="company">Company-wide</option>
+                            <option value="restricted">Restricted (Explicit ACLs)</option>
+                        </select>
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button
+                                type="button"
+                                onClick={() => setNewFileModalType(null)}
+                                className="rounded-lg border px-3 py-1.5"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={creatingNewFile}
+                                className={`rounded-lg px-4 py-1.5 font-medium text-white disabled:opacity-50 ${
+                                    newFileModalType === 'pptx'
+                                        ? 'bg-amber-600 hover:bg-amber-500'
+                                        : 'bg-violet-600 hover:bg-violet-500'
+                                }`}
+                            >
+                                {creatingNewFile ? 'Creating...' : 'Create & Open'}
                             </button>
                         </div>
                     </form>
