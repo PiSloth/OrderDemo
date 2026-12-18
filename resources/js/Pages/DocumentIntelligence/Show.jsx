@@ -27,7 +27,11 @@ import AppAsideBar from '../../components/navigation/AppAsideBar';
 import PdfJsViewer from '../../components/documentIntelligence/PdfJsViewer';
 import DocxOriginalViewer from '../../components/documentIntelligence/DocxOriginalViewer';
 import UniverFileViewer from '../../components/documentIntelligence/UniverFileViewer';
+import OnlyOfficeEditor from '../../components/documentIntelligence/OnlyOfficeEditor';
 import DriveFileDrawer from '../../components/documentIntelligence/DriveFileDrawer';
+
+const ONLYOFFICE_EXTENSIONS = ['docx', 'doc', 'odt', 'rtf', 'txt', 'xlsx', 'xls', 'ods', 'csv', 'pptx', 'ppt', 'odp', 'pdf'];
+const ONLYOFFICE_EDITABLE_EXTENSIONS = ['docx', 'xlsx', 'pptx'];
 
 const SUMMARY_MODES = [
     { id: 'short', label: 'Short Summary' },
@@ -41,6 +45,7 @@ export default function Show({
     documentUuid,
     canManage = false,
     canUpload = false,
+    onlyOfficeEnabled = false,
     folders: initialFolders = [],
     departments = [],
     users = [],
@@ -54,6 +59,10 @@ export default function Show({
         if (typeof window === 'undefined') return false;
         return new URLSearchParams(window.location.search).get('editor') === 'univer';
     });
+    const [forceFallbackViewer, setForceFallbackViewer] = useState(false);
+    const [onlyOfficeReloadKey, setOnlyOfficeReloadKey] = useState(0);
+    const [onlyOfficeState, setOnlyOfficeState] = useState('loading');
+    const [togglingLiveEdit, setTogglingLiveEdit] = useState(false);
     const [isLiveEditing, setIsLiveEditing] = useState(false);
     const [savingVersion, setSavingVersion] = useState(false);
     const [convertingLive, setConvertingLive] = useState(false);
@@ -198,7 +207,33 @@ export default function Show({
     const isDocx = ext === 'docx';
     const isExcel = ['xlsx', 'xls', 'csv'].includes(ext);
     const isWordOrTxt = ['docx', 'txt'].includes(ext);
-    const isFullPageViewer = isExcel || isWordOrTxt || isPdf;
+    const isPresentation = ['pptx', 'ppt', 'odp'].includes(ext);
+    const isOnlyOfficeSupported = ONLYOFFICE_EXTENSIONS.includes(ext);
+    const isOnlyOfficeEditable = ONLYOFFICE_EDITABLE_EXTENSIONS.includes(ext);
+    const useOnlyOffice = Boolean(onlyOfficeEnabled && !forceFallbackViewer && !preferUniverViewer && isOnlyOfficeSupported);
+    const isOnlyOfficeEditing = Boolean(useOnlyOffice && canManage && doc.live_edit_enabled && isOnlyOfficeEditable);
+    const isFullPageViewer = isExcel || isWordOrTxt || isPdf || isPresentation || isOnlyOfficeSupported;
+
+    const handleToggleOnlyOfficeEdit = async () => {
+        if (!doc?.uuid || togglingLiveEdit) return;
+        const nextVal = !Boolean(doc.live_edit_enabled);
+        setTogglingLiveEdit(true);
+        try {
+            const res = await axios.patch(`/api/v1/di/documents/${doc.uuid}`, {
+                live_edit_enabled: nextVal,
+            });
+            const updated = res.data?.data;
+            if (updated) {
+                setDoc(updated);
+                setOnlyOfficeReloadKey((k) => k + 1);
+            }
+            toast.success(nextVal ? 'Switched to OnlyOffice Edit mode.' : 'Switched to View Only mode.');
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Unable to change edit mode.');
+        } finally {
+            setTogglingLiveEdit(false);
+        }
+    };
 
     const handleOpenAsLiveCopy = async (replaceSource = false) => {
         if (convertingLive) return;
@@ -227,6 +262,7 @@ export default function Show({
 
     if (isFullPageViewer) {
         const liveEditAllowed = Boolean(!isPdf && canManage && doc.live_edit_enabled);
+        const activeEditingBadge = useOnlyOffice ? isOnlyOfficeEditing : Boolean(isLiveEditing && liveEditAllowed);
 
         return (
             <div className="fixed inset-0 z-20 flex bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 lg:pl-[84px]">
@@ -247,7 +283,7 @@ export default function Show({
                             </Link>
                             <div
                                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white ${
-                                    isPdf ? 'bg-rose-600' : isExcel ? 'bg-emerald-600' : 'bg-blue-600'
+                                    isPdf ? 'bg-rose-600' : isExcel ? 'bg-emerald-600' : isPresentation ? 'bg-amber-600' : 'bg-blue-600'
                                 }`}
                             >
                                 {isExcel ? <FileSpreadsheet className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
@@ -262,30 +298,76 @@ export default function Show({
                                     </span>
                                     <span
                                         className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                                            isLiveEditing && liveEditAllowed
+                                            activeEditingBadge
                                                 ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
                                                 : 'bg-stone-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
                                         }`}
                                     >
-                                        {isLiveEditing && liveEditAllowed ? 'Editing Live' : 'View Only'}
+                                        {activeEditingBadge ? 'Editing Live' : 'View Only'}
                                     </span>
                                 </div>
                                 <div className="text-[11px] text-slate-400">
-                                    {isPdf
-                                        ? 'PDF.js Preview'
-                                        : isExcel
-                                          ? 'Univer Sheets'
-                                          : isDocx && !isLiveEditing
-                                            ? 'Original Word Preview'
-                                            : 'Univer Docs'}{' '}
+                                    {useOnlyOffice
+                                        ? isOnlyOfficeEditing
+                                            ? `OnlyOffice Editor${onlyOfficeState === 'dirty' ? ' · Unsaved changes' : onlyOfficeState === 'saved' ? ' · Saved' : ''}`
+                                            : 'OnlyOffice Viewer'
+                                        : isPdf
+                                          ? 'PDF.js Preview'
+                                          : isExcel
+                                            ? 'Univer Sheets'
+                                            : isPresentation
+                                              ? 'Presentation File'
+                                              : isDocx && !isLiveEditing
+                                                ? 'Original Word Preview'
+                                                : 'Univer Docs'}{' '}
                                     · Status: <span className="uppercase">{doc.status}</span>
                                 </div>
                             </div>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                            {/* Word (.docx/.txt) Live Edit: Convert directly to MySQL Live Word (no duplicate) with compatibility warning */}
-                            {isWordOrTxt && canManage && (
+                            {/* OnlyOffice Direct Edit Toggle for Managers on Editable Uploaded Files */}
+                            {useOnlyOffice && canManage && isOnlyOfficeEditable && (
+                                <button
+                                    type="button"
+                                    disabled={togglingLiveEdit}
+                                    onClick={handleToggleOnlyOfficeEdit}
+                                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold transition-colors disabled:opacity-50 ${
+                                        isOnlyOfficeEditing
+                                            ? 'border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-700'
+                                            : 'bg-blue-600 text-white hover:bg-blue-500'
+                                    }`}
+                                    title={
+                                        isOnlyOfficeEditing
+                                            ? 'Switch back to View Only mode'
+                                            : 'Enable live editing directly in OnlyOffice'
+                                    }
+                                >
+                                    {togglingLiveEdit ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : isOnlyOfficeEditing ? (
+                                        <Lock className="h-3.5 w-3.5" />
+                                    ) : (
+                                        <Edit3 className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>{isOnlyOfficeEditing ? 'Switch to View Only' : 'Edit in OnlyOffice'}</span>
+                                </button>
+                            )}
+
+                            {/* Switch back to OnlyOffice when using fallback viewer */}
+                            {!useOnlyOffice && onlyOfficeEnabled && isOnlyOfficeSupported && forceFallbackViewer && (
+                                <button
+                                    type="button"
+                                    onClick={() => setForceFallbackViewer(false)}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-500"
+                                >
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                    <span>Open in OnlyOffice</span>
+                                </button>
+                            )}
+
+                            {/* Fallback Word (.docx/.txt) Live Edit: Convert directly to MySQL Live Word */}
+                            {!useOnlyOffice && isWordOrTxt && canManage && (
                                 <button
                                     type="button"
                                     disabled={convertingLive}
@@ -298,8 +380,8 @@ export default function Show({
                                 </button>
                             )}
 
-                            {/* Excel Live Edit Controls (Univer Sheets, gated by manage permission + per-file live_edit_enabled) */}
-                            {isExcel && canManage &&
+                            {/* Fallback Excel Live Edit Controls (Univer Sheets, gated by manage permission + per-file live_edit_enabled) */}
+                            {!useOnlyOffice && isExcel && canManage &&
                                 (doc.live_edit_enabled ? (
                                     isLiveEditing ? (
                                         <>
@@ -383,14 +465,55 @@ export default function Show({
                         </div>
                     </header>
 
-                    {/* Full-Height File Viewer (PDF.js / Original .docx / Univer) + Slide-Over File Info App Drawer */}
+                    {/* Full-Height File Viewer (OnlyOffice / PDF.js / Original .docx / Univer) + Slide-Over File Info App Drawer */}
                     <div className="flex flex-1 min-h-0 overflow-hidden">
-                        {isPdf ? (
+                        {useOnlyOffice ? (
+                            <OnlyOfficeEditor
+                                type="document"
+                                uuid={doc.uuid}
+                                reloadKey={onlyOfficeReloadKey}
+                                onStateChange={setOnlyOfficeState}
+                                onFallback={() => setForceFallbackViewer(true)}
+                            />
+                        ) : isPdf ? (
                             <PdfJsViewer
                                 documentUuid={doc.uuid}
                                 title={doc.title}
                                 fullPage={true}
                             />
+                        ) : isPresentation ? (
+                            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center bg-stone-50 dark:bg-slate-950">
+                                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400">
+                                    <FileText className="h-6 w-6" />
+                                </div>
+                                <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                                    {doc.title}
+                                </div>
+                                <p className="max-w-sm text-xs text-slate-500 dark:text-slate-400">
+                                    Presentation preview requires OnlyOffice or downloading the file directly.
+                                </p>
+                                <div className="flex items-center gap-2 mt-1">
+                                    {onlyOfficeEnabled && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setForceFallbackViewer(false)}
+                                            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500"
+                                        >
+                                            <ExternalLink className="h-3.5 w-3.5" />
+                                            Open in OnlyOffice
+                                        </button>
+                                    )}
+                                    {doc.can?.download && rev?.original_filename && (
+                                        <a
+                                            href={`/api/v1/di/documents/${doc.uuid}/download`}
+                                            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium hover:bg-stone-100 dark:hover:bg-slate-800"
+                                        >
+                                            <Download className="h-3.5 w-3.5" />
+                                            Download
+                                        </a>
+                                    )}
+                                </div>
+                            </div>
                         ) : isDocx && !preferUniverViewer && !(isLiveEditing && liveEditAllowed) ? (
                             <DocxOriginalViewer
                                 documentUuid={doc.uuid}
@@ -417,9 +540,17 @@ export default function Show({
                                 roles={roles}
                                 onClose={() => setShowInfoDrawer(false)}
                                 onDocUpdated={(updated) => {
+                                    const prevLiveEdit = Boolean(doc?.live_edit_enabled);
+                                    const prevVersion = doc?.current_version?.version;
                                     setDoc(updated);
                                     if (!updated?.live_edit_enabled) {
                                         setIsLiveEditing(false);
+                                    }
+                                    if (
+                                        Boolean(updated?.live_edit_enabled) !== prevLiveEdit ||
+                                        updated?.current_version?.version !== prevVersion
+                                    ) {
+                                        setOnlyOfficeReloadKey((k) => k + 1);
                                     }
                                 }}
                                 onDocDeleted={() => router.visit('/document-intelligence')}

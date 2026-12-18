@@ -5,6 +5,7 @@ namespace App\Http\Controllers\DocumentIntelligence;
 use App\DocumentIntelligence\Documents\DocumentFolderService;
 use App\DocumentIntelligence\Documents\DocumentPermissionService;
 use App\DocumentIntelligence\Documents\DocumentService;
+use App\DocumentIntelligence\OnlyOffice\OnlyOfficeDocumentService;
 use App\Http\Controllers\Controller;
 use App\Models\CompanyDocumentType;
 use App\Models\Department;
@@ -55,6 +56,7 @@ class DocumentIntelligencePageController extends Controller
             'documentUuid' => $doc->uuid,
             'canManage' => $canManage,
             'canUpload' => $this->permissionService->canUpload($user),
+            'onlyOfficeEnabled' => app(OnlyOfficeDocumentService::class)->canUseForDocument($doc),
             'folders' => $this->folderService->listForUser($user),
             'departments' => Department::orderBy('name')->get(['id', 'name']),
             'categories' => CompanyDocumentType::orderBy('name')->get(['id', 'name']),

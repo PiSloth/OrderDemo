@@ -2,9 +2,13 @@
 
 namespace App\DocumentIntelligence\OnlyOffice;
 
+use App\DocumentIntelligence\Documents\DocumentVersionService;
 use App\DocumentIntelligence\Ingestion\Extractors\DocxExtractor;
+use App\DocumentIntelligence\Jobs\ProcessDocumentVersionJob;
 use App\DocumentIntelligence\Sheets\KnowledgeSheetService;
 use App\DocumentIntelligence\WordDocs\WordDocumentService;
+use App\Models\CompanyDocument;
+use App\Models\CompanyDocumentRevision;
 use App\Models\DocumentIntelligence\CompanyKnowledgeSheet;
 use App\Models\DocumentIntelligence\CompanyKnowledgeSheetActivity;
 use App\Models\DocumentIntelligence\CompanyWordDocument;
@@ -12,6 +16,7 @@ use App\Models\DocumentIntelligence\CompanyWordDocumentActivity;
 use App\Models\User;
 use App\Security\Encryption\DocumentEncryptionService;
 use App\Security\Encryption\DTOs\EncryptionMetadata;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -25,10 +30,24 @@ class OnlyOfficeDocumentService
 
     public const TYPE_SHEET = 'sheet';
 
+    public const TYPE_DOCUMENT = 'document';
+
+    /** @var array<string, list<string>> */
+    public const UPLOADED_DOCUMENT_TYPES = [
+        'word' => ['docx', 'doc', 'odt', 'rtf', 'txt'],
+        'cell' => ['xlsx', 'xls', 'ods', 'csv'],
+        'slide' => ['pptx', 'ppt', 'odp'],
+        'pdf' => ['pdf'],
+    ];
+
+    /** @var list<string> */
+    public const UPLOADED_EDITABLE_EXTENSIONS = ['docx', 'xlsx', 'pptx'];
+
     public function __construct(
         protected OnlyOfficeJwtService $jwtService,
         protected WordDocumentService $wordService,
         protected KnowledgeSheetService $sheetService,
+        protected DocumentVersionService $documentVersionService,
         protected WorkbookToXlsxConverter $xlsxConverter,
         protected DocumentEncryptionService $encryptionService,
         protected DocxExtractor $docxExtractor,
@@ -55,6 +74,43 @@ class OnlyOfficeDocumentService
     {
         return $this->isEnabled()
             && (string) ($sheet->encryption_mode ?? EncryptionMetadata::MODE_NONE) !== EncryptionMetadata::MODE_CLIENT_PASSPHRASE_E2EE;
+    }
+
+    public function resolveUploadedDocumentType(string $extension): ?string
+    {
+        $ext = strtolower(trim($extension));
+        foreach (self::UPLOADED_DOCUMENT_TYPES as $docType => $extensions) {
+            if (in_array($ext, $extensions, true)) {
+                return $docType;
+            }
+        }
+
+        return null;
+    }
+
+    public function canEditDocumentExtension(string $extension): bool
+    {
+        return in_array(strtolower(trim($extension)), self::UPLOADED_EDITABLE_EXTENSIONS, true);
+    }
+
+    public function canUseForDocument(CompanyDocument $doc): bool
+    {
+        if (! $this->isEnabled()) {
+            return false;
+        }
+
+        $rev = $doc->currentRevision;
+        if (! $rev || ! $rev->storage_path) {
+            return false;
+        }
+
+        if ($this->resolveUploadedDocumentType((string) $rev->file_extension) === null) {
+            return false;
+        }
+
+        $disk = $rev->storage_disk ?: (string) config('document_intelligence.storage_disk', 'documents_private');
+
+        return Storage::disk($disk)->exists($rev->storage_path);
     }
 
     public function buildDocumentKey(string $type, string $uuid, int $revision, ?string $viewVersion = null): string
@@ -154,6 +210,37 @@ class OnlyOfficeDocumentService
     }
 
     /**
+     * Read raw binary and metadata for an uploaded CompanyDocument's current revision.
+     *
+     * @return array{binary: string, filename: string, mime: string, extension: string}
+     */
+    public function readUploadedDocumentFile(CompanyDocument $doc): array
+    {
+        $rev = $doc->currentRevision;
+        if (! $rev || ! $rev->storage_path) {
+            throw new RuntimeException('Uploaded document file revision not found.');
+        }
+
+        $disk = $rev->storage_disk ?: (string) config('document_intelligence.storage_disk', 'documents_private');
+        if (! Storage::disk($disk)->exists($rev->storage_path)) {
+            throw new RuntimeException('Uploaded document binary is missing from private storage.');
+        }
+
+        $ext = strtolower((string) $rev->file_extension);
+        $binary = (string) Storage::disk($disk)->get($rev->storage_path);
+        $safeBase = preg_replace('/[^a-zA-Z0-9_-]/', '_', $doc->title ?: 'document') ?: 'document';
+        $filename = $rev->original_filename ?: "{$safeBase}.{$ext}";
+        $mime = $rev->mime_type ?: $this->mimeTypeForExtension($ext);
+
+        return [
+            'binary' => $binary,
+            'filename' => $filename,
+            'mime' => $mime,
+            'extension' => $ext,
+        ];
+    }
+
+    /**
      * Build the full DocsAPI.DocEditor configuration array (including JWT token when configured).
      *
      * @return array<string, mixed>
@@ -209,6 +296,63 @@ class OnlyOfficeDocumentService
             canEdit: $canEdit,
             canDownload: $canDownload,
         );
+    }
+
+    /**
+     * Build the full DocsAPI.DocEditor configuration array for an uploaded CompanyDocument.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildUploadedDocumentEditorConfig(
+        CompanyDocument $doc,
+        User $user,
+        bool $canEdit,
+        bool $canDownload,
+    ): array {
+        $rev = $doc->currentRevision;
+        if (! $rev) {
+            throw new RuntimeException('Document has no current file revision.');
+        }
+
+        $ext = strtolower((string) $rev->file_extension);
+        $documentType = $this->resolveUploadedDocumentType($ext);
+        if ($documentType === null) {
+            throw new RuntimeException("Unsupported OnlyOffice file extension [.{$ext}].");
+        }
+
+        $effectiveCanEdit = $canEdit && $this->canEditDocumentExtension($ext);
+        $docVersion = max(1, (int) ($rev->version ?? 1));
+        $ooRevision = max(1, (int) ($doc->onlyoffice_revision ?? 1));
+        $viewVersion = ! $effectiveCanEdit ? (string) ($doc->updated_at?->timestamp ?? 0) : null;
+        $key = $this->buildUploadedDocumentKey($doc->uuid, $docVersion, $ooRevision, $viewVersion);
+
+        return $this->buildConfigPayload(
+            type: self::TYPE_DOCUMENT,
+            uuid: $doc->uuid,
+            title: $this->ensureExtension($doc->title ?: ($rev->original_filename ?: 'Untitled Document'), $ext),
+            fileType: $ext,
+            documentType: $documentType,
+            documentKey: $key,
+            user: $user,
+            canEdit: $effectiveCanEdit,
+            canDownload: $canDownload,
+        );
+    }
+
+    public function buildUploadedDocumentKey(
+        string $uuid,
+        int $version,
+        int $ooRevision,
+        ?string $viewVersion = null,
+    ): string {
+        $v = max(1, $version);
+        $r = max(1, $ooRevision);
+
+        if ($viewVersion !== null && $viewVersion !== '') {
+            return "doc_{$uuid}_v{$v}_r{$r}_t{$viewVersion}";
+        }
+
+        return "doc_{$uuid}_v{$v}_r{$r}";
     }
 
     /**
@@ -333,6 +477,143 @@ class OnlyOfficeDocumentService
         $sheet->forceFill([
             'onlyoffice_revision' => max(1, (int) ($sheet->onlyoffice_revision ?? 1)) + 1,
         ])->save();
+    }
+
+    /**
+     * Download the saved uploaded file from OnlyOffice and persist it back to private storage.
+     * - Force-save (status=6): updates current revision binary in-place without breaking active co-editing key.
+     * - Final save (status=2): creates a new CompanyDocumentRevision and bumps onlyoffice_revision.
+     */
+    public function saveDocumentFromCallback(
+        CompanyDocument $doc,
+        string $downloadUrl,
+        ?int $actorUserId,
+        bool $isForceSave = false,
+    ): void {
+        $rev = $doc->currentRevision;
+        if (! $rev) {
+            throw new RuntimeException('Uploaded document has no current revision to save.');
+        }
+
+        $ext = strtolower((string) $rev->file_extension);
+        if (! $this->canEditDocumentExtension($ext)) {
+            throw new RuntimeException("Uploaded file extension [.{$ext}] is read-only in OnlyOffice.");
+        }
+
+        $binary = $this->downloadFromOnlyOffice($downloadUrl);
+        $disk = $rev->storage_disk ?: (string) config('document_intelligence.storage_disk', 'documents_private');
+
+        if ($isForceSave) {
+            if (! $rev->storage_path) {
+                throw new RuntimeException('Current revision has no storage path.');
+            }
+
+            Storage::disk($disk)->put($rev->storage_path, $binary);
+
+            $rev->forceFill([
+                'file_size_bytes' => strlen($binary),
+                'file_hash_sha256' => hash('sha256', $binary),
+                'edited_by' => $actorUserId ?: $rev->edited_by,
+            ])->save();
+
+            CompanyDocument::withoutSyncingToSearch(function () use ($doc, $actorUserId): void {
+                $doc->forceFill([
+                    'updated_by' => $actorUserId ?: $doc->updated_by,
+                ]);
+                $doc->touch();
+                $doc->save();
+            });
+
+            return;
+        }
+
+        $actor = ($actorUserId ? User::find($actorUserId) : null)
+            ?: $doc->owner
+            ?: $doc->author
+            ?: User::query()->orderBy('id')->first();
+
+        if (! $actor) {
+            throw new RuntimeException('Unable to resolve user for OnlyOffice document save.');
+        }
+
+        $safeBase = preg_replace('/[^a-zA-Z0-9_-]/', '_', $doc->title ?: 'document') ?: 'document';
+        $originalName = $rev->original_filename ?: "{$safeBase}.{$ext}";
+        $mime = $rev->mime_type ?: $this->mimeTypeForExtension($ext);
+
+        $tmpPath = tempnam(sys_get_temp_dir(), 'stt_oo_doc_') . '.' . $ext;
+        file_put_contents($tmpPath, $binary);
+
+        try {
+            $uploaded = new UploadedFile(
+                $tmpPath,
+                $originalName,
+                $mime,
+                UPLOAD_ERR_OK,
+                true,
+            );
+
+            $this->documentVersionService->uploadNewVersion(
+                document: $doc,
+                file: $uploaded,
+                actor: $actor,
+                status: $doc->status,
+                changeNotes: 'Edited live in OnlyOffice',
+                dispatchIndexing: (bool) $doc->ai_enabled,
+            );
+        } finally {
+            @unlink($tmpPath);
+        }
+
+        CompanyDocument::withoutSyncingToSearch(function () use ($doc): void {
+            $doc->refresh();
+            $doc->forceFill([
+                'onlyoffice_revision' => max(1, (int) ($doc->onlyoffice_revision ?? 1)) + 1,
+            ])->save();
+        });
+    }
+
+    public function bumpDocumentRevision(CompanyDocument $doc): void
+    {
+        CompanyDocument::withoutSyncingToSearch(function () use ($doc): void {
+            $doc->forceFill([
+                'onlyoffice_revision' => max(1, (int) ($doc->onlyoffice_revision ?? 1)) + 1,
+            ])->save();
+        });
+
+        // If AI indexing is enabled, ensure any force-saved changes get re-indexed after editors close
+        $rev = $doc->currentRevision;
+        if (
+            (bool) $doc->ai_enabled
+            && $rev
+            && in_array(strtolower((string) $rev->file_extension), (array) config('document_intelligence.ai_extractable_extensions', ['pdf', 'docx', 'txt']), true)
+            && class_exists(ProcessDocumentVersionJob::class)
+        ) {
+            $rev->forceFill([
+                'indexing_status' => CompanyDocumentRevision::INDEXING_PENDING,
+                'indexing_error' => null,
+            ])->save();
+            ProcessDocumentVersionJob::dispatch($rev->id);
+        }
+    }
+
+    protected function mimeTypeForExtension(string $extension): string
+    {
+        return match (strtolower($extension)) {
+            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'doc' => 'application/msword',
+            'odt' => 'application/vnd.oasis.opendocument.text',
+            'rtf' => 'application/rtf',
+            'txt' => 'text/plain',
+            'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'xls' => 'application/vnd.ms-excel',
+            'ods' => 'application/vnd.oasis.opendocument.spreadsheet',
+            'csv' => 'text/csv',
+            'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'ppt' => 'application/vnd.ms-powerpoint',
+            'odp' => 'application/vnd.oasis.opendocument.presentation',
+            'pdf' => 'application/pdf',
+            default => 'application/octet-stream',
+        };
     }
 
     /**

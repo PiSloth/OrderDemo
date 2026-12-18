@@ -215,7 +215,7 @@ export default function DriveFileDrawer({
 
     const rev = detail?.current_version;
     const ext = (rev?.file_extension || '').toLowerCase();
-    const supportsLiveEdit = ['xlsx', 'xls', 'csv', 'docx', 'txt'].includes(ext);
+    const supportsLiveEdit = ['xlsx', 'xls', 'csv', 'docx', 'txt', 'pptx'].includes(ext);
     const isAiIndexed = Boolean(detail?.ai_enabled && rev?.indexing_status === 'completed');
     const isAiQueued = rev?.indexing_status === 'pending' || rev?.indexing_status === 'processing';
     const isAiFailed = rev?.indexing_status === 'failed';

@@ -285,11 +285,11 @@ Route::prefix('v1/di')
 
         // OnlyOffice Document Server config & viewer status (authenticated user session)
         Route::get('/onlyoffice/{type}/{uuid}/config', [\App\Http\Controllers\Api\DocumentIntelligence\OnlyOfficeController::class, 'config'])
-            ->whereIn('type', ['word', 'sheet'])
+            ->whereIn('type', ['word', 'sheet', 'document'])
             ->whereUuid('uuid')
             ->name('onlyoffice.config');
         Route::get('/onlyoffice/{type}/{uuid}/status', [\App\Http\Controllers\Api\DocumentIntelligence\OnlyOfficeController::class, 'status'])
-            ->whereIn('type', ['word', 'sheet'])
+            ->whereIn('type', ['word', 'sheet', 'document'])
             ->whereUuid('uuid')
             ->name('onlyoffice.status');
 
@@ -319,11 +319,11 @@ Route::prefix('v1/onlyoffice')
     ->name('api.onlyoffice.')
     ->group(function () {
         Route::get('/{type}/{uuid}/file', [\App\Http\Controllers\Api\DocumentIntelligence\OnlyOfficeController::class, 'file'])
-            ->whereIn('type', ['word', 'sheet'])
+            ->whereIn('type', ['word', 'sheet', 'document'])
             ->whereUuid('uuid')
             ->name('file');
         Route::post('/{type}/{uuid}/callback', [\App\Http\Controllers\Api\DocumentIntelligence\OnlyOfficeController::class, 'callback'])
-            ->whereIn('type', ['word', 'sheet'])
+            ->whereIn('type', ['word', 'sheet', 'document'])
             ->whereUuid('uuid')
             ->name('callback');
     });

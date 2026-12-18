@@ -68,6 +68,7 @@ class CompanyDocument extends Model
         'visibility',
         'ai_enabled',
         'live_edit_enabled',
+        'onlyoffice_revision',
         'announced_at',
         'effective_date',
         'review_date',
@@ -81,6 +82,7 @@ class CompanyDocument extends Model
         'review_date' => 'date',
         'ai_enabled' => 'boolean',
         'live_edit_enabled' => 'boolean',
+        'onlyoffice_revision' => 'integer',
         'current_revision_id' => 'integer',
     ];
 

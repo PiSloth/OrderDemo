@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api\DocumentIntelligence;
 
+use App\DocumentIntelligence\Documents\DocumentPermissionService;
+use App\DocumentIntelligence\Documents\DocumentService;
 use App\DocumentIntelligence\OnlyOffice\OnlyOfficeDocumentService;
 use App\DocumentIntelligence\OnlyOffice\OnlyOfficeJwtService;
 use App\DocumentIntelligence\Sheets\KnowledgeSheetService;
@@ -24,6 +26,8 @@ class OnlyOfficeController extends Controller
         protected WordDocumentPermissionService $wordPermissions,
         protected KnowledgeSheetService $sheetService,
         protected SheetPermissionService $sheetPermissions,
+        protected DocumentService $documentService,
+        protected DocumentPermissionService $documentPermissions,
     ) {}
 
     /**
@@ -96,6 +100,40 @@ class OnlyOfficeController extends Controller
             ]);
         }
 
+        if ($type === OnlyOfficeDocumentService::TYPE_DOCUMENT) {
+            $doc = $this->documentService->findByUuidOrFail($uuid);
+
+            if (! $this->documentPermissions->canView($user, $doc)) {
+                abort(403, 'You do not have permission to view this document.');
+            }
+
+            if (! $this->onlyOfficeService->canUseForDocument($doc)) {
+                return response()->json([
+                    'enabled' => false,
+                    'reason' => 'unsupported',
+                    'message' => 'This uploaded file type is not supported by OnlyOffice.',
+                ], 200);
+            }
+
+            $ext = strtolower((string) ($doc->currentRevision?->file_extension ?? ''));
+            $canEdit = $this->documentPermissions->canManage($user, $doc)
+                && (bool) $doc->live_edit_enabled
+                && $this->onlyOfficeService->canEditDocumentExtension($ext);
+            $canDownload = $this->documentPermissions->canDownload($user, $doc);
+            $config = $this->onlyOfficeService->buildUploadedDocumentEditorConfig($doc, $user, $canEdit, $canDownload);
+
+            $docVersion = max(1, (int) ($doc->currentRevision?->version ?? 1));
+            $ooRevision = max(1, (int) ($doc->onlyoffice_revision ?? 1));
+
+            return response()->json([
+                'enabled' => true,
+                'documentServerUrl' => $this->onlyOfficeService->documentServerUrl(),
+                'revision' => "{$docVersion}.{$ooRevision}",
+                'updated_at' => $doc->updated_at?->toISOString(),
+                'config' => $config,
+            ]);
+        }
+
         abort(404, 'Unsupported OnlyOffice document type.');
     }
 
@@ -127,6 +165,21 @@ class OnlyOfficeController extends Controller
             return response()->json([
                 'revision' => max(1, (int) ($sheet->onlyoffice_revision ?? 1)),
                 'updated_at' => $sheet->updated_at?->toISOString(),
+            ]);
+        }
+
+        if ($type === OnlyOfficeDocumentService::TYPE_DOCUMENT) {
+            $doc = $this->documentService->findByUuidOrFail($uuid);
+            if (! $this->documentPermissions->canView($user, $doc)) {
+                abort(403);
+            }
+
+            $docVersion = max(1, (int) ($doc->currentRevision?->version ?? 1));
+            $ooRevision = max(1, (int) ($doc->onlyoffice_revision ?? 1));
+
+            return response()->json([
+                'revision' => "{$docVersion}.{$ooRevision}",
+                'updated_at' => $doc->updated_at?->toISOString(),
             ]);
         }
 
@@ -175,6 +228,21 @@ class OnlyOfficeController extends Controller
                 'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                 'Content-Disposition' => 'inline; filename="' . $filename . '"',
                 'Content-Length' => (string) strlen($binary),
+                'Cache-Control' => 'no-store, no-cache, must-revalidate',
+            ]);
+        }
+
+        if ($type === OnlyOfficeDocumentService::TYPE_DOCUMENT) {
+            $doc = $this->documentService->findByUuidOrFail($uuid);
+            abort_unless($this->onlyOfficeService->canUseForDocument($doc), 422, 'Uploaded file cannot be opened in OnlyOffice.');
+
+            $fileData = $this->onlyOfficeService->readUploadedDocumentFile($doc);
+            $safeFilename = addslashes($fileData['filename']);
+
+            return response($fileData['binary'], 200, [
+                'Content-Type' => $fileData['mime'],
+                'Content-Disposition' => 'inline; filename="' . $safeFilename . '"',
+                'Content-Length' => (string) strlen($fileData['binary']),
                 'Cache-Control' => 'no-store, no-cache, must-revalidate',
             ]);
         }
@@ -253,6 +321,9 @@ class OnlyOfficeController extends Controller
                 } elseif ($type === OnlyOfficeDocumentService::TYPE_SHEET) {
                     $sheet = $this->sheetService->findByUuidOrFail($uuid);
                     $this->onlyOfficeService->saveSheetFromCallback($sheet, $downloadUrl, $actorUserId, $isForceSave);
+                } elseif ($type === OnlyOfficeDocumentService::TYPE_DOCUMENT) {
+                    $doc = $this->documentService->findByUuidOrFail($uuid);
+                    $this->onlyOfficeService->saveDocumentFromCallback($doc, $downloadUrl, $actorUserId, $isForceSave);
                 } else {
                     return response()->json(['error' => 1, 'message' => 'Unsupported type'], 404);
                 }
@@ -278,6 +349,9 @@ class OnlyOfficeController extends Controller
                 } elseif ($type === OnlyOfficeDocumentService::TYPE_SHEET) {
                     $sheet = $this->sheetService->findByUuidOrFail($uuid);
                     $this->onlyOfficeService->bumpSheetRevision($sheet);
+                } elseif ($type === OnlyOfficeDocumentService::TYPE_DOCUMENT) {
+                    $doc = $this->documentService->findByUuidOrFail($uuid);
+                    $this->onlyOfficeService->bumpDocumentRevision($doc);
                 }
             } catch (Throwable $e) {
                 Log::warning('OnlyOffice status=4 revision bump skipped', [

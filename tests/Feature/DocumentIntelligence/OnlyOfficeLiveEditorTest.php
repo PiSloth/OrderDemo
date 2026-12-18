@@ -2,12 +2,16 @@
 
 namespace Tests\Feature\DocumentIntelligence;
 
+use App\DocumentIntelligence\Documents\DocumentService;
 use App\DocumentIntelligence\OnlyOffice\OnlyOfficeJwtService;
 use App\DocumentIntelligence\OnlyOffice\WorkbookToXlsxConverter;
 use App\DocumentIntelligence\Sheets\KnowledgeSheetService;
 use App\DocumentIntelligence\WordDocs\WordDocumentService;
+use App\Models\CompanyDocument;
+use App\Models\Department;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -237,5 +241,104 @@ class OnlyOfficeLiveEditorTest extends TestCase
             ->assertOk()
             ->assertJsonPath('enabled', false)
             ->assertJsonPath('reason', 'e2ee');
+    }
+
+    public function test_uploaded_document_opens_directly_in_onlyoffice_and_saves_new_version(): void
+    {
+        $user = User::factory()->create();
+
+        // Build a valid minimal .docx binary via WordDocumentService
+        $tempWord = app(WordDocumentService::class)->create($user, [
+            'title' => 'Seed Docx',
+            'content_html' => '<p>Uploaded file test content.</p>',
+            'visibility' => 'company',
+            'is_encrypted' => false,
+        ]);
+        $docxBinary = app(WordDocumentService::class)->buildDocxBinary($tempWord);
+
+        $tmpFile = tempnam(sys_get_temp_dir(), 'test_upload_') . '.docx';
+        file_put_contents($tmpFile, $docxBinary);
+
+        try {
+            $uploadedFile = new UploadedFile(
+                $tmpFile,
+                'company-policy.docx',
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                UPLOAD_ERR_OK,
+                true,
+            );
+
+            $departmentId = Department::query()->value('id') ?? Department::create(['name' => 'Test Dept'])->id;
+
+            $doc = app(DocumentService::class)->createFileDocument(
+                $user,
+                [
+                    'title' => 'Company Policy',
+                    'department_id' => $departmentId,
+                    'visibility' => 'company',
+                    'status' => 'draft',
+                ],
+                $uploadedFile,
+                false,
+            );
+        } finally {
+            @unlink($tmpFile);
+        }
+
+        // 1. By default (live_edit_enabled = false), uploaded file opens directly in OnlyOffice in view mode
+        $viewConfig = $this->actingAs($user)
+            ->getJson("/api/v1/di/onlyoffice/document/{$doc->uuid}/config");
+
+        $viewConfig->assertOk()
+            ->assertJsonPath('enabled', true)
+            ->assertJsonPath('documentServerUrl', 'https://docs.shwetatar.com')
+            ->assertJsonPath('config.documentType', 'word')
+            ->assertJsonPath('config.document.fileType', 'docx')
+            ->assertJsonPath('config.document.permissions.edit', false)
+            ->assertJsonPath('config.editorConfig.mode', 'view');
+
+        // 2. Signed file endpoint streams the uploaded binary directly to OnlyOffice
+        $fileUrl = $viewConfig->json('config.document.url');
+        $fileRes = $this->get($fileUrl);
+        $fileRes->assertOk();
+        $this->assertSame('PK', substr($fileRes->getContent(), 0, 2));
+
+        // 3. Enabling live_edit_enabled switches OnlyOffice to edit mode for managers
+        CompanyDocument::withoutSyncingToSearch(function () use ($doc): void {
+            $doc->forceFill(['live_edit_enabled' => true])->save();
+        });
+
+        $editConfig = $this->actingAs($user)
+            ->getJson("/api/v1/di/onlyoffice/document/{$doc->uuid}/config");
+
+        $editConfig->assertOk()
+            ->assertJsonPath('enabled', true)
+            ->assertJsonPath('config.document.permissions.edit', true)
+            ->assertJsonPath('config.editorConfig.mode', 'edit');
+
+        $callbackUrl = $editConfig->json('config.editorConfig.callbackUrl');
+
+        // 4. Final save callback (status=2) persists a new CompanyDocumentRevision (v2) and bumps onlyoffice_revision
+        Http::fake([
+            'https://docs.shwetatar.com/cache/files/policy-edited.docx' => Http::response($docxBinary, 200),
+        ]);
+
+        $jwt = app(OnlyOfficeJwtService::class);
+        $cbPayload = [
+            'status' => 2,
+            'url' => 'https://docs.shwetatar.com/cache/files/policy-edited.docx',
+            'users' => [(string) $user->id],
+        ];
+        $cbToken = $jwt->encode($cbPayload);
+
+        $this->withHeaders(['Authorization' => "Bearer {$cbToken}"])
+            ->postJson($callbackUrl, $cbPayload)
+            ->assertOk()
+            ->assertExactJson(['error' => 0]);
+
+        $doc->refresh()->load('currentRevision');
+        $this->assertSame(2, $doc->currentRevision->version);
+        $this->assertSame(2, $doc->onlyoffice_revision);
+        $this->assertSame('Edited live in OnlyOffice', $doc->currentRevision->change_notes);
     }
 }
