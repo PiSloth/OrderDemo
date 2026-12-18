@@ -346,7 +346,6 @@ export default function WordInfoDrawer({
                                         <div className="flex gap-2">
                                             <a
                                                 href={`/document-intelligence/docs/${detail.uuid}`}
-                                                target="_blank"
                                                 rel="noopener noreferrer"
                                                 className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-500"
                                             >

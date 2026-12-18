@@ -26,7 +26,7 @@ class KnowledgeSheetController extends Controller
     {
         $user = $request->user();
         $sheets = $this->sheetService->listForUser($user, $request->only([
-            'search', 'folder_id', 'department_id', 'scope',
+            'search', 'folder_id', 'root_only', 'department_id', 'scope',
         ]));
         $lookups = $this->avatarBuilder->preloadLookups($sheets);
 
@@ -390,6 +390,7 @@ class KnowledgeSheetController extends Controller
                 'share' => $this->permissionService->canShare($user, $sheet),
                 'delete' => $this->permissionService->canDelete($user, $sheet),
             ],
+            'created_at' => $sheet->created_at?->toISOString(),
             'updated_at' => $sheet->updated_at?->toISOString(),
         ];
 

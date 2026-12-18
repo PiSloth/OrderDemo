@@ -47,7 +47,7 @@ class DocumentLibraryController extends Controller
                 }
 
                 if (! $doc->trashed()) {
-                    return redirect("/document-intelligence/documents/{$doc->uuid}");
+                    return redirect("/document-intelligence/{$doc->uuid}");
                 }
             }
         }

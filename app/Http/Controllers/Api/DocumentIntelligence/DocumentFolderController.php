@@ -51,9 +51,11 @@ class DocumentFolderController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:160'],
+            'visibility' => ['sometimes', 'required', 'string', 'in:company,department,restricted'],
+            'department_id' => ['sometimes', 'nullable', 'integer', 'exists:departments,id'],
         ]);
 
-        $updated = $this->folderService->rename($user, $folder, $validated['name']);
+        $updated = $this->folderService->update($user, $folder, $validated);
 
         return response()->json([
             'message' => 'Folder renamed.',

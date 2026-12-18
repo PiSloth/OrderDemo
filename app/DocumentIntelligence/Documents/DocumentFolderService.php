@@ -60,9 +60,25 @@ class DocumentFolderService
 
     public function rename(User $user, CompanyDocumentFolder $folder, string $name): CompanyDocumentFolder
     {
-        $folder->forceFill([
-            'name' => trim($name),
-        ])->save();
+        return $this->update($user, $folder, ['name' => $name]);
+    }
+
+    /** @param array<string, mixed> $data */
+    public function update(User $user, CompanyDocumentFolder $folder, array $data): CompanyDocumentFolder
+    {
+        $changes = [];
+        if (array_key_exists('name', $data)) {
+            $changes['name'] = trim((string) $data['name']);
+        }
+        if (array_key_exists('visibility', $data)) {
+            $changes['visibility'] = (string) $data['visibility'];
+            $changes['department_id'] = $data['visibility'] === CompanyDocumentFolder::VISIBILITY_DEPARTMENT
+                ? ($data['department_id'] ?? $user->department_id)
+                : null;
+        } elseif (array_key_exists('department_id', $data)) {
+            $changes['department_id'] = $data['department_id'];
+        }
+        $folder->forceFill($changes)->save();
 
         $folder->load(['department:id,name', 'creator:id,name,profile_photo_path'])
             ->loadCount('documents');

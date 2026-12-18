@@ -28,7 +28,7 @@ class WordDocumentController extends Controller
     {
         $user = $request->user();
         $docs = $this->wordService->listForUser($user, $request->only([
-            'search', 'folder_id', 'department_id', 'scope',
+            'search', 'folder_id', 'root_only', 'department_id', 'scope',
         ]));
         $lookups = $this->avatarBuilder->preloadLookups($docs);
 
@@ -389,6 +389,7 @@ class WordDocumentController extends Controller
                 'share' => $this->permissionService->canShare($user, $doc),
                 'delete' => $this->permissionService->canDelete($user, $doc),
             ],
+            'created_at' => $doc->created_at?->toISOString(),
             'updated_at' => $doc->updated_at?->toISOString(),
         ];
 

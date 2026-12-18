@@ -356,7 +356,6 @@ export default function SheetInfoDrawer({
                                 <div className="flex gap-2">
                                     <a
                                         href={`/document-intelligence/sheets/${activeSheet.uuid}`}
-                                        target="_blank"
                                         rel="noopener noreferrer"
                                         className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 font-medium text-white hover:bg-emerald-500"
                                     >

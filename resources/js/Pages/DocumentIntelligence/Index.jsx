@@ -12,8 +12,10 @@ import {
     Download,
     ExternalLink,
     File,
+    FileCheck2,
     FileSpreadsheet,
     FileText,
+    FileUp,
     Folder,
     FolderPlus,
     HardDrive,
@@ -38,6 +40,7 @@ import {
 } from 'lucide-react';
 import AppAsideBar from '../../components/navigation/AppAsideBar';
 import DriveFileDrawer from '../../components/documentIntelligence/DriveFileDrawer';
+import FolderInfoDrawer from '../../components/documentIntelligence/FolderInfoDrawer';
 import SheetInfoDrawer from '../../components/documentIntelligence/SheetInfoDrawer';
 import WordInfoDrawer from '../../components/documentIntelligence/WordInfoDrawer';
 import SharedAvatarStack from '../../components/documentIntelligence/SharedAvatarStack';
@@ -94,6 +97,7 @@ function getStatusPill(status) {
 }
 
 export default function Index({
+    currentUserId = 'user',
     folders: initialFolders = [],
     departments = [],
     categories = [],
@@ -136,6 +140,8 @@ export default function Index({
     const [showUpload, setShowUpload] = useState(false);
     const [uploading, setUploading] = useState(false);
     const [dragActive, setDragActive] = useState(false);
+    const [uploadDropActive, setUploadDropActive] = useState(false);
+    const [uploadProgress, setUploadProgress] = useState(0);
     const [uploadForm, setUploadForm] = useState({
         title: '',
         description: '',
@@ -181,6 +187,41 @@ export default function Index({
     const [qaHistory, setQaHistory] = useState([]);
     const [qaQuestion, setQaQuestion] = useState('');
     const [qaAsking, setQaAsking] = useState(false);
+    const recentOpenStorageKey = `stt-drive-recent-opened-${currentUserId}`;
+    const [recentOpened, setRecentOpened] = useState(() => {
+        try {
+            const stored = JSON.parse(window.localStorage.getItem(recentOpenStorageKey) || '[]');
+            return Array.isArray(stored) ? stored.slice(0, 5) : [];
+        } catch {
+            return [];
+        }
+    });
+
+    const recordRecentOpen = (type, item) => {
+        if (!item?.uuid) return;
+        const url = type === 'word'
+            ? `/document-intelligence/docs/${item.uuid}`
+            : type === 'sheet'
+              ? `/document-intelligence/sheets/${item.uuid}`
+              : `/document-intelligence/${item.uuid}`;
+        const entry = {
+            type,
+            uuid: item.uuid,
+            title: item.title || 'Untitled file',
+            extension: item.current_version?.file_extension || item.extension || (type === 'word' ? 'docx' : type === 'sheet' ? 'xlsx' : ''),
+            url,
+            opened_at: new Date().toISOString(),
+        };
+        setRecentOpened((previous) => {
+            const next = [entry, ...previous.filter((recent) => !(recent.type === type && recent.uuid === item.uuid))].slice(0, 5);
+            try {
+                window.localStorage.setItem(recentOpenStorageKey, JSON.stringify(next));
+            } catch {
+                // Keep recent items for this page session when browser storage is unavailable.
+            }
+            return next;
+        });
+    };
 
     const fetchDocuments = useCallback(async ({ silent = false } = {}) => {
         const seq = ++fetchSeqRef.current;
@@ -196,11 +237,13 @@ export default function Index({
                     params: {
                         search: search || undefined,
                         folder_id: activeSection === 'drive' && selectedFolderId ? selectedFolderId : undefined,
+                        root_only: activeSection === 'drive' && !selectedFolderId ? 1 : undefined,
                         department_id: departmentId || undefined,
                         category_id: categoryId || undefined,
                         status: statusFilter || undefined,
                         ai_enabled: activeSection === 'ai_docs' ? 1 : undefined,
                         scope: scopeParam,
+                        per_page: activeSection === 'drive' ? 100 : undefined,
                     },
                 }),
                 loadLiveItems
@@ -208,6 +251,7 @@ export default function Index({
                           params: {
                               search: search || undefined,
                               folder_id: activeSection === 'drive' && selectedFolderId ? selectedFolderId : undefined,
+                              root_only: activeSection === 'drive' && !selectedFolderId ? 1 : undefined,
                               department_id: departmentId || undefined,
                               scope: scopeParam,
                           },
@@ -218,6 +262,7 @@ export default function Index({
                           params: {
                               search: search || undefined,
                               folder_id: activeSection === 'drive' && selectedFolderId ? selectedFolderId : undefined,
+                              root_only: activeSection === 'drive' && !selectedFolderId ? 1 : undefined,
                               department_id: departmentId || undefined,
                               scope: scopeParam,
                           },
@@ -267,6 +312,32 @@ export default function Index({
             fetchDocuments();
         }
     }, [fetchDocuments, fetchBin, activeSection]);
+
+    useEffect(() => {
+        if (activeSection !== 'drive') return undefined;
+        const recordOpenedLink = (event) => {
+            const anchor = event.target.closest?.('a[href]');
+            if (!anchor) return;
+            let pathname;
+            try {
+                pathname = new URL(anchor.href, window.location.origin).pathname;
+            } catch {
+                return;
+            }
+            const match = pathname.match(/^\/document-intelligence\/(docs|sheets)\/([^/]+)$|^\/document-intelligence\/([^/]+)$/);
+            if (!match) return;
+            const type = match[1] === 'docs' ? 'word' : match[1] === 'sheets' ? 'sheet' : 'file';
+            const uuid = match[2] || match[3];
+            const item = type === 'word'
+                ? wordDocs.find((entry) => entry.uuid === uuid)
+                : type === 'sheet'
+                  ? sheets.find((entry) => entry.uuid === uuid)
+                  : documents.find((entry) => entry.uuid === uuid);
+            if (item) recordRecentOpen(type, item);
+        };
+        document.addEventListener('click', recordOpenedLink, true);
+        return () => document.removeEventListener('click', recordOpenedLink, true);
+    }, [activeSection, documents, wordDocs, sheets]);
 
     useEffect(() => {
         if (!contextMenu) return;
@@ -339,6 +410,34 @@ export default function Index({
         }
         return trail;
     }, [folders, selectedFolderId]);
+
+    const driveHome = activeSection === 'drive' && !selectedFolderId;
+    const recentCreatedFiles = useMemo(() => {
+        if (!driveHome) return [];
+        const today = new Date().toDateString();
+        return [
+            ...documents.map((item) => ({ type: 'file', item, extension: item.current_version?.file_extension })),
+            ...wordDocs.map((item) => ({ type: 'word', item, extension: 'docx' })),
+            ...sheets.map((item) => ({ type: 'sheet', item, extension: 'xlsx' })),
+        ]
+            .filter(({ item }) => item.created_at && new Date(item.created_at).toDateString() === today)
+            .sort((a, b) => new Date(b.item.created_at) - new Date(a.item.created_at))
+            .slice(0, 8)
+            .map(({ type, item, extension }) => ({
+                type,
+                uuid: item.uuid,
+                title: item.title,
+                extension,
+                url: type === 'word'
+                    ? `/document-intelligence/docs/${item.uuid}`
+                    : type === 'sheet'
+                      ? `/document-intelligence/sheets/${item.uuid}`
+                      : `/document-intelligence/${item.uuid}`,
+                timestamp: item.created_at,
+            }));
+    }, [driveHome, documents, wordDocs, sheets]);
+
+    const recentlyOpenedFiles = driveHome ? recentOpened.slice(0, 5) : [];
 
     const toggleSidebarFolder = (folderId) => {
         setExpandedFolderIds((prev) => {
@@ -446,6 +545,7 @@ export default function Index({
             title: prev.title || baseTitle,
             folder_id: selectedFolderId ? String(selectedFolderId) : prev.folder_id,
         }));
+        setUploadProgress(0);
         setShowUpload(true);
     };
 
@@ -466,6 +566,7 @@ export default function Index({
         }
 
         setUploading(true);
+        setUploadProgress(0);
         try {
             const fd = new FormData();
             fd.append('title', uploadForm.title.trim());
@@ -482,6 +583,10 @@ export default function Index({
 
             const res = await axios.post('/api/v1/di/documents', fd, {
                 headers: { 'Content-Type': 'multipart/form-data' },
+                onUploadProgress: (event) => {
+                    if (!event.total) return;
+                    setUploadProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+                },
             });
 
             const created = res.data?.data;
@@ -635,7 +740,8 @@ export default function Index({
             if (created?.uuid) {
                 setDocuments((prev) => [created, ...prev.filter((d) => d.uuid !== created.uuid)]);
                 toast.success('Spreadsheet (.xlsx) created.');
-                window.open(`/document-intelligence/documents/${created.uuid}`, '_blank', 'noopener,noreferrer');
+                recordRecentOpen('file', created);
+                router.visit(`/document-intelligence/${created.uuid}`);
             }
         } catch (err) {
             toast.error(err?.response?.data?.message || 'Failed to create spreadsheet.');
@@ -674,7 +780,8 @@ export default function Index({
             if (created?.uuid) {
                 setDocuments((prev) => [created, ...prev.filter((d) => d.uuid !== created.uuid)]);
                 toast.success('Word Document (.docx) created.');
-                window.open(`/document-intelligence/documents/${created.uuid}`, '_blank', 'noopener,noreferrer');
+                recordRecentOpen('file', created);
+                router.visit(`/document-intelligence/${created.uuid}`);
             }
         } catch (err) {
             toast.error(err?.response?.data?.message || 'Failed to create Word document.');
@@ -701,7 +808,8 @@ export default function Index({
             if (created?.uuid) {
                 setDocuments((prev) => [created, ...prev.filter((d) => d.uuid !== created.uuid)]);
                 toast.success(targetType === 'pptx' ? 'PowerPoint (.pptx) created.' : 'Diagram (.drawio) created.');
-                window.open(`/document-intelligence/documents/${created.uuid}`, '_blank', 'noopener,noreferrer');
+                recordRecentOpen('file', created);
+                router.visit(`/document-intelligence/${created.uuid}`);
             }
         } catch (err) {
             toast.error(err?.response?.data?.message || `Failed to create ${targetType === 'pptx' ? 'PowerPoint' : 'Diagram'}.`);
@@ -741,7 +849,8 @@ export default function Index({
             if (created?.uuid) {
                 setWordDocs((prev) => [created, ...prev.filter((w) => w.uuid !== created.uuid)]);
                 toast.success('Password-encrypted Word Document created.');
-                window.open(`/document-intelligence/docs/${created.uuid}`, '_blank', 'noopener,noreferrer');
+                recordRecentOpen('word', created);
+                router.visit(`/document-intelligence/docs/${created.uuid}`);
             }
         } else {
             const starterWorkbook = {
@@ -781,7 +890,8 @@ export default function Index({
             if (created?.uuid) {
                 setSheets((prev) => [created, ...prev.filter((s) => s.uuid !== created.uuid)]);
                 toast.success('Password-encrypted Knowledge Sheet created.');
-                window.open(`/document-intelligence/sheets/${created.uuid}`, '_blank', 'noopener,noreferrer');
+                recordRecentOpen('sheet', created);
+                router.visit(`/document-intelligence/sheets/${created.uuid}`);
             }
         }
     };
@@ -962,7 +1072,7 @@ export default function Index({
                                 <button
                                     type="button"
                                     onClick={() => {
-                                        setShowNewMenu(false);
+                                        setNewMenuOpen(false);
                                         setNewFileTitle('');
                                         setNewFileModalType('pptx');
                                     }}
@@ -974,7 +1084,7 @@ export default function Index({
                                 <button
                                     type="button"
                                     onClick={() => {
-                                        setShowNewMenu(false);
+                                        setNewMenuOpen(false);
                                         setNewFileTitle('');
                                         setNewFileModalType('drawio');
                                     }}
@@ -1200,8 +1310,11 @@ export default function Index({
 
                             <button
                                 type="button"
-                                onClick={() => setShowInspector((v) => !v)}
-                                title="View details"
+                                onClick={() => {
+                                    if (!showInspector && activeSection === 'drive' && currentFolder && !selectedDoc) setInspectorType('folder');
+                                    setShowInspector((v) => !v);
+                                }}
+                                title={activeSection === 'drive' && currentFolder && !selectedDoc ? 'View folder properties' : 'View details'}
                                 className={`rounded-full p-2 transition-colors ${
                                     showInspector
                                         ? 'bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300'
@@ -1277,7 +1390,6 @@ export default function Index({
                                                                 <a
                                                                     key={`${cit.chunk_id}-${cit.source_index}`}
                                                                     href={`/document-intelligence/${cit.document_uuid}`}
-                                                                    target="_blank"
                                                                     rel="noopener noreferrer"
                                                                     className="block rounded-lg border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 hover:border-blue-400 transition-colors"
                                                                 >
@@ -1608,8 +1720,7 @@ export default function Index({
                                                                 <div className="min-w-0 flex-1">
                                                                     <div className="flex items-center gap-2">
                                                                         <a
-                                                                            href={`/document-intelligence/documents/${item.uuid}`}
-                                                                            target="_blank"
+                                                                            href={`/document-intelligence/${item.uuid}`}
                                                                             rel="noopener noreferrer"
                                                                             className="truncate font-medium text-slate-900 dark:text-white hover:text-blue-600"
                                                                         >
@@ -1688,6 +1799,68 @@ export default function Index({
                                         </section>
                                     )}
 
+                                    {driveHome && recentCreatedFiles.length > 0 && (
+                                        <section>
+                                            <div className="mb-2.5 flex items-baseline justify-between gap-2">
+                                                <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-300">Created today</h2>
+                                                <span className="text-[10px] text-slate-400">New in Company Drive</span>
+                                            </div>
+                                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                                                {recentCreatedFiles.map((entry) => {
+                                                    const meta = getFileTypeMeta(entry.extension);
+                                                    const EntryIcon = meta.Icon;
+                                                    return (
+                                                        <a
+                                                            key={`created-${entry.type}-${entry.uuid}`}
+                                                            href={entry.url}
+                                                            onClick={() => recordRecentOpen(entry.type, entry.item || entry)}
+                                                            className="flex min-w-0 items-center gap-3 rounded-xl border border-stone-200/80 bg-white px-3 py-2.5 transition-colors hover:border-blue-300 hover:bg-blue-50/40 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500/40 dark:hover:bg-blue-500/5"
+                                                        >
+                                                            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${meta.bg}`}>
+                                                                <EntryIcon className={`h-4 w-4 ${meta.color}`} />
+                                                            </span>
+                                                            <span className="min-w-0 flex-1">
+                                                                <span className="block truncate text-xs font-medium text-slate-800 dark:text-slate-100">{entry.title}</span>
+                                                                <span className="mt-0.5 block text-[10px] text-slate-400">{meta.label} · Today</span>
+                                                            </span>
+                                                        </a>
+                                                    );
+                                                })}
+                                            </div>
+                                        </section>
+                                    )}
+
+                                    {driveHome && recentlyOpenedFiles.length > 0 && (
+                                        <section>
+                                            <div className="mb-2.5 flex items-baseline justify-between gap-2">
+                                                <h2 className="text-xs font-semibold text-slate-600 dark:text-slate-300">Recently opened</h2>
+                                                <span className="text-[10px] text-slate-400">Last {recentlyOpenedFiles.length} files</span>
+                                            </div>
+                                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
+                                                {recentlyOpenedFiles.map((entry) => {
+                                                    const meta = getFileTypeMeta(entry.extension);
+                                                    const EntryIcon = meta.Icon;
+                                                    return (
+                                                        <a
+                                                            key={`opened-${entry.type}-${entry.uuid}`}
+                                                            href={entry.url}
+                                                            onClick={() => recordRecentOpen(entry.type, entry)}
+                                                            className="flex min-w-0 items-center gap-3 rounded-xl border border-stone-200/80 bg-white px-3 py-2.5 transition-colors hover:border-blue-300 hover:bg-blue-50/40 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-500/40 dark:hover:bg-blue-500/5"
+                                                        >
+                                                            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${meta.bg}`}>
+                                                                <EntryIcon className={`h-4 w-4 ${meta.color}`} />
+                                                            </span>
+                                                            <span className="min-w-0 flex-1">
+                                                                <span className="block truncate text-xs font-medium text-slate-800 dark:text-slate-100">{entry.title}</span>
+                                                                <span className="mt-0.5 block text-[10px] text-slate-400">{meta.label} · {formatDate(entry.opened_at)}</span>
+                                                            </span>
+                                                        </a>
+                                                    );
+                                                })}
+                                            </div>
+                                        </section>
+                                    )}
+
                                     {/* Folders Row (Google Drive style) */}
                                     {visibleSubFolders.length > 0 && (
                                         <section>
@@ -1744,7 +1917,10 @@ export default function Index({
                                                                     setInspectorType('word');
                                                                     setSelectedDoc(wdoc);
                                                                 }}
-                                                                onDoubleClick={() => window.open(`/document-intelligence/docs/${wdoc.uuid}`, '_blank', 'noopener,noreferrer')}
+                                                                onDoubleClick={() => {
+                                                                    recordRecentOpen('word', wdoc);
+                                                                    router.visit(`/document-intelligence/docs/${wdoc.uuid}`);
+                                                                }}
                                                                 className={`group relative flex items-center gap-2 rounded-xl border px-3.5 py-3 cursor-pointer transition-colors ${
                                                                     isSelected
                                                                         ? 'border-blue-500 bg-blue-50 dark:bg-blue-500/15'
@@ -1768,11 +1944,10 @@ export default function Index({
                                                                 <div className="flex items-center gap-0.5 shrink-0">
                                                                     <a
                                                                         href={`/document-intelligence/docs/${wdoc.uuid}`}
-                                                                        target="_blank"
                                                                         rel="noopener noreferrer"
                                                                         onClick={(e) => e.stopPropagation()}
                                                                         className={`${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} rounded-full p-1 text-slate-400 hover:bg-blue-100/80 hover:text-blue-600 transition-opacity`}
-                                                                        title="Open in new tab"
+                                                                        title="Open file"
                                                                     >
                                                                         <ExternalLink className="h-3.5 w-3.5" />
                                                                     </a>
@@ -1820,7 +1995,10 @@ export default function Index({
                                                                     setInspectorType('sheet');
                                                                     setSelectedDoc(sheet);
                                                                 }}
-                                                                onDoubleClick={() => window.open(`/document-intelligence/sheets/${sheet.uuid}`, '_blank', 'noopener,noreferrer')}
+                                                                onDoubleClick={() => {
+                                                                    recordRecentOpen('sheet', sheet);
+                                                                    router.visit(`/document-intelligence/sheets/${sheet.uuid}`);
+                                                                }}
                                                                 className={`group relative flex items-center gap-2 rounded-xl border px-3.5 py-3 cursor-pointer transition-colors ${
                                                                     isSelected
                                                                         ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/15'
@@ -1844,11 +2022,10 @@ export default function Index({
                                                                 <div className="flex items-center gap-0.5 shrink-0">
                                                                     <a
                                                                         href={`/document-intelligence/sheets/${sheet.uuid}`}
-                                                                        target="_blank"
                                                                         rel="noopener noreferrer"
                                                                         onClick={(e) => e.stopPropagation()}
                                                                         className={`${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} rounded-full p-1 text-slate-400 hover:bg-emerald-100/80 hover:text-emerald-700 transition-opacity`}
-                                                                        title="Open in new tab"
+                                                                        title="Open file"
                                                                     >
                                                                         <ExternalLink className="h-3.5 w-3.5" />
                                                                     </a>
@@ -1907,7 +2084,10 @@ export default function Index({
                                                                         setInspectorType('word');
                                                                         setSelectedDoc(wdoc);
                                                                     }}
-                                                                    onDoubleClick={() => window.open(`/document-intelligence/docs/${wdoc.uuid}`, '_blank', 'noopener,noreferrer')}
+                                                                    onDoubleClick={() => {
+                                                                        recordRecentOpen('word', wdoc);
+                                                                        router.visit(`/document-intelligence/docs/${wdoc.uuid}`);
+                                                                    }}
                                                                     className={`cursor-pointer ${
                                                                         inspectorType === 'word' && selectedDoc?.uuid === wdoc.uuid
                                                                             ? 'bg-blue-50/70 dark:bg-blue-500/15'
@@ -1917,7 +2097,6 @@ export default function Index({
                                                                     <td className="py-2 pr-3">
                                                                         <a
                                                                             href={`/document-intelligence/docs/${wdoc.uuid}`}
-                                                                            target="_blank"
                                                                             rel="noopener noreferrer"
                                                                             onClick={(e) => e.stopPropagation()}
                                                                             className="inline-flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100 hover:text-blue-600"
@@ -1951,11 +2130,10 @@ export default function Index({
                                                                             </button>
                                                                             <a
                                                                                 href={`/document-intelligence/docs/${wdoc.uuid}`}
-                                                                                target="_blank"
                                                                                 rel="noopener noreferrer"
                                                                                 onClick={(e) => e.stopPropagation()}
                                                                                 className="rounded-lg p-1.5 text-slate-500 hover:bg-stone-200/70 hover:text-blue-600"
-                                                                                title="Open in new tab"
+                                                                                title="Open file"
                                                                             >
                                                                                 <ExternalLink className="h-3.5 w-3.5" />
                                                                             </a>
@@ -1983,7 +2161,10 @@ export default function Index({
                                                                         setInspectorType('sheet');
                                                                         setSelectedDoc(sheet);
                                                                     }}
-                                                                    onDoubleClick={() => window.open(`/document-intelligence/sheets/${sheet.uuid}`, '_blank', 'noopener,noreferrer')}
+                                                                    onDoubleClick={() => {
+                                                                        recordRecentOpen('sheet', sheet);
+                                                                        router.visit(`/document-intelligence/sheets/${sheet.uuid}`);
+                                                                    }}
                                                                     className={`cursor-pointer ${
                                                                         inspectorType === 'sheet' && selectedDoc?.uuid === sheet.uuid
                                                                             ? 'bg-emerald-50/70 dark:bg-emerald-500/15'
@@ -1993,7 +2174,6 @@ export default function Index({
                                                                     <td className="py-2 pr-3">
                                                                         <a
                                                                             href={`/document-intelligence/sheets/${sheet.uuid}`}
-                                                                            target="_blank"
                                                                             rel="noopener noreferrer"
                                                                             onClick={(e) => e.stopPropagation()}
                                                                             className="inline-flex items-center gap-2 font-medium text-slate-800 dark:text-slate-100 hover:text-emerald-600"
@@ -2027,11 +2207,10 @@ export default function Index({
                                                                             </button>
                                                                             <a
                                                                                 href={`/document-intelligence/sheets/${sheet.uuid}`}
-                                                                                target="_blank"
                                                                                 rel="noopener noreferrer"
                                                                                 onClick={(e) => e.stopPropagation()}
                                                                                 className="rounded-lg p-1.5 text-slate-500 hover:bg-stone-200/70 hover:text-emerald-600"
-                                                                                title="Open in new tab"
+                                                                                title="Open file"
                                                                             >
                                                                                 <ExternalLink className="h-3.5 w-3.5" />
                                                                             </a>
@@ -2150,7 +2329,10 @@ export default function Index({
                                                                 setInspectorType('file');
                                                                 setSelectedDoc(doc);
                                                             }}
-                                                            onDoubleClick={() => window.open(`/document-intelligence/${doc.uuid}`, '_blank', 'noopener,noreferrer')}
+                                                            onDoubleClick={() => {
+                                                                recordRecentOpen('file', doc);
+                                                                router.visit(`/document-intelligence/${doc.uuid}`);
+                                                            }}
                                                             className={`group rounded-2xl border p-3 cursor-pointer transition-all ${
                                                                 isSelected
                                                                     ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-500/10'
@@ -2168,11 +2350,10 @@ export default function Index({
                                                                 <div className="flex items-center gap-0.5 shrink-0">
                                                                     <a
                                                                         href={`/document-intelligence/${doc.uuid}`}
-                                                                        target="_blank"
                                                                         rel="noopener noreferrer"
                                                                         onClick={(e) => e.stopPropagation()}
                                                                         className={`${isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} rounded p-1 text-slate-400 hover:text-blue-600 transition-opacity`}
-                                                                        title="Open in new tab"
+                                                                        title="Open file"
                                                                     >
                                                                         <ExternalLink className="h-3.5 w-3.5" />
                                                                     </a>
@@ -2273,7 +2454,10 @@ export default function Index({
                                                                         setInspectorType('file');
                                                                         setSelectedDoc(doc);
                                                                     }}
-                                                                    onDoubleClick={() => window.open(`/document-intelligence/${doc.uuid}`, '_blank', 'noopener,noreferrer')}
+                                                                    onDoubleClick={() => {
+                                                                        recordRecentOpen('file', doc);
+                                                                        router.visit(`/document-intelligence/${doc.uuid}`);
+                                                                    }}
                                                                     className={`cursor-pointer transition-colors ${
                                                                         isSelected
                                                                             ? 'bg-blue-50/70 dark:bg-blue-500/15'
@@ -2285,7 +2469,6 @@ export default function Index({
                                                                             <FileIcon className={`h-4 w-4 shrink-0 ${ft.color}`} />
                                                                             <a
                                                                                 href={`/document-intelligence/${doc.uuid}`}
-                                                                                target="_blank"
                                                                                 rel="noopener noreferrer"
                                                                                 onClick={(e) => e.stopPropagation()}
                                                                                 className="font-medium text-slate-800 dark:text-slate-100 hover:text-blue-600 truncate max-w-[260px]"
@@ -2339,11 +2522,10 @@ export default function Index({
                                                                             </button>
                                                                             <a
                                                                                 href={`/document-intelligence/${doc.uuid}`}
-                                                                                target="_blank"
                                                                                 rel="noopener noreferrer"
                                                                                 onClick={(e) => e.stopPropagation()}
                                                                                 className="rounded-lg p-1.5 text-slate-500 hover:bg-stone-200/70 hover:text-blue-600"
-                                                                                title="Open in new tab"
+                                                                                title="Open file"
                                                                             >
                                                                                 <ExternalLink className="h-3.5 w-3.5" />
                                                                             </a>
@@ -2387,7 +2569,20 @@ export default function Index({
 
                     {/* Google Drive Right Details / Organize / Share / AI Index Drawer */}
                     {showInspector && activeSection !== 'qa' && activeSection !== 'bin' && (
-                        inspectorType === 'sheet' ? (
+                        activeSection === 'drive' && currentFolder && !selectedDoc ? (
+                            <FolderInfoDrawer
+                                folder={currentFolder}
+                                departments={departments}
+                                onClose={() => setShowInspector(false)}
+                                onFolderUpdated={(updated) => {
+                                    setFolders((prev) =>
+                                        prev
+                                            .map((folder) => (Number(folder.id) === Number(updated.id) ? { ...folder, ...updated } : folder))
+                                            .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+                                    );
+                                }}
+                            />
+                        ) : inspectorType === 'sheet' ? (
                             <SheetInfoDrawer
                                 sheet={selectedDoc}
                                 folders={folders}
@@ -2561,91 +2756,178 @@ export default function Index({
 
             {/* Upload Document Modal */}
             {showUpload && (
-                <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/40 p-4">
+                <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
                     <form
                         onSubmit={handleUploadSubmit}
-                        className="w-full max-w-lg rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3.5 text-xs"
+                        className="w-full max-w-xl max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl text-sm"
                     >
-                        <div className="flex items-center justify-between">
-                            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Upload File to Company Drive</h3>
-                            <button type="button" onClick={() => setShowUpload(false)} className="text-slate-400 hover:text-slate-700">
+                        <div className="flex items-start justify-between border-b border-stone-100 dark:border-slate-800 px-5 py-4 sm:px-6">
+                            <div className="flex items-center gap-3">
+                                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300">
+                                    <FileUp className="h-5 w-5" />
+                                </div>
+                                <div>
+                                    <h3 className="font-semibold text-slate-900 dark:text-white">Upload to Company Drive</h3>
+                                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Add a file and set where it can be accessed.</p>
+                                </div>
+                            </div>
+                            <button type="button" disabled={uploading} onClick={() => setShowUpload(false)} className="rounded-lg p-1.5 text-slate-400 hover:bg-stone-100 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-slate-800" aria-label="Close upload dialog">
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
 
-                        <label className="block">
-                            <span className="font-medium">Document Title *</span>
-                            <input
-                                type="text"
-                                required
-                                value={uploadForm.title}
-                                onChange={(e) => setUploadForm((p) => ({ ...p, title: e.target.value }))}
-                                className="mt-1 w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-                            />
-                        </label>
+                        <div className="space-y-5 px-5 py-5 sm:px-6">
+                            <div>
+                                <div className="mb-2 flex items-center justify-between">
+                                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Choose a file</span>
+                                    <span className="text-[11px] text-slate-400">PDF, DOCX, TXT, XLSX, PPTX, DRAWIO</span>
+                                </div>
+                                <label
+                                    htmlFor="drive-upload-file"
+                                    onDragOver={(event) => { event.preventDefault(); setUploadDropActive(true); }}
+                                    onDragLeave={(event) => { event.preventDefault(); setUploadDropActive(false); }}
+                                    onDrop={(event) => {
+                                        event.preventDefault();
+                                        setUploadDropActive(false);
+                                        const file = event.dataTransfer?.files?.[0] || null;
+                                        if (file) {
+                                            setUploadForm((prev) => ({
+                                                ...prev,
+                                                file,
+                                                title: prev.title || file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+                                            }));
+                                        }
+                                    }}
+                                    className={`flex min-h-36 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-5 py-6 text-center transition-colors ${
+                                        uploadDropActive
+                                            ? 'border-blue-500 bg-blue-50 dark:bg-blue-500/10'
+                                            : 'border-stone-300 bg-stone-50/70 hover:border-blue-400 hover:bg-blue-50/50 dark:border-slate-700 dark:bg-slate-950/60 dark:hover:bg-blue-500/5'
+                                    } ${uploading ? 'pointer-events-none opacity-60' : ''}`}
+                                >
+                                    <input
+                                        id="drive-upload-file"
+                                        type="file"
+                                        accept=".pdf,.docx,.txt,.xlsx,.pptx,.drawio"
+                                        disabled={uploading}
+                                        onChange={(event) => {
+                                            const file = event.target.files?.[0] || null;
+                                            setUploadForm((prev) => ({
+                                                ...prev,
+                                                file,
+                                                title: prev.title || (file ? file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ') : ''),
+                                            }));
+                                            event.target.value = '';
+                                        }}
+                                        className="sr-only"
+                                    />
+                                    <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-white text-blue-600 shadow-sm dark:bg-slate-800 dark:text-blue-300">
+                                        <Upload className="h-5 w-5" />
+                                    </span>
+                                    <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">Drop a file here or <span className="text-blue-600 dark:text-blue-400">browse</span></span>
+                                    <span className="mt-1 text-xs text-slate-500">Maximum size and supported types follow your Drive policy.</span>
+                                </label>
+                            </div>
 
-                        <label className="block">
-                            <span className="font-medium">File (PDF, DOCX, TXT, XLSX, PPTX, DRAWIO) *</span>
-                            <input
-                                type="file"
-                                required={!uploadForm.file}
-                                accept=".pdf,.docx,.txt,.xlsx,.pptx,.drawio"
-                                onChange={(e) => {
-                                    const f = e.target.files?.[0] || null;
-                                    setUploadForm((p) => ({
-                                        ...p,
-                                        file: f,
-                                        title: p.title || (f ? f.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ') : ''),
-                                    }));
-                                }}
-                                className="mt-1 w-full text-xs"
-                            />
                             {uploadForm.file && (
-                                <div className="mt-1 text-[11px] text-blue-600">Selected: {uploadForm.file.name}</div>
+                                <div className="flex items-center gap-3 rounded-xl border border-blue-100 bg-blue-50/60 p-3 dark:border-blue-500/20 dark:bg-blue-500/5">
+                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white dark:bg-slate-800">
+                                        {(() => {
+                                            const ext = uploadForm.file.name.split('.').pop()?.toLowerCase();
+                                            const MetaIcon = getFileTypeMeta(ext).Icon;
+                                            return <MetaIcon className={`h-5 w-5 ${getFileTypeMeta(ext).color}`} />;
+                                        })()}
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                        <div className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{uploadForm.file.name}</div>
+                                        <div className="mt-0.5 text-[11px] text-slate-500">{formatBytes(uploadForm.file.size)}</div>
+                                    </div>
+                                    {!uploading && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setUploadForm((prev) => ({ ...prev, file: null }))}
+                                            className="rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-rose-600 dark:hover:bg-slate-800"
+                                            aria-label="Remove selected file"
+                                            title="Remove file"
+                                        >
+                                            <X className="h-4 w-4" />
+                                        </button>
+                                    )}
+                                </div>
                             )}
-                        </label>
 
-                        <div className="grid grid-cols-2 gap-3">
                             <label className="block">
-                                <span className="font-medium">Department</span>
-                                <select
-                                    value={uploadForm.department_id}
-                                    onChange={(e) => setUploadForm((p) => ({ ...p, department_id: e.target.value }))}
-                                    className="mt-1 w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
-                                >
-                                    <option value="">Default (My Dept)</option>
-                                    {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                                </select>
+                                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Document title <span className="text-rose-500">*</span></span>
+                                <input
+                                    type="text"
+                                    required
+                                    disabled={uploading}
+                                    value={uploadForm.title}
+                                    onChange={(event) => setUploadForm((prev) => ({ ...prev, title: event.target.value }))}
+                                    placeholder="Name this file"
+                                    className="mt-1.5 w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                                />
                             </label>
-                            <label className="block">
-                                <span className="font-medium">Visibility</span>
-                                <select
-                                    value={uploadForm.visibility}
-                                    onChange={(e) => setUploadForm((p) => ({ ...p, visibility: e.target.value }))}
-                                    className="mt-1 w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
-                                >
-                                    <option value="restricted">Restricted (Explicit ACLs)</option>
-                                    <option value="department">Department</option>
-                                    <option value="company">Company-wide</option>
-                                </select>
-                            </label>
+
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <label className="block">
+                                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Department</span>
+                                    <select
+                                        value={uploadForm.department_id}
+                                        disabled={uploading}
+                                        onChange={(event) => setUploadForm((prev) => ({ ...prev, department_id: event.target.value }))}
+                                        className="mt-1.5 w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                                    >
+                                        <option value="">Default (My Dept)</option>
+                                        {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+                                    </select>
+                                </label>
+                                <label className="block">
+                                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Access</span>
+                                    <select
+                                        value={uploadForm.visibility}
+                                        disabled={uploading}
+                                        onChange={(event) => setUploadForm((prev) => ({ ...prev, visibility: event.target.value }))}
+                                        className="mt-1.5 w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                                    >
+                                        <option value="restricted">Restricted</option>
+                                        <option value="department">Department</option>
+                                        <option value="company">Company-wide</option>
+                                    </select>
+                                </label>
+                            </div>
+
+                            {uploading && (
+                                <div className="space-y-2 rounded-lg border border-blue-100 bg-blue-50/60 p-3 dark:border-blue-500/20 dark:bg-blue-500/5" aria-live="polite">
+                                    <div className="flex items-center justify-between text-xs">
+                                        <span className="inline-flex items-center gap-2 font-medium text-blue-700 dark:text-blue-300">
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Uploading file…
+                                        </span>
+                                        <span className="tabular-nums text-slate-500">{uploadProgress}%</span>
+                                    </div>
+                                    <div className="h-1.5 overflow-hidden rounded-full bg-blue-100 dark:bg-slate-800">
+                                        <div className="h-full rounded-full bg-blue-600 transition-[width] duration-200" style={{ width: `${uploadProgress}%` }} />
+                                    </div>
+                                </div>
+                            )}
                         </div>
 
-                        <p className="rounded-lg bg-stone-50 dark:bg-slate-950 border border-stone-200/70 dark:border-slate-800 px-3 py-2 text-[11px] text-slate-500">
-                            Files upload directly to private storage (<strong>0 AI tokens used</strong>). After reviewing, click the <strong>ⓘ</strong> info icon on any file to organize folders, share, or run AI Indexing.
-                        </p>
-
-                        <div className="flex justify-end gap-2 pt-2">
-                            <button type="button" onClick={() => setShowUpload(false)} className="rounded-lg border px-3 py-1.5">
+                        <div className="flex flex-col-reverse gap-3 border-t border-stone-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 dark:border-slate-800">
+                            <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                                Stored privately. Uploading uses no AI tokens.
+                            </p>
+                            <div className="flex justify-end gap-2">
+                                <button type="button" disabled={uploading} onClick={() => setShowUpload(false)} className="rounded-lg border border-stone-200 px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-stone-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">
                                 Cancel
-                            </button>
-                            <button
-                                type="submit"
-                                disabled={uploading}
-                                className="rounded-lg bg-blue-600 px-4 py-1.5 font-medium text-white hover:bg-blue-500 disabled:opacity-50"
-                            >
-                                {uploading ? 'Uploading...' : 'Upload'}
-                            </button>
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={uploading || !uploadForm.file}
+                                    className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileCheck2 className="h-3.5 w-3.5" />}
+                                    {uploading ? 'Uploading…' : 'Upload file'}
+                                </button>
+                            </div>
                         </div>
                     </form>
                 </div>

@@ -48,7 +48,9 @@ class KnowledgeSheetService
             });
         }
 
-        if (! empty($filters['folder_id'])) {
+        if (! empty($filters['root_only'])) {
+            $query->whereNull('folder_id');
+        } elseif (! empty($filters['folder_id'])) {
             $query->where('folder_id', (int) $filters['folder_id']);
         }
 

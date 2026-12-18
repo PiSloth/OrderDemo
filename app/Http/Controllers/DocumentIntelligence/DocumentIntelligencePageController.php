@@ -36,6 +36,7 @@ class DocumentIntelligencePageController extends Controller
             'categories' => CompanyDocumentType::orderBy('name')->get(['id', 'name']),
             'users' => User::where(fn ($q) => $q->where('suspended', false)->orWhereNull('suspended'))->orderBy('name')->get(['id', 'name', 'email']),
             'roles' => Role::orderBy('name')->get(['id', 'name']),
+            'currentUserId' => (int) $user->id,
             'canUpload' => $canUpload,
             'isManager' => $isManager,
         ]);

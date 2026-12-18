@@ -867,7 +867,7 @@ export default function Index({
                         size="small"
                         startIcon={<ArticleIcon fontSize="small" />}
                         component={Link}
-                        href={`/document-intelligence/documents/${currentDoc.uuid}?editor=univer`}
+                        href={`/document-intelligence/${currentDoc.uuid}?editor=univer`}
                         sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 2, px: 2 }}
                       >
                         Open in Univer Docs

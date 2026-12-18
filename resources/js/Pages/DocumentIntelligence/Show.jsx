@@ -15,6 +15,8 @@ import {
     Info,
     Loader2,
     Lock,
+    Maximize2,
+    Minimize2,
     Presentation,
     RefreshCw,
     Save,
@@ -71,6 +73,8 @@ export default function Show({
     const [convertingLive, setConvertingLive] = useState(false);
     const [showConvertWordModal, setShowConvertWordModal] = useState(false);
     const univerViewerRef = useRef(null);
+    const viewerRef = useRef(null);
+    const [isFullscreen, setIsFullscreen] = useState(false);
     const [summaryMode, setSummaryMode] = useState('short');
     const [summaryResult, setSummaryResult] = useState(null);
     const [summarizing, setSummarizing] = useState(false);
@@ -105,6 +109,24 @@ export default function Show({
     useEffect(() => {
         loadDoc();
     }, [loadDoc]);
+
+    useEffect(() => {
+        const syncFullscreen = () => setIsFullscreen(document.fullscreenElement === viewerRef.current);
+        document.addEventListener('fullscreenchange', syncFullscreen);
+        return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+    }, []);
+
+    const toggleFullscreen = async () => {
+        try {
+            if (document.fullscreenElement) {
+                await document.exitFullscreen();
+            } else {
+                await viewerRef.current?.requestFullscreen();
+            }
+        } catch {
+            toast.error('Fullscreen mode is unavailable in this browser.');
+        }
+    };
 
     const handleSummarize = async () => {
         setSummarizing(true);
@@ -274,10 +296,13 @@ export default function Show({
               : Boolean(isLiveEditing && liveEditAllowed);
 
         return (
-            <div className="fixed inset-0 z-20 flex bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 lg:pl-[84px]">
+            <div
+                ref={viewerRef}
+                className={`fixed inset-0 z-20 flex bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${isFullscreen ? 'lg:pl-0' : 'lg:pl-[84px]'}`}
+            >
                 <Head title={`${doc.title} — STT Drive`} />
                 <Toaster position="top-right" />
-                <AppAsideBar />
+                {!isFullscreen && <AppAsideBar />}
 
                 <div className="flex flex-1 min-w-0 flex-col h-full">
                     {/* Full-Page Top Bar */}
@@ -355,6 +380,18 @@ export default function Show({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                            {useOnlyOffice && (
+                                <button
+                                    type="button"
+                                    onClick={toggleFullscreen}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-700"
+                                    title={isFullscreen ? 'Exit fullscreen' : 'View OnlyOffice fullscreen'}
+                                    aria-label={isFullscreen ? 'Exit fullscreen' : 'View OnlyOffice fullscreen'}
+                                >
+                                    {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                                    <span>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span>
+                                </button>
+                            )}
                             {/* OnlyOffice Direct Edit Toggle for Managers on Editable Uploaded Files */}
                             {useOnlyOffice && canManage && isOnlyOfficeEditable && (
                                 <button

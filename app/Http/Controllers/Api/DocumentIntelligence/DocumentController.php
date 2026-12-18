@@ -158,7 +158,7 @@ class DocumentController extends Controller
     {
         $user = $request->user();
         $paginator = $this->documentService->listForUser($user, $request->only([
-            'search', 'folder_id', 'department_id', 'category_id', 'status', 'ai_enabled', 'scope',
+            'search', 'folder_id', 'root_only', 'department_id', 'category_id', 'status', 'ai_enabled', 'scope',
         ]), (int) $request->integer('per_page', 20));
 
         $rawItems = $paginator->items();
@@ -310,7 +310,7 @@ class DocumentController extends Controller
 
         return response()->json([
             'data' => $this->serializeDocument($doc, $user, true),
-            'url' => "/document-intelligence/documents/{$doc->uuid}",
+            'url' => "/document-intelligence/{$doc->uuid}",
         ], 201);
     }
 
@@ -828,6 +828,7 @@ XML;
                 'share' => $this->permissionService->canShare($user, $doc),
                 'delete' => $this->permissionService->canDelete($user, $doc),
             ],
+            'created_at' => $doc->created_at?->toISOString(),
             'updated_at' => $doc->updated_at?->toISOString(),
         ];
 
