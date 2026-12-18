@@ -190,6 +190,18 @@ class OnlyOfficeLiveEditorTest extends TestCase
         $sheet->refresh();
         $this->assertSame(1, $sheet->onlyoffice_revision);
         Storage::disk('documents_private')->assertExists($sheet->onlyoffice_file_path);
+
+        // When all users close after a force-save, OnlyOffice sends status=4 -> should bump revision
+        $closePayload = ['status' => 4];
+        $closeToken = $jwt->encode($closePayload);
+
+        $this->withHeaders(['Authorization' => "Bearer {$closeToken}"])
+            ->postJson($callbackUrl, $closePayload)
+            ->assertOk()
+            ->assertExactJson(['error' => 0]);
+
+        $sheet->refresh();
+        $this->assertSame(2, $sheet->onlyoffice_revision);
     }
 
     public function test_client_e2ee_word_doc_falls_back_to_browser_editor(): void

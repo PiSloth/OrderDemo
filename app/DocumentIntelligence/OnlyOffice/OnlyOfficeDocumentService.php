@@ -321,6 +321,20 @@ class OnlyOfficeDocumentService
         }
     }
 
+    public function bumpWordRevision(CompanyWordDocument $doc): void
+    {
+        $doc->forceFill([
+            'onlyoffice_revision' => max(1, (int) ($doc->onlyoffice_revision ?? 1)) + 1,
+        ])->save();
+    }
+
+    public function bumpSheetRevision(CompanyKnowledgeSheet $sheet): void
+    {
+        $sheet->forceFill([
+            'onlyoffice_revision' => max(1, (int) ($sheet->onlyoffice_revision ?? 1)) + 1,
+        ])->save();
+    }
+
     /**
      * @return array<string, mixed>
      */

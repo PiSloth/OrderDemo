@@ -268,6 +268,26 @@ class OnlyOfficeController extends Controller
             }
         }
 
+        // Status 4 = all users closed with no unsaved changes since last force-save (status 6).
+        // Bump revision so the next open always gets a fresh document.key and never hits stale OnlyOffice cache.
+        if ($status === 4) {
+            try {
+                if ($type === OnlyOfficeDocumentService::TYPE_WORD) {
+                    $doc = $this->wordService->findByUuidOrFail($uuid);
+                    $this->onlyOfficeService->bumpWordRevision($doc);
+                } elseif ($type === OnlyOfficeDocumentService::TYPE_SHEET) {
+                    $sheet = $this->sheetService->findByUuidOrFail($uuid);
+                    $this->onlyOfficeService->bumpSheetRevision($sheet);
+                }
+            } catch (Throwable $e) {
+                Log::warning('OnlyOffice status=4 revision bump skipped', [
+                    'type' => $type,
+                    'uuid' => $uuid,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
         return response()->json(['error' => 0]);
     }
 }
