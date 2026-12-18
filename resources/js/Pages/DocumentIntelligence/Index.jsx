@@ -616,23 +616,22 @@ export default function Index({
         }
         setCreatingSheet(true);
         try {
-            const res = await axios.post('/api/v1/di/sheets', {
+            const res = await axios.post('/api/v1/di/documents/create-blank', {
+                type: 'xlsx',
                 title: sheetTitle.trim(),
                 folder_id: selectedFolderId || null,
                 visibility: sheetVisibility,
-                is_encrypted: false,
-                encryption_mode: 'none',
             });
             const created = res.data?.data;
             setSheetTitle('');
             setShowSheetModal(false);
             if (created?.uuid) {
-                setSheets((prev) => [created, ...prev.filter((s) => s.uuid !== created.uuid)]);
-                toast.success('Knowledge Sheet created.');
-                window.open(`/document-intelligence/sheets/${created.uuid}`, '_blank', 'noopener,noreferrer');
+                setDocuments((prev) => [created, ...prev.filter((d) => d.uuid !== created.uuid)]);
+                toast.success('Spreadsheet (.xlsx) created.');
+                window.open(`/document-intelligence/documents/${created.uuid}`, '_blank', 'noopener,noreferrer');
             }
         } catch (err) {
-            toast.error(err?.response?.data?.message || 'Failed to create sheet.');
+            toast.error(err?.response?.data?.message || 'Failed to create spreadsheet.');
         } finally {
             setCreatingSheet(false);
         }
@@ -654,22 +653,21 @@ export default function Index({
         }
         setCreatingWord(true);
         try {
-            const res = await axios.post('/api/v1/di/word-docs', {
+            const res = await axios.post('/api/v1/di/documents/create-blank', {
+                type: 'docx',
                 title: wordTitle.trim(),
                 folder_id: selectedFolderId || null,
                 visibility: wordVisibility,
                 template: wordTemplate,
-                is_encrypted: false,
-                encryption_mode: 'none',
             });
             const created = res.data?.data;
             setWordTitle('');
             setWordTemplate('blank');
             setShowWordModal(false);
             if (created?.uuid) {
-                setWordDocs((prev) => [created, ...prev.filter((w) => w.uuid !== created.uuid)]);
-                toast.success('Word Document created.');
-                window.open(`/document-intelligence/docs/${created.uuid}`, '_blank', 'noopener,noreferrer');
+                setDocuments((prev) => [created, ...prev.filter((d) => d.uuid !== created.uuid)]);
+                toast.success('Word Document (.docx) created.');
+                window.open(`/document-intelligence/documents/${created.uuid}`, '_blank', 'noopener,noreferrer');
             }
         } catch (err) {
             toast.error(err?.response?.data?.message || 'Failed to create Word document.');

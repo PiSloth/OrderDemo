@@ -4,6 +4,7 @@ namespace App\DocumentIntelligence\Documents;
 
 use App\Models\CompanyDocument;
 use App\Models\CompanyDocumentType;
+use App\Models\Department;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\UploadedFile;
@@ -88,6 +89,12 @@ class DocumentService
                     $typeId = $defaultType->id;
                 }
 
+                $departmentId = $data['department_id'] ?? $user->department_id;
+                if (! $departmentId) {
+                    $departmentId = Department::query()->orderBy('id')->value('id')
+                        ?? Department::create(['name' => 'General'])->id;
+                }
+
                 $document = CompanyDocument::create([
                     'title' => trim((string) $data['title']),
                     'description' => isset($data['description']) ? trim((string) $data['description']) : null,
@@ -95,16 +102,17 @@ class DocumentService
                     'content_text' => '',
                     'company_document_type_id' => $typeId,
                     'folder_id' => $data['folder_id'] ?? null,
-                    'department_id' => $data['department_id'] ?? $user->department_id,
+                    'department_id' => $departmentId,
                     'owner_id' => $data['owner_id'] ?? $user->id,
                     'source_type' => CompanyDocument::SOURCE_FILE,
                     'status' => (string) ($data['status'] ?? CompanyDocument::STATUS_DRAFT),
                     'visibility' => (string) ($data['visibility'] ?? CompanyDocument::VISIBILITY_RESTRICTED),
                     'ai_enabled' => (bool) ($data['ai_enabled'] ?? false),
+                    'live_edit_enabled' => (bool) ($data['live_edit_enabled'] ?? false),
                     'effective_date' => $data['effective_date'] ?? null,
                     'review_date' => $data['review_date'] ?? null,
-                    'created_by' => $user->id,
-                    'updated_by' => $user->id,
+                    'created_by' => $data['created_by'] ?? $user->id,
+                    'updated_by' => $data['updated_by'] ?? $user->id,
                 ]);
 
                 if (! empty($data['permissions']) && is_array($data['permissions'])) {

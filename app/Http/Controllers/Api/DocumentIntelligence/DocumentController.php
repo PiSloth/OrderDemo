@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers\Api\DocumentIntelligence;
 
+use App\DocumentIntelligence\Conversion\HtmlToDocxConverter;
 use App\DocumentIntelligence\Documents\DocumentPermissionService;
 use App\DocumentIntelligence\Documents\DocumentService;
 use App\DocumentIntelligence\Documents\DocumentVersionService;
 use App\DocumentIntelligence\Jobs\ProcessDocumentVersionJob;
+use App\DocumentIntelligence\OnlyOffice\WorkbookToXlsxConverter;
 use App\DocumentIntelligence\Preview\DocumentPreviewDataService;
 use App\DocumentIntelligence\SharedAvatarBuilder;
 use App\DocumentIntelligence\Sheets\KnowledgeSheetService;
@@ -35,6 +37,8 @@ class DocumentController extends Controller
         protected WordDocumentService $wordService,
         protected WordDocumentPermissionService $wordPermissionService,
         protected SharedAvatarBuilder $avatarBuilder,
+        protected HtmlToDocxConverter $htmlToDocxConverter,
+        protected WorkbookToXlsxConverter $xlsxConverter,
     ) {}
 
     public function aiIndexingStatus(Request $request): JsonResponse
@@ -212,6 +216,102 @@ class DocumentController extends Controller
         return response()->json([
             'data' => $this->serializeDocument($doc, $user, true),
         ], 201);
+    }
+
+    /**
+     * Create a new blank .docx or .xlsx file directly in private storage (for OnlyOffice editing)
+     * instead of storing live document/sheet content in MySQL.
+     */
+    public function createBlank(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $this->permissionService->canUpload($user)) {
+            abort(403, 'You do not have permission to create documents.');
+        }
+
+        $validated = $request->validate([
+            'type' => ['required', 'string', 'in:docx,xlsx,word,sheet'],
+            'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'folder_id' => ['nullable', 'integer', 'exists:company_document_folders,id'],
+            'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'visibility' => ['nullable', 'string', 'in:company,department,restricted'],
+            'template' => ['nullable', 'string', 'in:blank,meeting,sop,proposal'],
+            'ai_enabled' => ['nullable', 'boolean'],
+        ]);
+
+        $title = trim((string) $validated['title']);
+        $isSheet = in_array($validated['type'], ['xlsx', 'sheet'], true);
+        $ext = $isSheet ? 'xlsx' : 'docx';
+        $mime = $isSheet
+            ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+        if ($isSheet) {
+            $binary = $this->xlsxConverter->convert(
+                workbookData: null,
+                columnsSchema: [],
+                rows: [],
+                title: $title ?: 'Sheet 1',
+            );
+        } else {
+            $html = $this->starterTemplateHtml((string) ($validated['template'] ?? 'blank'), $title);
+            $converted = $this->htmlToDocxConverter->convert($html, $title, false);
+            $binary = $converted['binary'];
+        }
+
+        $safeBase = preg_replace('/[^a-zA-Z0-9_-]/', '_', $title) ?: ($isSheet ? 'spreadsheet' : 'document');
+        $tmpPath = tempnam(sys_get_temp_dir(), 'stt_new_file_') . '.' . $ext;
+        file_put_contents($tmpPath, $binary);
+
+        try {
+            $uploaded = new UploadedFile(
+                $tmpPath,
+                "{$safeBase}.{$ext}",
+                $mime,
+                UPLOAD_ERR_OK,
+                true,
+            );
+
+            $aiEnabled = (bool) ($validated['ai_enabled'] ?? false);
+
+            $doc = $this->documentService->createFileDocument(
+                $user,
+                [
+                    'title' => $title,
+                    'description' => $validated['description'] ?? null,
+                    'folder_id' => $validated['folder_id'] ?? null,
+                    'department_id' => $validated['department_id'] ?? $user->department_id,
+                    'visibility' => $validated['visibility'] ?? CompanyDocument::VISIBILITY_DEPARTMENT,
+                    'status' => CompanyDocument::STATUS_APPROVED,
+                    'ai_enabled' => $aiEnabled,
+                    'live_edit_enabled' => true,
+                    'change_notes' => 'Created in STT Drive',
+                ],
+                $uploaded,
+                $aiEnabled,
+            );
+        } finally {
+            @unlink($tmpPath);
+        }
+
+        return response()->json([
+            'data' => $this->serializeDocument($doc, $user, true),
+            'url' => "/document-intelligence/documents/{$doc->uuid}",
+        ], 201);
+    }
+
+    protected function starterTemplateHtml(string $template, string $title): string
+    {
+        $safeTitle = e($title);
+        $today = now()->format('F j, Y');
+
+        return match ($template) {
+            'meeting' => "<h1>{$safeTitle}</h1><p><strong>Date:</strong> {$today} &nbsp;|&nbsp; <strong>Facilitator:</strong> &nbsp;|&nbsp; <strong>Attendees:</strong> </p><h2>1. Agenda</h2><ul><li>Review key milestones and progress</li><li>Discuss blockers and decisions needed</li><li>Next week priorities</li></ul><h2>2. Discussion Notes</h2><p></p><h2>3. Action Items</h2><table><thead><tr><th>Task</th><th>Owner</th><th>Due Date</th><th>Status</th></tr></thead><tbody><tr><td></td><td></td><td></td><td>Open</td></tr></tbody></table>",
+            'sop' => "<h1>{$safeTitle}</h1><p><strong>Document Version:</strong> 1.0 &nbsp;|&nbsp; <strong>Effective Date:</strong> {$today}</p><h2>1. Purpose</h2><p>Describe the objective and business goal of this Standard Operating Procedure.</p><h2>2. Scope</h2><p>Identify departments, teams, and roles covered by this procedure.</p><h2>3. Step-by-Step Procedure</h2><ol><li>First operational step</li><li>Verification and approval step</li><li>Recording and completion step</li></ol><h2>4. Responsibilities</h2><p></p>",
+            'proposal' => "<h1>{$safeTitle}</h1><p><strong>Prepared Date:</strong> {$today}</p><h2>Executive Summary</h2><p>Summarize the business opportunity, proposed solution, and expected impact.</p><h2>Problem Statement</h2><p></p><h2>Proposed Solution &amp; Timeline</h2><table><thead><tr><th>Phase</th><th>Deliverable</th><th>Target Date</th></tr></thead><tbody><tr><td>Phase 1</td><td></td><td></td></tr></tbody></table><h2>Budget &amp; Resources</h2><p></p>",
+            default => "<h1>{$safeTitle}</h1><p></p>",
+        };
     }
 
     public function show(Request $request, string $uuid): JsonResponse

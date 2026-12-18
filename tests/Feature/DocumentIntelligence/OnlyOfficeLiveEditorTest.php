@@ -9,11 +9,15 @@ use App\DocumentIntelligence\Sheets\KnowledgeSheetService;
 use App\DocumentIntelligence\WordDocs\WordDocumentService;
 use App\Models\CompanyDocument;
 use App\Models\Department;
+use App\Models\DocumentIntelligence\CompanyKnowledgeSheet;
+use App\Models\DocumentIntelligence\CompanyWordDocument;
+use App\Models\DocumentIntelligence\CompanyWordDocumentPermission;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 use ZipArchive;
 
@@ -340,5 +344,126 @@ class OnlyOfficeLiveEditorTest extends TestCase
         $this->assertSame(2, $doc->currentRevision->version);
         $this->assertSame(2, $doc->onlyoffice_revision);
         $this->assertSame('Edited live in OnlyOffice', $doc->currentRevision->change_notes);
+    }
+
+    public function test_create_blank_creates_docx_and_xlsx_in_storage_and_opens_in_onlyoffice_edit_mode(): void
+    {
+        $user = User::factory()->create();
+        $role = Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
+        $user->assignRole($role);
+
+        // 1. Create blank Word document (.docx)
+        $docxRes = $this->actingAs($user)->postJson('/api/v1/di/documents/create-blank', [
+            'type' => 'docx',
+            'title' => 'Quarterly SOP',
+            'visibility' => 'department',
+            'template' => 'sop',
+        ]);
+
+        $docxRes->assertCreated()
+            ->assertJsonPath('data.title', 'Quarterly SOP')
+            ->assertJsonPath('data.live_edit_enabled', true)
+            ->assertJsonPath('data.current_version.file_extension', 'docx');
+
+        $docxUuid = $docxRes->json('data.uuid');
+        $this->assertSame(0, CompanyWordDocument::where('title', 'Quarterly SOP')->count());
+
+        $docxConfig = $this->actingAs($user)
+            ->getJson("/api/v1/di/onlyoffice/document/{$docxUuid}/config");
+
+        $docxConfig->assertOk()
+            ->assertJsonPath('enabled', true)
+            ->assertJsonPath('config.documentType', 'word')
+            ->assertJsonPath('config.document.fileType', 'docx')
+            ->assertJsonPath('config.editorConfig.mode', 'edit');
+
+        // 2. Create blank Spreadsheet (.xlsx)
+        $xlsxRes = $this->actingAs($user)->postJson('/api/v1/di/documents/create-blank', [
+            'type' => 'xlsx',
+            'title' => 'Monthly Tracker',
+            'visibility' => 'company',
+        ]);
+
+        $xlsxRes->assertCreated()
+            ->assertJsonPath('data.title', 'Monthly Tracker')
+            ->assertJsonPath('data.live_edit_enabled', true)
+            ->assertJsonPath('data.current_version.file_extension', 'xlsx');
+
+        $xlsxUuid = $xlsxRes->json('data.uuid');
+        $this->assertSame(0, CompanyKnowledgeSheet::where('title', 'Monthly Tracker')->count());
+
+        $xlsxConfig = $this->actingAs($user)
+            ->getJson("/api/v1/di/onlyoffice/document/{$xlsxUuid}/config");
+
+        $xlsxConfig->assertOk()
+            ->assertJsonPath('enabled', true)
+            ->assertJsonPath('config.documentType', 'cell')
+            ->assertJsonPath('config.document.fileType', 'xlsx')
+            ->assertJsonPath('config.editorConfig.mode', 'edit');
+    }
+
+    public function test_convert_live_items_to_storage_command_migrates_word_and_sheet_to_docx_and_xlsx(): void
+    {
+        $owner = User::factory()->create();
+        $grantee = User::factory()->create();
+
+        $wordDoc = app(WordDocumentService::class)->create($owner, [
+            'title' => 'Legacy Live SOP',
+            'content_html' => '<h1>Legacy Live SOP</h1><p>Important procedure details.</p>',
+            'visibility' => 'restricted',
+            'is_encrypted' => false,
+        ]);
+
+        CompanyWordDocumentPermission::create([
+            'word_document_id' => $wordDoc->id,
+            'grantee_type' => 'user',
+            'grantee_id' => $grantee->id,
+            'can_view' => true,
+            'can_edit' => true,
+            'can_download' => true,
+            'can_manage' => false,
+            'granted_by' => $owner->id,
+        ]);
+
+        $sheet = app(KnowledgeSheetService::class)->create($owner, [
+            'title' => 'Legacy Live Sheet',
+            'visibility' => 'company',
+            'is_encrypted' => false,
+        ]);
+
+        // Run dry-run first: must not create CompanyDocuments or soft-delete sources
+        $this->artisan('documents:convert-live-to-storage', ['--dry-run' => true])
+            ->assertSuccessful();
+
+        $this->assertSame(0, CompanyDocument::whereIn('title', ['Legacy Live SOP', 'Legacy Live Sheet'])->count());
+        $this->assertNull($wordDoc->fresh()->deleted_at);
+        $this->assertNull($sheet->fresh()->deleted_at);
+
+        // Run real migration
+        $this->artisan('documents:convert-live-to-storage')
+            ->assertSuccessful();
+
+        $migratedDoc = CompanyDocument::with(['currentRevision', 'permissions'])
+            ->where('title', 'Legacy Live SOP')
+            ->first();
+        $this->assertNotNull($migratedDoc);
+        $this->assertTrue($migratedDoc->live_edit_enabled);
+        $this->assertSame('docx', $migratedDoc->currentRevision->file_extension);
+        Storage::disk('documents_private')->assertExists($migratedDoc->currentRevision->storage_path);
+        $this->assertTrue(
+            $migratedDoc->permissions->contains(fn ($p) => $p->grantee_type === 'user' && (int) $p->grantee_id === $grantee->id && $p->can_manage)
+        );
+
+        $migratedSheet = CompanyDocument::with('currentRevision')
+            ->where('title', 'Legacy Live Sheet')
+            ->first();
+        $this->assertNotNull($migratedSheet);
+        $this->assertTrue($migratedSheet->live_edit_enabled);
+        $this->assertSame('xlsx', $migratedSheet->currentRevision->file_extension);
+        Storage::disk('documents_private')->assertExists($migratedSheet->currentRevision->storage_path);
+
+        // Original MySQL live items are soft-deleted to prevent duplicates
+        $this->assertNotNull(CompanyWordDocument::withTrashed()->find($wordDoc->id)->deleted_at);
+        $this->assertNotNull(CompanyKnowledgeSheet::withTrashed()->find($sheet->id)->deleted_at);
     }
 }

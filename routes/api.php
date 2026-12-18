@@ -166,6 +166,8 @@ Route::prefix('v1/di')
             ->name('documents.ai-indexing-status');
         Route::post('/documents', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'store'])
             ->name('documents.store');
+        Route::post('/documents/create-blank', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'createBlank'])
+            ->name('documents.create-blank');
         Route::get('/documents/{uuid}', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'show'])
             ->whereUuid('uuid')
             ->name('documents.show');
