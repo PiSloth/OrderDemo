@@ -3,11 +3,14 @@
 namespace App\AI\Analysis\Registry;
 
 use App\AI\Analysis\DTOs\AnalysisDefinition;
+use App\AI\Analysis\Executors\ErpIssueAnalysisExecutor;
 use App\AI\Analysis\Executors\InventoryAnalysisExecutor;
 use App\AI\Analysis\Executors\KpiAnalysisExecutor;
 use App\AI\Analysis\Executors\PerformanceAnalysisExecutor;
 use App\AI\Analysis\Executors\PurchaseAnalysisExecutor;
+use App\AI\Analysis\Executors\SaleKpiAnalysisExecutor;
 use App\AI\Analysis\Executors\SalesAnalysisExecutor;
+use App\AI\Analysis\Executors\TodoTaskAnalysisExecutor;
 use App\AI\Services\AISettingsService;
 
 class AnalysisRegistry
@@ -142,6 +145,111 @@ class AnalysisRegistry
             requiredPermissions: ['authenticated'],
             executorClass: KpiAnalysisExecutor::class,
             defaultChartType: 'bar',
+        ));
+
+        $this->register(new AnalysisDefinition(
+            id: 'kpi_task_status_summary',
+            datasetId: 'kpi_analysis',
+            name: 'KPI Task Status Breakdown',
+            description: 'KPI task instance counts grouped by workflow status, including on-time, passed, and failed counts.',
+            requiredParameters: [],
+            allowedDimensions: ['status'],
+            allowedMetrics: ['instance_count', 'on_time_count', 'passed_count', 'failed_count'],
+            defaultDateRangeDays: 30,
+            maxResultSize: 30,
+            requiredPermissions: ['authenticated'],
+            executorClass: KpiAnalysisExecutor::class,
+            defaultChartType: 'bar',
+        ));
+
+        $this->register(new AnalysisDefinition(
+            id: 'todo_task_status_summary',
+            datasetId: 'todo_task_analysis',
+            name: 'Todo Task Status Summary',
+            description: 'Todo tasks grouped by status with open, completed, overdue, and blocked counts plus completion rate.',
+            requiredParameters: [],
+            allowedDimensions: ['status'],
+            allowedMetrics: ['total_tasks', 'open_tasks', 'completed_tasks', 'overdue_tasks', 'blocked_tasks'],
+            defaultDateRangeDays: 30,
+            maxResultSize: 30,
+            requiredPermissions: ['authenticated'],
+            executorClass: TodoTaskAnalysisExecutor::class,
+            defaultChartType: 'bar',
+        ));
+
+        $this->register(new AnalysisDefinition(
+            id: 'todo_task_workload_by_user',
+            datasetId: 'todo_task_analysis',
+            name: 'Todo Task Workload by Assignee',
+            description: 'Todo task distribution by assigned employee showing open, completed, overdue, and blocked tasks.',
+            requiredParameters: [],
+            allowedDimensions: ['assignee', 'department'],
+            allowedMetrics: ['total_tasks', 'open_tasks', 'completed_tasks', 'overdue_tasks', 'blocked_tasks'],
+            defaultDateRangeDays: 30,
+            maxResultSize: 50,
+            requiredPermissions: ['authenticated'],
+            executorClass: TodoTaskAnalysisExecutor::class,
+            defaultChartType: 'bar',
+        ));
+
+        $this->register(new AnalysisDefinition(
+            id: 'erp_issue_status_summary',
+            datasetId: 'erp_issue_analysis',
+            name: 'ERP Issue Status Summary',
+            description: 'ERP issues grouped by status with open, closed, overdue, and SLA-failed counts plus SLA compliance rate.',
+            requiredParameters: [],
+            allowedDimensions: ['status'],
+            allowedMetrics: ['total_issues', 'open_issues', 'closed_issues', 'overdue_issues', 'sla_failed_issues'],
+            defaultDateRangeDays: 30,
+            maxResultSize: 30,
+            requiredPermissions: ['authenticated'],
+            executorClass: ErpIssueAnalysisExecutor::class,
+            defaultChartType: 'bar',
+        ));
+
+        $this->register(new AnalysisDefinition(
+            id: 'erp_issue_sla_by_department',
+            datasetId: 'erp_issue_analysis',
+            name: 'ERP Issue SLA by Department',
+            description: 'ERP issues grouped by resolution department with open, overdue, SLA-failed counts, fail points, and average resolution days.',
+            requiredParameters: [],
+            allowedDimensions: ['department'],
+            allowedMetrics: ['total_issues', 'open_issues', 'overdue_issues', 'sla_failed_issues', 'total_fail_points', 'avg_resolution_days'],
+            defaultDateRangeDays: 30,
+            maxResultSize: 30,
+            requiredPermissions: ['authenticated'],
+            executorClass: ErpIssueAnalysisExecutor::class,
+            defaultChartType: 'bar',
+        ));
+
+        $this->register(new AnalysisDefinition(
+            id: 'sale_kpi_target_vs_actual',
+            datasetId: 'sale_kpi_analysis',
+            name: 'Sale KPI Target vs Actual by Branch',
+            description: 'Compares jewellery shop daily target grams and pcs against actual daily report sales with achievement % and remaining gap by branch.',
+            requiredParameters: [],
+            allowedDimensions: ['branch'],
+            allowedMetrics: ['target_gram', 'actual_gram', 'remaining_gram', 'gram_achievement_pct', 'target_pcs', 'actual_pcs', 'pcs_achievement_pct'],
+            defaultDateRangeDays: 30,
+            maxResultSize: 50,
+            requiredPermissions: ['isSuperAdmin', 'isAGM', 'isBranchSupervisor', 'customer.view'],
+            executorClass: SaleKpiAnalysisExecutor::class,
+            defaultChartType: 'bar',
+        ));
+
+        $this->register(new AnalysisDefinition(
+            id: 'sale_kpi_daily_trend',
+            datasetId: 'sale_kpi_analysis',
+            name: 'Sale KPI Daily Trend',
+            description: 'Daily actual sale grams and pcs trend across jewellery shop branches from the Sale KPI dashboard.',
+            requiredParameters: [],
+            allowedDimensions: ['date'],
+            allowedMetrics: ['actual_gram', 'actual_pcs'],
+            defaultDateRangeDays: 30,
+            maxResultSize: 90,
+            requiredPermissions: ['isSuperAdmin', 'isAGM', 'isBranchSupervisor', 'customer.view'],
+            executorClass: SaleKpiAnalysisExecutor::class,
+            defaultChartType: 'line',
         ));
 
         $this->register(new AnalysisDefinition(

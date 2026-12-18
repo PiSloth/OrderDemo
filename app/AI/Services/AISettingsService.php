@@ -108,6 +108,9 @@ class AISettingsService
                 'purchase_analysis',
                 'inventory_analysis',
                 'kpi_analysis',
+                'sale_kpi_analysis',
+                'todo_task_analysis',
+                'erp_issue_analysis',
                 'performance_analysis',
             ],
             'enabled_analyses' => [
@@ -119,6 +122,13 @@ class AISettingsService
                 'order_queue_summary',
                 'inventory_stock_status',
                 'kpi_employee_summary',
+                'kpi_task_status_summary',
+                'sale_kpi_target_vs_actual',
+                'sale_kpi_daily_trend',
+                'todo_task_status_summary',
+                'todo_task_workload_by_user',
+                'erp_issue_status_summary',
+                'erp_issue_sla_by_department',
                 'branch_performance_score',
             ],
         ];

@@ -60,14 +60,53 @@ class DatasetRegistry
         $this->register(new DatasetDefinition(
             id: 'kpi_analysis',
             name: 'KPI Analysis',
-            description: 'Employee KPI period scores, completion rate, on-time rate, and KPI group performance.',
+            description: 'Employee KPI period scores, KPI task instance status breakdown, completion rate, on-time rate, and KPI group performance.',
             sourceTables: ['employee_kpi_period_scores', 'kpi_task_instances', 'kpi_groups', 'users', 'departments', 'branches'],
-            dimensions: ['employee', 'department', 'branch', 'kpi_group', 'period'],
-            metrics: ['completion_rate', 'on_time_rate', 'score_rate', 'passed_count', 'late_count', 'absent_count'],
+            dimensions: ['employee', 'department', 'branch', 'kpi_group', 'period', 'status'],
+            metrics: ['completion_rate', 'on_time_rate', 'score_rate', 'passed_count', 'late_count', 'absent_count', 'instance_count'],
             allowedFilters: ['date_from', 'date_to', 'branch_id', 'department_id', 'limit'],
             requiredPermissions: ['authenticated'],
-            analysisIds: ['kpi_employee_summary'],
+            analysisIds: ['kpi_employee_summary', 'kpi_task_status_summary'],
             scopeMode: 'self_or_global',
+        ));
+
+        $this->register(new DatasetDefinition(
+            id: 'todo_task_analysis',
+            name: 'Todo Task Analysis',
+            description: 'Todo task status distribution, overdue and blocked counts, completion rates, and assignee workload.',
+            sourceTables: ['todo_lists', 'todo_statuses', 'todo_priorities', 'users', 'departments', 'branches'],
+            dimensions: ['status', 'assignee', 'department', 'branch'],
+            metrics: ['total_tasks', 'open_tasks', 'completed_tasks', 'overdue_tasks', 'blocked_tasks', 'completion_rate_pct'],
+            allowedFilters: ['date_from', 'date_to', 'branch_id', 'department_id', 'limit'],
+            requiredPermissions: ['authenticated'],
+            analysisIds: ['todo_task_status_summary', 'todo_task_workload_by_user'],
+            scopeMode: 'self_or_global',
+        ));
+
+        $this->register(new DatasetDefinition(
+            id: 'erp_issue_analysis',
+            name: 'ERP Issue Analysis',
+            description: 'ERP issue tracking status breakdown, overdue issues, SLA failures, fail points, and resolution performance by department.',
+            sourceTables: ['issues', 'issue_categories', 'issue_statuses', 'issue_priorities', 'departments', 'users'],
+            dimensions: ['status', 'department', 'category', 'priority'],
+            metrics: ['total_issues', 'open_issues', 'closed_issues', 'overdue_issues', 'sla_failed_issues', 'total_fail_points', 'avg_resolution_days'],
+            allowedFilters: ['date_from', 'date_to', 'department_id', 'limit'],
+            requiredPermissions: ['authenticated'],
+            analysisIds: ['erp_issue_status_summary', 'erp_issue_sla_by_department'],
+            scopeMode: 'self_or_global',
+        ));
+
+        $this->register(new DatasetDefinition(
+            id: 'sale_kpi_analysis',
+            name: 'Sale KPI Dashboard Analysis',
+            description: 'Jewellery shop Sale KPI daily targets vs actual sales (grams & pcs), target achievement %, remaining target gap, and daily trends.',
+            sourceTables: ['branch_targets', 'daily_report_records', 'daily_reports', 'branches', 'promote_actions'],
+            dimensions: ['branch', 'date'],
+            metrics: ['target_gram', 'actual_gram', 'remaining_gram', 'gram_achievement_pct', 'target_pcs', 'actual_pcs', 'pcs_achievement_pct'],
+            allowedFilters: ['date_from', 'date_to', 'branch_id', 'limit'],
+            requiredPermissions: ['isSuperAdmin', 'isAGM', 'isBranchSupervisor', 'customer.view'],
+            analysisIds: ['sale_kpi_target_vs_actual', 'sale_kpi_daily_trend'],
+            scopeMode: 'branch',
         ));
 
         $this->register(new DatasetDefinition(

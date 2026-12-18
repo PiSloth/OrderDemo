@@ -16,6 +16,22 @@ class KpiAnalysisExecutor implements AnalysisExecutorInterface
         array $parameters,
         array $scope
     ): AnalysisResult {
+        if ($analysis->id === 'kpi_task_status_summary') {
+            return $this->taskStatusSummary($analysis, $parameters, $scope);
+        }
+
+        return $this->employeeSummary($analysis, $parameters, $scope);
+    }
+
+    /**
+     * @param  array<string, mixed>  $parameters
+     * @param  array<string, mixed>  $scope
+     */
+    protected function employeeSummary(
+        AnalysisDefinition $analysis,
+        array $parameters,
+        array $scope
+    ): AnalysisResult {
         $from = (string) $parameters['date_from'];
         $to = (string) $parameters['date_to'];
         $limit = min((int) ($parameters['limit'] ?? $analysis->maxResultSize), $analysis->maxResultSize);
@@ -88,6 +104,82 @@ class KpiAnalysisExecutor implements AnalysisExecutorInterface
                 'label_key' => 'employee_name',
                 'value_key' => 'score_rate',
                 'series_label' => 'KPI Score (%)',
+            ],
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $parameters
+     * @param  array<string, mixed>  $scope
+     */
+    protected function taskStatusSummary(
+        AnalysisDefinition $analysis,
+        array $parameters,
+        array $scope
+    ): AnalysisResult {
+        $from = (string) $parameters['date_from'];
+        $to = (string) $parameters['date_to'];
+        $limit = min((int) ($parameters['limit'] ?? $analysis->maxResultSize), $analysis->maxResultSize);
+
+        $query = DB::table('kpi_task_instances as k')
+            ->join('users as u', 'u.id', '=', 'k.user_id')
+            ->whereDate('k.task_date', '>=', $from)
+            ->whereDate('k.task_date', '<=', $to);
+
+        if ($scope['level'] === 'self' && $scope['user_id'] !== null) {
+            $query->where('k.user_id', (int) $scope['user_id']);
+        } else {
+            if ($scope['branch_id'] !== null) {
+                $query->where('u.branch_id', (int) $scope['branch_id']);
+            }
+            if ($scope['department_id'] !== null) {
+                $query->where('u.department_id', (int) $scope['department_id']);
+            }
+        }
+
+        $rows = $query
+            ->groupBy('k.status')
+            ->selectRaw('
+                COALESCE(k.status, "unknown") as status,
+                COUNT(*) as instance_count,
+                SUM(CASE WHEN k.is_on_time = 1 THEN 1 ELSE 0 END) as on_time_count,
+                SUM(CASE WHEN k.final_outcome = "passed" THEN 1 ELSE 0 END) as passed_count,
+                SUM(CASE WHEN k.final_outcome = "failed" THEN 1 ELSE 0 END) as failed_count
+            ')
+            ->orderByDesc('instance_count')
+            ->limit($limit)
+            ->get()
+            ->map(static fn ($r): array => [
+                'status' => (string) $r->status,
+                'instance_count' => (int) $r->instance_count,
+                'on_time_count' => (int) $r->on_time_count,
+                'passed_count' => (int) $r->passed_count,
+                'failed_count' => (int) $r->failed_count,
+            ])
+            ->all();
+
+        $totalInstances = array_sum(array_column($rows, 'instance_count'));
+        $passedCount = array_sum(array_column($rows, 'passed_count'));
+        $onTimeCount = array_sum(array_column($rows, 'on_time_count'));
+
+        return new AnalysisResult(
+            datasetId: $analysis->datasetId,
+            analysisId: $analysis->id,
+            title: $analysis->name,
+            summaryMetrics: [
+                'total_instances' => $totalInstances,
+                'passed_count' => $passedCount,
+                'on_time_count' => $onTimeCount,
+                'pass_rate_pct' => $totalInstances > 0 ? round(($passedCount / $totalInstances) * 100, 2) : 0.0,
+            ],
+            rows: $rows,
+            period: ['date_from' => $from, 'date_to' => $to],
+            scopeApplied: $scope,
+            chart: [
+                'type' => 'bar',
+                'label_key' => 'status',
+                'value_key' => 'instance_count',
+                'series_label' => 'KPI Tasks',
             ],
         );
     }

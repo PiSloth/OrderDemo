@@ -26,6 +26,9 @@ class AIAnalysisOrchestrator
         'purchase', 'supplier', 'spo', 'order', 'queue', 'stuck', 'grams',
         'inventory', 'stock', 'reorder', 'sku', 'low stock',
         'kpi', 'score', 'completion', 'on-time', 'performance', 'target', 'leaderboard',
+        'sale kpi', 'achievement', 'daily target', 'gram', 'pcs', 'promote',
+        'todo', 'task', 'tasks', 'overdue', 'assigned', 'workload', 'blocked',
+        'issue', 'issues', 'erp', 'sla', 'ticket', 'incident', 'resolution',
     ];
 
     public function __construct(
