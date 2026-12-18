@@ -163,6 +163,22 @@ class HandleInertiaRequests extends Middleware
                 ]
                 : ['enabled' => false],
             'itSatisfactionSurvey' => fn () => $request->user() ? self::getActiveSurveyForUser($request->user()) : null,
+            'notifications' => fn () => $request->user() && ! (bool) ($request->user()->suspended ?? false)
+                ? [
+                    'actionable_count' => app(\App\Services\Notifications\NotificationCountService::class)
+                        ->getActionableCount($request->user()),
+                    'push_configured' => app(\App\Services\Notifications\WebPushService::class)->isConfigured(),
+                    'push_vapid_public_key' => app(\App\Services\Notifications\WebPushService::class)->publicKey(),
+                    'push_subscribed' => \App\Models\WebPushSubscription::where('user_id', $request->user()->id)->exists(),
+                    'push_prompt_session_key' => $request->session()->getId(),
+                ]
+                : [
+                    'actionable_count' => 0,
+                    'push_configured' => false,
+                    'push_vapid_public_key' => '',
+                    'push_subscribed' => false,
+                    'push_prompt_session_key' => null,
+                ],
         ];
     }
 

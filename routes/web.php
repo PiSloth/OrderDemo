@@ -810,6 +810,26 @@ Route::middleware(['auth'])
             ->name('show');
     });
 
+/*
+|--------------------------------------------------------------------------
+| Dynamic Notification Center (Phase 1)
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth'])
+    ->prefix('notifications')
+    ->name('notifications.')
+    ->group(function () {
+        Route::get('/', [\App\Http\Controllers\NotificationController::class, 'index'])->name('index');
+        Route::get('/feed', [\App\Http\Controllers\NotificationController::class, 'feed'])->name('feed');
+        Route::get('/counts', [\App\Http\Controllers\NotificationController::class, 'counts'])->name('counts');
+        Route::get('/summary', [\App\Http\Controllers\NotificationController::class, 'summary'])->name('summary');
+
+        // Browser Web Push subscription endpoints (opt-in only; disable not permitted)
+        Route::get('/push/status', [\App\Http\Controllers\WebPushSubscriptionController::class, 'status'])->name('push.status');
+        Route::post('/push/subscribe', [\App\Http\Controllers\WebPushSubscriptionController::class, 'store'])->name('push.subscribe');
+        Route::post('/push/test', [\App\Http\Controllers\WebPushSubscriptionController::class, 'test'])->name('push.test');
+    });
+
 // Route::get('/order/dashboard', Dashboard::class)->name('ord_dashboard')->middleware('auth');
 // Route::get('/guest',AppLayout::class);
 

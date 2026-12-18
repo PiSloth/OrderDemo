@@ -59,6 +59,8 @@ import {
     getPermittedNavGroups,
     isNavItemActive,
 } from '../../config/navigation';
+import NotificationBell from '../Notifications/NotificationBell';
+import BrowserPushPromptModal from '../Notifications/BrowserPushPromptModal';
 
 const ICON_MAP = {
     'alert-circle': AlertCircle,
@@ -554,16 +556,18 @@ export default function AppAsideBar({
                         </nav>
                     </div>
 
-                    {/* Bottom Profile Avatar + Popover Menu */}
+                    {/* Bottom Notification Bell + Profile Avatar */}
                     {user && (
-                        <div
-                            ref={profileMenuRef}
-                            className="relative mt-2 shrink-0"
-                            onMouseEnter={() => {
-                                setPinned(false);
-                                setDesktopExpanded(false);
-                            }}
-                        >
+                        <div className="mt-2 flex shrink-0 flex-col items-center gap-2">
+                            <NotificationBell variant="rail" />
+                            <div
+                                ref={profileMenuRef}
+                                className="relative shrink-0"
+                                onMouseEnter={() => {
+                                    setPinned(false);
+                                    setDesktopExpanded(false);
+                                }}
+                            >
                             <button
                                 type="button"
                                 onClick={() => {
@@ -621,6 +625,7 @@ export default function AppAsideBar({
                                     </a>
                                 </div>
                             )}
+                            </div>
                         </div>
                     )}
                 </div>
@@ -816,6 +821,13 @@ export default function AppAsideBar({
 
                         {/* Body */}
                         <div className="aside-ivory-scroll flex-1 space-y-4 overflow-y-auto p-4">
+                            {user && (
+                                <NotificationBell
+                                    variant="drawer"
+                                    onNavigate={() => setMobileDrawerOpen(false)}
+                                />
+                            )}
+
                             {/* Search */}
                             <div className="relative">
                                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -946,6 +958,8 @@ export default function AppAsideBar({
                     </div>
                 </div>
             )}
+
+            {user && <BrowserPushPromptModal />}
         </>
     );
 }

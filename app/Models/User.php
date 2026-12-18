@@ -316,6 +316,11 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasMany(\App\Models\DigitalAsset\SoftwareAccountPic::class, 'user_id');
     }
 
+    public function webPushSubscriptions(): HasMany
+    {
+        return $this->hasMany(\App\Models\WebPushSubscription::class, 'user_id');
+    }
+
     public function assignedSoftwareAccounts(): BelongsToMany
     {
         return $this->belongsToMany(
