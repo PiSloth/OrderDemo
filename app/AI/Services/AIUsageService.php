@@ -110,6 +110,7 @@ class AIUsageService
             'user_id' => $user->id,
             'conversation_id' => $conversation?->id,
             'message_id' => $message?->id,
+            'request_id' => $response->requestId,
             'provider' => $response->provider,
             'model' => $response->model,
             'input_tokens' => $response->inputTokens ?? 0,
@@ -119,6 +120,7 @@ class AIUsageService
             'currency' => $cost['currency'],
             'request_status' => $status,
             'error_code' => null,
+            'latency_ms' => $response->latencyMs,
             'created_at' => now(),
         ]);
     }
@@ -130,7 +132,9 @@ class AIUsageService
         string $provider,
         string $model,
         string $errorCode,
-        string $status = AIUsageLog::STATUS_FAILED
+        string $status = AIUsageLog::STATUS_FAILED,
+        ?string $requestId = null,
+        ?int $latencyMs = null
     ): AIUsageLog {
         $modelConfig = $this->resolveModelPricing($model);
 
@@ -138,6 +142,7 @@ class AIUsageService
             'user_id' => $user->id,
             'conversation_id' => $conversation?->id,
             'message_id' => $message?->id,
+            'request_id' => $requestId,
             'provider' => $provider,
             'model' => $model,
             'input_tokens' => 0,
@@ -147,6 +152,7 @@ class AIUsageService
             'currency' => (string) ($modelConfig['currency'] ?? 'USD'),
             'request_status' => $status,
             'error_code' => $errorCode,
+            'latency_ms' => $latencyMs,
             'created_at' => now(),
         ]);
     }

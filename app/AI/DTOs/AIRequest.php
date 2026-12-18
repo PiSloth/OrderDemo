@@ -16,5 +16,8 @@ final readonly class AIRequest
         public ?string $userIdentifier = null,
         public array $contextMetadata = [],
         public ?string $promptCacheKey = null,
+        public ?string $requestId = null,
+        public array $tools = [],
+        public array $inputItems = [],
     ) {}
 }

@@ -18,5 +18,8 @@ final readonly class AIResponse
         public array $metadata = [],
         public bool $cancelled = false,
         public ?int $cachedTokens = null,
+        public ?string $requestId = null,
+        public ?int $latencyMs = null,
+        public array $toolCalls = [],
     ) {}
 }

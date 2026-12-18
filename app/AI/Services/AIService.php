@@ -5,6 +5,7 @@ namespace App\AI\Services;
 use App\AI\Contracts\AIProviderInterface;
 use App\AI\DTOs\AIRequest;
 use App\AI\DTOs\AIResponse;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 class AIService
@@ -107,12 +108,17 @@ class AIService
             maxOutputTokens: (int) config("ai.providers.{$provider}.max_output_tokens", 2048),
             userIdentifier: $userIdentifier,
             contextMetadata: $contextMetadata,
+            requestId: Str::uuid()->toString(),
         );
     }
 
     public function generate(AIRequest $request): AIResponse
     {
-        return $this->provider->generate($request);
+        $trackedRequest = $this->withRequestId($request);
+        $startedAt = microtime(true);
+        $response = $this->provider->generate($trackedRequest);
+
+        return $this->enrichResponse($response, $trackedRequest->requestId, $startedAt);
     }
 
     /**
@@ -120,6 +126,52 @@ class AIService
      */
     public function stream(AIRequest $request, callable $onDelta): AIResponse
     {
-        return $this->provider->stream($request, $onDelta);
+        $trackedRequest = $this->withRequestId($request);
+        $startedAt = microtime(true);
+        $response = $this->provider->stream($trackedRequest, $onDelta);
+
+        return $this->enrichResponse($response, $trackedRequest->requestId, $startedAt);
+    }
+
+    protected function withRequestId(AIRequest $request): AIRequest
+    {
+        if ($request->requestId !== null && $request->requestId !== '') {
+            return $request;
+        }
+
+        return new AIRequest(
+            model: $request->model,
+            messages: $request->messages,
+            systemPrompt: $request->systemPrompt,
+            maxOutputTokens: $request->maxOutputTokens,
+            userIdentifier: $request->userIdentifier,
+            contextMetadata: $request->contextMetadata,
+            promptCacheKey: $request->promptCacheKey,
+            requestId: Str::uuid()->toString(),
+            tools: $request->tools,
+            inputItems: $request->inputItems,
+        );
+    }
+
+    protected function enrichResponse(AIResponse $response, ?string $requestId, float $startedAt): AIResponse
+    {
+        $latencyMs = $response->latencyMs ?? (int) round((microtime(true) - $startedAt) * 1000);
+        $resolvedRequestId = $response->requestId ?? $requestId;
+
+        return new AIResponse(
+            content: $response->content,
+            provider: $response->provider,
+            model: $response->model,
+            providerResponseId: $response->providerResponseId,
+            inputTokens: $response->inputTokens,
+            outputTokens: $response->outputTokens,
+            finishReason: $response->finishReason,
+            metadata: $response->metadata,
+            cancelled: $response->cancelled,
+            cachedTokens: $response->cachedTokens,
+            requestId: $resolvedRequestId,
+            latencyMs: $latencyMs,
+            toolCalls: $response->toolCalls,
+        );
     }
 }

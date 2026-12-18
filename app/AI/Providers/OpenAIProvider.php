@@ -58,6 +58,7 @@ class OpenAIProvider implements AIProviderInterface
                 ->post($this->responsesEndpoint($config), $payload);
         } catch (ConnectionException $e) {
             Log::warning('OpenAI Responses API connection timeout', [
+                'request_id' => $request->requestId,
                 'provider' => $this->name(),
                 'model' => $request->model,
             ]);
@@ -65,6 +66,7 @@ class OpenAIProvider implements AIProviderInterface
             throw AIProviderException::timeout($e);
         } catch (Throwable $e) {
             Log::error('OpenAI Responses API unexpected transport error', [
+                'request_id' => $request->requestId,
                 'provider' => $this->name(),
                 'model' => $request->model,
                 'exception' => $e::class,
@@ -99,6 +101,7 @@ class OpenAIProvider implements AIProviderInterface
                 ->post($this->responsesEndpoint($config), $payload);
         } catch (ConnectionException $e) {
             Log::warning('OpenAI Responses API stream connection timeout', [
+                'request_id' => $request->requestId,
                 'provider' => $this->name(),
                 'model' => $request->model,
             ]);
@@ -106,6 +109,7 @@ class OpenAIProvider implements AIProviderInterface
             throw AIProviderException::timeout($e);
         } catch (Throwable $e) {
             Log::error('OpenAI Responses API unexpected stream error', [
+                'request_id' => $request->requestId,
                 'provider' => $this->name(),
                 'model' => $request->model,
                 'exception' => $e::class,
@@ -213,12 +217,22 @@ class OpenAIProvider implements AIProviderInterface
             ];
         }
 
+        foreach ($request->inputItems as $extraItem) {
+            if (is_array($extraItem)) {
+                $input[] = $extraItem;
+            }
+        }
+
         $payload = [
             'model' => $request->model,
             'input' => $input,
             'max_output_tokens' => $request->maxOutputTokens ?? (int) ($config['max_output_tokens'] ?? 2048),
             'store' => false,
         ];
+
+        if ($request->tools !== []) {
+            $payload['tools'] = $request->tools;
+        }
 
         if ($request->systemPrompt !== null && trim($request->systemPrompt) !== '') {
             $payload['instructions'] = $request->systemPrompt;
@@ -241,6 +255,7 @@ class OpenAIProvider implements AIProviderInterface
     protected function parseCompletedPayload(array $data, string $fallbackModel): AIResponse
     {
         $text = $this->extractOutputText($data);
+        $toolCalls = $this->extractToolCalls($data);
 
         $inputTokens = data_get($data, 'usage.input_tokens');
         $outputTokens = data_get($data, 'usage.output_tokens');
@@ -258,7 +273,50 @@ class OpenAIProvider implements AIProviderInterface
                 'incomplete_details' => $data['incomplete_details'] ?? null,
             ], static fn ($value) => $value !== null),
             cachedTokens: is_numeric($cachedTokens) ? (int) $cachedTokens : null,
+            toolCalls: $toolCalls,
         );
+    }
+
+    /**
+     * Extract function_call items from an OpenAI Responses API payload.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<int, array{call_id: string, name: string, arguments: array<string, mixed>, raw_arguments: string}>
+     */
+    protected function extractToolCalls(array $data): array
+    {
+        $calls = [];
+        $outputs = $data['output'] ?? [];
+        if (! is_array($outputs)) {
+            return [];
+        }
+
+        foreach ($outputs as $item) {
+            if (! is_array($item) || ($item['type'] ?? null) !== 'function_call') {
+                continue;
+            }
+
+            $name = (string) ($item['name'] ?? '');
+            $callId = (string) ($item['call_id'] ?? ($item['id'] ?? ''));
+            $rawArgs = is_string($item['arguments'] ?? null)
+                ? $item['arguments']
+                : (string) json_encode($item['arguments'] ?? []);
+
+            if ($name === '' || $callId === '') {
+                continue;
+            }
+
+            $decoded = json_decode($rawArgs, true);
+
+            $calls[] = [
+                'call_id' => $callId,
+                'name' => $name,
+                'arguments' => is_array($decoded) ? $decoded : [],
+                'raw_arguments' => $rawArgs,
+            ];
+        }
+
+        return $calls;
     }
 
     /**

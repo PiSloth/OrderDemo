@@ -129,6 +129,7 @@ class ConversationService
 
         $optimized = $this->contextService->buildOptimizedContext($user, $conversation, $combinedContext);
 
+        $requestId = (string) \Illuminate\Support\Str::uuid();
         $aiRequest = new \App\AI\DTOs\AIRequest(
             model: $resolvedModel,
             messages: $optimized['messages'],
@@ -141,8 +142,10 @@ class ConversationService
                 'routed_automatically' => $routing['routed_automatically'],
             ],
             promptCacheKey: $optimized['prompt_cache_key'],
+            requestId: $requestId,
         );
 
+        $startedAt = microtime(true);
         try {
             $aiResponse = $this->aiService->generate($aiRequest);
         } catch (AIProviderException $e) {
@@ -156,7 +159,9 @@ class ConversationService
                 errorCode: $e->errorCode,
                 status: $e->errorCode === AIProviderException::CODE_RATE_LIMITED
                     ? AIUsageLog::STATUS_RATE_LIMITED
-                    : AIUsageLog::STATUS_FAILED
+                    : AIUsageLog::STATUS_FAILED,
+                requestId: $requestId,
+                latencyMs: (int) round((microtime(true) - $startedAt) * 1000),
             );
 
             throw $e;
@@ -292,8 +297,10 @@ class ConversationService
                 'complexity' => $routing['complexity'],
             ],
             promptCacheKey: $optimized['prompt_cache_key'],
+            requestId: $streamRequestId = (string) \Illuminate\Support\Str::uuid(),
         );
 
+        $streamStartedAt = microtime(true);
         try {
             $aiResponse = $this->aiService->stream($aiRequest, function (string $delta) use ($emitEvent): void {
                 $emitEvent('delta', ['text' => $delta]);
@@ -303,6 +310,7 @@ class ConversationService
                 'status' => AIMessage::STATUS_FAILED,
                 'metadata' => array_merge($assistantMessage->metadata ?? [], [
                     'error_code' => $e->errorCode,
+                    'request_id' => $streamRequestId,
                 ]),
             ])->save();
 
@@ -315,7 +323,9 @@ class ConversationService
                 errorCode: $e->errorCode,
                 status: $e->errorCode === AIProviderException::CODE_RATE_LIMITED
                     ? AIUsageLog::STATUS_RATE_LIMITED
-                    : AIUsageLog::STATUS_FAILED
+                    : AIUsageLog::STATUS_FAILED,
+                requestId: $streamRequestId,
+                latencyMs: (int) round((microtime(true) - $streamStartedAt) * 1000),
             );
 
             $emitEvent('error', [

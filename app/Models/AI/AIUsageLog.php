@@ -21,6 +21,7 @@ class AIUsageLog extends Model
         'user_id',
         'conversation_id',
         'message_id',
+        'request_id',
         'provider',
         'model',
         'input_tokens',
@@ -30,6 +31,7 @@ class AIUsageLog extends Model
         'currency',
         'request_status',
         'error_code',
+        'latency_ms',
         'created_at',
     ];
 
@@ -38,6 +40,7 @@ class AIUsageLog extends Model
         'output_tokens' => 'integer',
         'cached_tokens' => 'integer',
         'estimated_cost' => 'float',
+        'latency_ms' => 'integer',
         'created_at' => 'datetime',
     ];
 

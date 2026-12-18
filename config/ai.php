@@ -78,6 +78,25 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Brick 2: Business SQL Intelligence Configuration
+    |--------------------------------------------------------------------------
+    | Uses the existing single-user MySQL connection wrapped in MySQL READ ONLY
+    | transactions + Laravel's configured cache store (no Redis required).
+    */
+    'sql_intelligence' => [
+        'enabled' => filter_var(env('AI_SQL_INTELLIGENCE_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'connection' => env('AI_SQL_CONNECTION', null), // null => default database connection
+        'enforce_readonly_transaction' => filter_var(env('AI_SQL_ENFORCE_READONLY_TX', true), FILTER_VALIDATE_BOOL),
+        'cache_store' => env('AI_SQL_CACHE_STORE', null), // null => default Laravel cache store
+        'default_ttl_seconds' => (int) env('AI_SQL_DEFAULT_TTL', 300),
+        'max_rows' => (int) env('AI_SQL_MAX_ROWS', 200),
+        'default_timeout_seconds' => (int) env('AI_SQL_TIMEOUT_SECONDS', 10),
+        'max_timeout_seconds' => (int) env('AI_SQL_MAX_TIMEOUT_SECONDS', 15),
+        'max_tool_rounds' => (int) env('AI_SQL_MAX_TOOL_ROUNDS', 4),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Provider Configurations
     |--------------------------------------------------------------------------
     */

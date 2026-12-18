@@ -141,12 +141,16 @@ class AIMessageAndProviderTest extends TestCase
             'output_tokens' => 15,
         ]);
 
-        $this->assertSame(
-            2,
-            AIUsageLog::where('conversation_id', $conversation->id)
-                ->where('request_status', AIUsageLog::STATUS_SUCCEEDED)
-                ->count()
-        );
+        $usageLogs = AIUsageLog::where('conversation_id', $conversation->id)
+            ->where('request_status', AIUsageLog::STATUS_SUCCEEDED)
+            ->get();
+
+        $this->assertCount(2, $usageLogs);
+        foreach ($usageLogs as $log) {
+            $this->assertNotEmpty($log->request_id);
+            $this->assertIsInt($log->latency_ms);
+            $this->assertGreaterThanOrEqual(0, $log->latency_ms);
+        }
     }
 
     public function test_provider_failure_is_handled_safely_and_logged_without_exposing_secrets(): void
@@ -173,6 +177,15 @@ class AIMessageAndProviderTest extends TestCase
             ->assertJsonPath('error_code', 'insufficient_quota');
 
         $this->assertStringNotContainsString('sk-test-secret-key-never-expose', $response->getContent());
+
+        $failedLog = AIUsageLog::where('conversation_id', $conversation->id)
+            ->where('request_status', AIUsageLog::STATUS_FAILED)
+            ->first();
+
+        $this->assertNotNull($failedLog);
+        $this->assertNotEmpty($failedLog->request_id);
+        $this->assertIsInt($failedLog->latency_ms);
+        $this->assertGreaterThanOrEqual(0, $failedLog->latency_ms);
 
         $this->assertDatabaseHas('ai_usage_logs', [
             'user_id' => $user->id,
