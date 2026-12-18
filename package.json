@@ -54,6 +54,7 @@
         "@tiptap/suggestion": "^3.30.0",
         "@univerjs/preset-docs-core": "^1.6.3",
         "@univerjs/preset-sheets-core": "^1.6.3",
+        "@univerjs/preset-sheets-data-validation": "^1.6.3",
         "@univerjs/presets": "^1.6.3",
         "apexcharts": "^3.44.0",
         "axios": "^1.20.0",

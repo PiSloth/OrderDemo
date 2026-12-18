@@ -4,6 +4,7 @@ import axios from 'axios';
 import toast, { Toaster } from 'react-hot-toast';
 import {
     ArrowLeft,
+    Calendar,
     CheckCircle2,
     Clock,
     Download,
@@ -25,6 +26,48 @@ import {
     encryptJsonWithDek,
     exportWorkbookToCsv,
 } from '../../utils/documentCrypto';
+
+const EXCEL_EPOCH_UTC_MS = Date.UTC(1899, 11, 30);
+const MS_PER_DAY = 86400000;
+
+function isDateNumberFormat(pattern) {
+    if (!pattern || typeof pattern !== 'string') return false;
+    const lower = pattern.toLowerCase().replace(/"[^"]*"/g, '').replace(/\[[^\]]*\]/g, '');
+    if (lower === 'general' || lower === '@' || lower.includes('#') || lower.includes('0.0')) {
+        return false;
+    }
+    const hasYear = lower.includes('yy');
+    const hasDay = /(^|[^a-z])d{1,4}([^a-z]|$)/.test(lower);
+    const hasMonth = /(^|[^a-z])m{1,5}([^a-z]|$)/.test(lower);
+    return (hasYear && (hasMonth || hasDay)) || (hasMonth && hasDay);
+}
+
+function cellValueToIsoDate(val) {
+    if (typeof val === 'number' && Number.isFinite(val) && val > 1 && val < 2958466) {
+        const dt = new Date(EXCEL_EPOCH_UTC_MS + Math.floor(val) * MS_PER_DAY);
+        return dt.toISOString().slice(0, 10);
+    }
+    if (typeof val === 'string' && val.trim() !== '') {
+        const trimmed = val.trim();
+        if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+            return trimmed.slice(0, 10);
+        }
+        const parsed = new Date(trimmed);
+        if (!Number.isNaN(parsed.getTime())) {
+            const y = parsed.getFullYear();
+            const m = String(parsed.getMonth() + 1).padStart(2, '0');
+            const d = String(parsed.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+    }
+    return '';
+}
+
+function isoDateToExcelSerial(isoDate) {
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
+    const [y, m, d] = isoDate.split('-').map(Number);
+    return Math.round((Date.UTC(y, m - 1, d) - EXCEL_EPOCH_UTC_MS) / MS_PER_DAY);
+}
 
 /**
  * Convert legacy/starter columns_schema + rows into an initial Univer IWorkbookData snapshot.
@@ -121,6 +164,7 @@ export default function SheetEditor({
     const [newGrantId, setNewGrantId] = useState('');
     const [unlockedDek, setUnlockedDek] = useState(null);
     const [decryptedWorkbook, setDecryptedWorkbook] = useState(null);
+    const [datePickerState, setDatePickerState] = useState(null); // { row, column, value, pattern, top, left }
 
     const containerRef = useRef(null);
     const univerRef = useRef(null);
@@ -224,6 +268,7 @@ export default function SheetEditor({
         let cancelled = false;
         let readyTimer = null;
         let commandDisposable = null;
+        let editStartDisposable = null;
         readyForAutoSaveRef.current = false;
 
         (async () => {
@@ -232,11 +277,16 @@ export default function SheetEditor({
                     { createUniver, LocaleType, mergeLocales },
                     { UniverSheetsCorePreset },
                     { default: UniverPresetSheetsCoreEnUS },
+                    { UniverSheetsDataValidationPreset },
+                    { default: UniverPresetSheetsDataValidationEnUS },
                 ] = await Promise.all([
                     import('@univerjs/presets'),
                     import('@univerjs/preset-sheets-core'),
                     import('@univerjs/preset-sheets-core/locales/en-US'),
+                    import('@univerjs/preset-sheets-data-validation'),
+                    import('@univerjs/preset-sheets-data-validation/locales/en-US'),
                     import('@univerjs/preset-sheets-core/lib/index.css'),
+                    import('@univerjs/preset-sheets-data-validation/lib/index.css'),
                 ]);
 
                 if (cancelled || !containerRef.current) return;
@@ -244,7 +294,10 @@ export default function SheetEditor({
                 const { univer, univerAPI } = createUniver({
                     locale: LocaleType.EN_US,
                     locales: {
-                        [LocaleType.EN_US]: mergeLocales(UniverPresetSheetsCoreEnUS),
+                        [LocaleType.EN_US]: mergeLocales(
+                            UniverPresetSheetsCoreEnUS,
+                            UniverPresetSheetsDataValidationEnUS
+                        ),
                     },
                     presets: [
                         UniverSheetsCorePreset({
@@ -257,6 +310,10 @@ export default function SheetEditor({
                                 menus: true,
                                 zoomSlider: true,
                             },
+                        }),
+                        UniverSheetsDataValidationPreset({
+                            showEditOnDropdown: canEdit,
+                            showSearchOnDropdown: true,
                         }),
                     ],
                 });
@@ -290,6 +347,67 @@ export default function SheetEditor({
                     });
                 }
 
+                // Double-clicking a date-formatted cell opens a floating Date Picker popover
+                if (canEdit && univerAPI.Event?.BeforeSheetEditStart && typeof univerAPI.addEvent === 'function') {
+                    editStartDisposable = univerAPI.addEvent(
+                        univerAPI.Event.BeforeSheetEditStart,
+                        (params) => {
+                            try {
+                                // Only intercept pointer double-click (not keyboard typing)
+                                if (params?.keycode !== undefined && params?.keycode !== null) {
+                                    return;
+                                }
+                                const ws = params?.worksheet;
+                                if (!ws) return;
+                                const range = ws.getRange(params.row, params.column, 1, 1);
+                                if (!range) return;
+
+                                // If cell already has a Data Validation rule, let Univer's built-in picker handle it
+                                const existingRule = typeof range.getDataValidation === 'function'
+                                    ? range.getDataValidation()
+                                    : null;
+                                if (existingRule) return;
+
+                                const pattern = typeof range.getNumberFormat === 'function'
+                                    ? range.getNumberFormat()
+                                    : '';
+
+                                if (!isDateNumberFormat(pattern)) {
+                                    return;
+                                }
+
+                                params.cancel = true;
+
+                                const rawValue = typeof range.getValue === 'function' ? range.getValue() : '';
+                                const isoDate = cellValueToIsoDate(rawValue);
+                                const rect = typeof range.getCellRect === 'function' ? range.getCellRect() : null;
+                                const containerRect = containerRef.current?.getBoundingClientRect();
+
+                                const rawLeft = rect
+                                    ? (rect.left < 50 && containerRect ? containerRect.left + rect.left : rect.left)
+                                    : (containerRect ? containerRect.left + 120 : 160);
+                                const rawTop = rect
+                                    ? (rect.top < 50 && containerRect ? containerRect.top + rect.bottom + 4 : rect.bottom + 4)
+                                    : (containerRect ? containerRect.top + 120 : 160);
+
+                                const clampedLeft = Math.max(12, Math.min(rawLeft, window.innerWidth - 280));
+                                const clampedTop = Math.max(60, Math.min(rawTop, window.innerHeight - 170));
+
+                                setDatePickerState({
+                                    row: params.row,
+                                    column: params.column,
+                                    value: isoDate,
+                                    pattern,
+                                    top: clampedTop,
+                                    left: clampedLeft,
+                                });
+                            } catch {
+                                // Fall back to standard Univer text editing
+                            }
+                        }
+                    );
+                }
+
                 readyTimer = setTimeout(() => {
                     readyForAutoSaveRef.current = true;
                 }, 600);
@@ -305,6 +423,7 @@ export default function SheetEditor({
             if (readyTimer) clearTimeout(readyTimer);
             if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
             commandDisposable?.dispose?.();
+            editStartDisposable?.dispose?.();
             try {
                 univerRef.current?.dispose();
             } catch {
@@ -314,6 +433,30 @@ export default function SheetEditor({
             univerApiRef.current = null;
         };
     }, [loading, sheetData, isLocked, decryptedWorkbook, canEdit, scheduleAutoSave]);
+
+    const applyPickedDate = useCallback((isoDate) => {
+        if (!datePickerState) return;
+        const api = univerApiRef.current;
+        const sheet = api?.getActiveWorkbook?.()?.getActiveSheet?.();
+        if (sheet) {
+            const range = sheet.getRange(datePickerState.row, datePickerState.column, 1, 1);
+            if (range) {
+                if (!isoDate) {
+                    range.setValue('');
+                } else {
+                    const serial = isoDateToExcelSerial(isoDate);
+                    if (serial !== null) {
+                        range.setValue(serial);
+                        if (datePickerState.pattern && typeof range.setNumberFormat === 'function') {
+                            range.setNumberFormat(datePickerState.pattern);
+                        }
+                    }
+                }
+                scheduleAutoSave();
+            }
+        }
+        setDatePickerState(null);
+    }, [datePickerState, scheduleAutoSave]);
 
     const handleUnlocked = async (dek) => {
         if (!sheetData) return;
@@ -670,6 +813,85 @@ export default function SheetEditor({
                         <div className="flex justify-end gap-2 pt-2">
                             <button type="button" onClick={() => setShowPermissions(false)} className="rounded-lg border px-3 py-1.5">Cancel</button>
                             <button type="button" onClick={handleSavePermissions} className="rounded-lg bg-blue-600 px-4 py-1.5 font-medium text-white">Save</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Floating Date Picker for double-clicked Date-formatted cells */}
+            {datePickerState && (
+                <div
+                    className="fixed inset-0 z-[1350]"
+                    onMouseDown={() => setDatePickerState(null)}
+                >
+                    <div
+                        style={{ top: datePickerState.top, left: datePickerState.left }}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        className="fixed w-64 rounded-2xl border border-stone-200 bg-white p-3 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+                    >
+                        <div className="mb-2 flex items-center justify-between">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
+                                <Calendar className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                                <span>Select Date</span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setDatePickerState(null)}
+                                className="rounded-md p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                            >
+                                <X className="h-3.5 w-3.5" />
+                            </button>
+                        </div>
+
+                        <input
+                            type="date"
+                            autoFocus
+                            value={datePickerState.value || ''}
+                            onChange={(e) => {
+                                const nextVal = e.target.value;
+                                setDatePickerState((prev) => (prev ? { ...prev, value: nextVal } : null));
+                                if (nextVal) {
+                                    applyPickedDate(nextVal);
+                                }
+                            }}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                    setDatePickerState(null);
+                                } else if (e.key === 'Enter') {
+                                    applyPickedDate(datePickerState.value);
+                                }
+                            }}
+                            className="w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                        />
+
+                        <div className="mt-2.5 flex items-center justify-between gap-1.5">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const now = new Date();
+                                    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                                    applyPickedDate(todayIso);
+                                }}
+                                className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-500/15 dark:text-blue-300 dark:hover:bg-blue-500/25"
+                            >
+                                Today
+                            </button>
+                            <div className="flex items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    onClick={() => applyPickedDate('')}
+                                    className="rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                                >
+                                    Clear
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => applyPickedDate(datePickerState.value)}
+                                    className="rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
+                                >
+                                    Apply
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
