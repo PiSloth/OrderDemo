@@ -6,14 +6,6 @@
   "_en-US-a8a566ff.js": {
     "file": "assets/en-US-a8a566ff.js"
   },
-  "_facade-0550a9a0.js": {
-    "file": "assets/facade-0550a9a0.js",
-    "imports": [
-      "_facade-0f1a0b64.js",
-      "_merge-29dd4196.js",
-      "_index-f101a764.js"
-    ]
-  },
   "_facade-0f1a0b64.js": {
     "file": "assets/facade-0f1a0b64.js",
     "imports": [
@@ -21,17 +13,25 @@
       "_apexcharts.common-af4a2e15.js"
     ]
   },
-  "_facade-4df74626.js": {
-    "file": "assets/facade-4df74626.js",
+  "_facade-345edd9e.js": {
+    "file": "assets/facade-345edd9e.js",
     "imports": [
       "_facade-0f1a0b64.js",
-      "_index-f101a764.js",
+      "_merge-29dd4196.js",
+      "_index-ec243306.js"
+    ]
+  },
+  "_facade-4e8f8c51.js": {
+    "file": "assets/facade-4e8f8c51.js",
+    "imports": [
+      "_facade-0f1a0b64.js",
+      "_index-ec243306.js",
       "resources/js/app.jsx",
       "_merge-29dd4196.js",
       "_set-b12796a1.js"
     ]
   },
-  "_index-f101a764.js": {
+  "_index-ec243306.js": {
     "dynamicImports": [
       "node_modules/@univerjs/engine-render/lib/es/af-CYmDZ4fF.js",
       "node_modules/@univerjs/engine-render/lib/es/as-Hwl1DGzz.js",
@@ -111,7 +111,7 @@
       "node_modules/@univerjs/engine-render/lib/es/uk-DBx0redY.js",
       "node_modules/@univerjs/engine-render/lib/es/zh-latn-pinyin-CIit9tZA.js"
     ],
-    "file": "assets/index-f101a764.js",
+    "file": "assets/index-ec243306.js",
     "imports": [
       "_facade-0f1a0b64.js",
       "resources/js/app.jsx",
@@ -546,10 +546,10 @@
     "src": "node_modules/@univerjs/engine-render/lib/es/zh-latn-pinyin-CIit9tZA.js"
   },
   "node_modules/@univerjs/preset-docs-core/lib/es/index.js": {
-    "file": "assets/index-089602ec.js",
+    "file": "assets/index-25514b01.js",
     "imports": [
-      "_index-f101a764.js",
-      "_facade-0550a9a0.js",
+      "_index-ec243306.js",
+      "_facade-345edd9e.js",
       "_facade-0f1a0b64.js",
       "_merge-29dd4196.js",
       "_apexcharts.common-af4a2e15.js",
@@ -571,11 +571,11 @@
     "src": "node_modules/@univerjs/preset-docs-core/lib/index.css"
   },
   "node_modules/@univerjs/preset-sheets-core/lib/es/index.js": {
-    "file": "assets/index-3292875a.js",
+    "file": "assets/index-987706b4.js",
     "imports": [
-      "_index-f101a764.js",
-      "_facade-0550a9a0.js",
-      "_facade-4df74626.js",
+      "_index-ec243306.js",
+      "_facade-345edd9e.js",
+      "_facade-4e8f8c51.js",
       "_facade-0f1a0b64.js",
       "resources/js/app.jsx",
       "_merge-29dd4196.js",
@@ -598,12 +598,12 @@
     "src": "node_modules/@univerjs/preset-sheets-core/lib/index.css"
   },
   "node_modules/@univerjs/preset-sheets-data-validation/lib/es/index.js": {
-    "file": "assets/index-e2f53bcd.js",
+    "file": "assets/index-54dbf445.js",
     "imports": [
       "_facade-0f1a0b64.js",
       "_merge-29dd4196.js",
-      "_index-f101a764.js",
-      "_facade-4df74626.js",
+      "_index-ec243306.js",
+      "_facade-4e8f8c51.js",
       "resources/js/app.jsx",
       "_apexcharts.common-af4a2e15.js",
       "_set-b12796a1.js"
@@ -632,7 +632,7 @@
     "src": "node_modules/@univerjs/presets/lib/es/index.js"
   },
   "node_modules/canvg/lib/index.es.js": {
-    "file": "assets/index.es-775d840e.js",
+    "file": "assets/index.es-68f86a09.js",
     "imports": [
       "_apexcharts.common-af4a2e15.js",
       "resources/js/app.jsx"
@@ -654,7 +654,7 @@
     "src": "node_modules/dompurify/dist/purify.es.mjs"
   },
   "node_modules/pdfjs-dist/build/pdf.mjs": {
-    "file": "assets/pdf-ef6a0bd9.js",
+    "file": "assets/pdf-b6069d9d.js",
     "imports": [
       "resources/js/app.jsx",
       "_apexcharts.common-af4a2e15.js"
@@ -716,7 +716,7 @@
       "_apexcharts.common-af4a2e15.js",
       "_apexcharts.common-af4a2e15.js"
     ],
-    "file": "assets/app-e2c7d13f.js",
+    "file": "assets/app-d046d21b.js",
     "imports": [
       "_apexcharts.common-af4a2e15.js"
     ],

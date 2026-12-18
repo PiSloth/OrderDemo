@@ -58,6 +58,7 @@ export default function OnlyOfficeEditor({
 }) {
     const reactId = useId();
     const containerId = `onlyoffice-editor-${type}-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    const hostRef = useRef(null);
     const editorRef = useRef(null);
     const versionRef = useRef({ revision: null, updatedAt: null });
     const [status, setStatus] = useState('loading'); // 'loading' | 'ready' | 'error'
@@ -77,6 +78,9 @@ export default function OnlyOfficeEditor({
                     // ignore cleanup errors
                 }
                 editorRef.current = null;
+            }
+            if (hostRef.current) {
+                hostRef.current.innerHTML = '';
             }
         };
 
@@ -141,10 +145,19 @@ export default function OnlyOfficeEditor({
                     config.editorConfig.customization.uiTheme = isDark ? 'theme-dark' : 'theme-light';
                 }
 
-                const container = document.getElementById(containerId);
-                if (!container) {
+                const host = hostRef.current;
+                if (!host) {
                     throw new Error('OnlyOffice editor container failed to mount.');
                 }
+
+                // Create an imperative inner mount node so OnlyOffice replacing it with an <iframe>
+                // never conflicts with React's DOM reconciliation (prevents NotFoundError: insertBefore).
+                host.innerHTML = '';
+                const mountEl = document.createElement('div');
+                mountEl.id = containerId;
+                mountEl.style.width = '100%';
+                mountEl.style.height = '100%';
+                host.appendChild(mountEl);
 
                 editorRef.current = new window.DocsAPI.DocEditor(containerId, config);
             } catch (err) {
@@ -256,7 +269,7 @@ export default function OnlyOfficeEditor({
                 </div>
             )}
 
-            <div id={containerId} className="w-full h-full" />
+            <div ref={hostRef} className="w-full h-full" />
         </div>
     );
 }
