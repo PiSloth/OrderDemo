@@ -19,6 +19,7 @@ class SaleKpiAnalysisExecutor implements AnalysisExecutorInterface
     ): AnalysisResult {
         return match ($analysis->id) {
             'sale_kpi_daily_trend' => $this->dailyTrend($analysis, $parameters, $scope),
+            'sale_kpi_by_weekday' => $this->byWeekday($analysis, $parameters, $scope),
             default => $this->targetVsActualByBranch($analysis, $parameters, $scope),
         };
     }
@@ -231,6 +232,84 @@ class SaleKpiAnalysisExecutor implements AnalysisExecutorInterface
                 'label_key' => 'report_date',
                 'value_key' => 'actual_gram',
                 'series_label' => 'Actual Sale Gram',
+            ],
+        );
+    }
+
+    /**
+     * Jewellery shop Sale KPI actual gram & pcs grouped by day of week (Monday through Sunday).
+     *
+     * @param  array<string, mixed>  $parameters
+     * @param  array<string, mixed>  $scope
+     */
+    protected function byWeekday(
+        AnalysisDefinition $analysis,
+        array $parameters,
+        array $scope
+    ): AnalysisResult {
+        $from = (string) $parameters['date_from'];
+        $to = (string) $parameters['date_to'];
+        $dayNames = [0 => 'Monday', 1 => 'Tuesday', 2 => 'Wednesday', 3 => 'Thursday', 4 => 'Friday', 5 => 'Saturday', 6 => 'Sunday'];
+
+        $query = DB::table('daily_report_records as r')
+            ->join('daily_reports as dr', 'dr.id', '=', 'r.daily_report_id')
+            ->join('branches as b', 'b.id', '=', 'r.branch_id')
+            ->where('b.is_jewelry_shop', true)
+            ->whereBetween('r.report_date', [$from, $to])
+            ->where(function ($q) {
+                $q->where('dr.is_sale_gram', true)
+                    ->orWhere('dr.is_sale_quantity', true);
+            });
+
+        if ($scope['branch_id'] !== null) {
+            $query->where('r.branch_id', (int) $scope['branch_id']);
+        }
+
+        $rows = $query
+            ->selectRaw('
+                WEEKDAY(r.report_date) as weekday_idx,
+                COUNT(DISTINCT r.report_date) as active_days,
+                COALESCE(SUM(CASE WHEN dr.is_sale_gram = 1 THEN r.number ELSE 0 END), 0) as actual_gram,
+                COALESCE(SUM(CASE WHEN dr.is_sale_quantity = 1 THEN r.number ELSE 0 END), 0) as actual_pcs
+            ')
+            ->groupByRaw('WEEKDAY(r.report_date)')
+            ->orderByDesc('actual_gram')
+            ->get()
+            ->map(static function ($r) use ($dayNames): array {
+                $idx = (int) $r->weekday_idx;
+                $days = max(1, (int) $r->active_days);
+                $gram = round((float) $r->actual_gram, 2);
+                $pcs = (int) round((float) $r->actual_pcs);
+
+                return [
+                    'weekday' => $dayNames[$idx] ?? 'Unknown',
+                    'actual_gram' => $gram,
+                    'avg_daily_gram' => round($gram / $days, 2),
+                    'actual_pcs' => $pcs,
+                    'active_days' => $days,
+                ];
+            })
+            ->all();
+
+        $bestDay = $rows[0]['weekday'] ?? 'N/A';
+
+        return new AnalysisResult(
+            datasetId: $analysis->datasetId,
+            analysisId: $analysis->id,
+            title: $analysis->name,
+            summaryMetrics: [
+                'best_selling_day' => $bestDay,
+                'total_actual_gram' => round(array_sum(array_column($rows, 'actual_gram')), 2),
+                'total_actual_pcs' => array_sum(array_column($rows, 'actual_pcs')),
+            ],
+            rows: $rows,
+            period: ['date_from' => $from, 'date_to' => $to],
+            scopeApplied: $scope,
+            chart: [
+                'type' => 'bar',
+                'label_key' => 'weekday',
+                'value_key' => 'actual_gram',
+                'series_label' => 'Actual Sale Gram by Weekday',
             ],
         );
     }

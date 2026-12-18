@@ -88,6 +88,21 @@ class AnalysisRegistry
         ));
 
         $this->register(new AnalysisDefinition(
+            id: 'sales_by_weekday',
+            datasetId: 'sales_analysis',
+            name: 'Sales by Day of Week (Mon–Sun)',
+            description: 'Ranks Monday through Sunday by sales revenue, invoice count, average daily revenue, and gold weight (g) across branches.',
+            requiredParameters: [],
+            allowedDimensions: ['weekday'],
+            allowedMetrics: ['total_revenue', 'avg_daily_revenue', 'total_invoices', 'total_weight_g'],
+            defaultDateRangeDays: 90,
+            maxResultSize: 7,
+            requiredPermissions: ['isSuperAdmin', 'isAGM', 'isBranchSupervisor', 'customer.view'],
+            executorClass: SalesAnalysisExecutor::class,
+            defaultChartType: 'bar',
+        ));
+
+        $this->register(new AnalysisDefinition(
             id: 'purchase_by_supplier',
             datasetId: 'purchase_analysis',
             name: 'Purchase by Supplier',
@@ -250,6 +265,21 @@ class AnalysisRegistry
             requiredPermissions: ['isSuperAdmin', 'isAGM', 'isBranchSupervisor', 'customer.view'],
             executorClass: SaleKpiAnalysisExecutor::class,
             defaultChartType: 'line',
+        ));
+
+        $this->register(new AnalysisDefinition(
+            id: 'sale_kpi_by_weekday',
+            datasetId: 'sale_kpi_analysis',
+            name: 'Sale KPI by Day of Week (Mon–Sun)',
+            description: 'Ranks Monday through Sunday by actual jewellery shop sale grams and pcs from Sale KPI daily reports.',
+            requiredParameters: [],
+            allowedDimensions: ['weekday'],
+            allowedMetrics: ['actual_gram', 'avg_daily_gram', 'actual_pcs'],
+            defaultDateRangeDays: 90,
+            maxResultSize: 7,
+            requiredPermissions: ['isSuperAdmin', 'isAGM', 'isBranchSupervisor', 'customer.view'],
+            executorClass: SaleKpiAnalysisExecutor::class,
+            defaultChartType: 'bar',
         ));
 
         $this->register(new AnalysisDefinition(

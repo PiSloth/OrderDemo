@@ -28,6 +28,7 @@ class SalesAnalysisExecutor implements AnalysisExecutorInterface
             'sales_by_staff' => $this->salesByStaff($analysis, $from, $to, $limit, $scope),
             'sales_trend' => $this->salesTrend($analysis, $from, $to, $limit, $scope),
             'sales_growth' => $this->salesGrowth($analysis, $from, $to, $scope),
+            'sales_by_weekday' => $this->salesByWeekday($analysis, $from, $to, $scope),
             default => throw new AnalysisException(AnalysisException::CODE_NOT_FOUND, "Unsupported sales analysis [{$analysis->id}].", 404),
         };
     }
@@ -252,6 +253,64 @@ class SalesAnalysisExecutor implements AnalysisExecutorInterface
                 'label_key' => 'period_label',
                 'value_key' => 'total_revenue',
                 'series_label' => 'Revenue Comparison',
+            ],
+        );
+    }
+
+    /**
+     * Sales aggregated by day of week (Monday through Sunday).
+     *
+     * @param  array{level: string, branch_id: int|null, user_id: int|null, department_id: int|null}  $scope
+     */
+    protected function salesByWeekday(
+        AnalysisDefinition $analysis,
+        string $from,
+        string $to,
+        array $scope
+    ): AnalysisResult {
+        $dayNames = [0 => 'Monday', 1 => 'Tuesday', 2 => 'Wednesday', 3 => 'Thursday', 4 => 'Friday', 5 => 'Saturday', 6 => 'Sunday'];
+
+        $rows = $this->scopedQuery($from, $to, $scope)
+            ->selectRaw('WEEKDAY(sale_at) as weekday_idx, COUNT(id) as total_invoices, COALESCE(SUM(invoice_total), 0) as total_revenue, COALESCE(SUM(invoice_total_weight_g), 0) as total_weight_g, COUNT(DISTINCT DATE(sale_at)) as active_days')
+            ->groupByRaw('WEEKDAY(sale_at)')
+            ->orderByDesc('total_revenue')
+            ->get()
+            ->map(static function ($r) use ($dayNames): array {
+                $idx = (int) $r->weekday_idx;
+                $days = max(1, (int) $r->active_days);
+                $rev = round((float) $r->total_revenue, 2);
+
+                return [
+                    'weekday' => $dayNames[$idx] ?? 'Unknown',
+                    'total_invoices' => (int) $r->total_invoices,
+                    'total_revenue' => $rev,
+                    'avg_daily_revenue' => round($rev / $days, 2),
+                    'total_weight_g' => round((float) $r->total_weight_g, 2),
+                    'active_days' => $days,
+                ];
+            })
+            ->all();
+
+        $bestDay = $rows[0]['weekday'] ?? 'N/A';
+
+        return new AnalysisResult(
+            datasetId: $analysis->datasetId,
+            analysisId: $analysis->id,
+            title: $analysis->name,
+            summaryMetrics: [
+                'best_selling_day' => $bestDay,
+                'total_revenue' => round(array_sum(array_column($rows, 'total_revenue')), 2),
+                'total_invoices' => array_sum(array_column($rows, 'total_invoices')),
+                'total_weight_g' => round(array_sum(array_column($rows, 'total_weight_g')), 2),
+            ],
+            rows: $rows,
+            period: ['date_from' => $from, 'date_to' => $to],
+            scopeApplied: $scope,
+            chart: [
+                'type' => 'bar',
+                'label_key' => 'weekday',
+                'value_key' => 'total_revenue',
+                'series_label' => 'Revenue by Weekday',
             ],
         );
     }

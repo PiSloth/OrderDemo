@@ -31,6 +31,12 @@ class AIAnalysisOrchestrator
         'sale kpi', 'achievement', 'daily target', 'gram', 'pcs', 'promote',
         'todo', 'task', 'tasks', 'overdue', 'assigned', 'workload', 'blocked',
         'issue', 'issues', 'erp', 'sla', 'ticket', 'incident', 'resolution',
+        'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun', 'monday', 'sunday', 'weekday', 'day of week', 'compare',
+        // Myanmar business & analytics keywords
+        'ရောင်း', 'အရောင်း', 'ရောင်းအား', 'ဆိုင်ခွဲ', 'ဆိုင်', 'ဘောက်ချာ', 'ဝင်ငွေ', 'ဂရမ်', 'ရွှေ',
+        'အော်ဒါ', 'မှာယူ', 'ကုန်လက်ကျန်', 'လက်ကျန်', 'ပစ္စည်း',
+        'ဝန်ထမ်း', 'ဌာန', 'တာဝန်', 'အလုပ်', 'ပြဿနာ', 'အမှတ်',
+        'တနင်္လာ', 'တနင်္ဂနွေ', 'ဘယ်ရက်', 'နေ့အလိုက်', 'နှိုင်းယှဉ်',
     ];
 
     public function __construct(

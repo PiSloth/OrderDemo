@@ -27,7 +27,7 @@ class DatasetRegistry
             metrics: ['total_revenue', 'total_invoices', 'total_weight_g', 'total_items', 'avg_invoice_value', 'growth_pct'],
             allowedFilters: ['date_from', 'date_to', 'branch_id', 'limit'],
             requiredPermissions: ['isSuperAdmin', 'isAGM', 'isBranchSupervisor', 'customer.view'],
-            analysisIds: ['sales_by_branch', 'sales_by_staff', 'sales_trend', 'sales_growth'],
+            analysisIds: ['sales_by_branch', 'sales_by_staff', 'sales_trend', 'sales_growth', 'sales_by_weekday'],
             scopeMode: 'branch',
         ));
 
@@ -105,7 +105,7 @@ class DatasetRegistry
             metrics: ['target_gram', 'actual_gram', 'remaining_gram', 'gram_achievement_pct', 'target_pcs', 'actual_pcs', 'pcs_achievement_pct'],
             allowedFilters: ['date_from', 'date_to', 'branch_id', 'limit'],
             requiredPermissions: ['isSuperAdmin', 'isAGM', 'isBranchSupervisor', 'customer.view'],
-            analysisIds: ['sale_kpi_target_vs_actual', 'sale_kpi_daily_trend'],
+            analysisIds: ['sale_kpi_target_vs_actual', 'sale_kpi_daily_trend', 'sale_kpi_by_weekday'],
             scopeMode: 'branch',
         ));
 

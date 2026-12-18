@@ -54,6 +54,8 @@ class AIRegistryModulesTest extends TestCase
             'kpi_task_status_summary',
             'sale_kpi_target_vs_actual',
             'sale_kpi_daily_trend',
+            'sale_kpi_by_weekday',
+            'sales_by_weekday',
             'todo_task_status_summary',
             'todo_task_workload_by_user',
             'erp_issue_status_summary',
@@ -70,6 +72,7 @@ class AIRegistryModulesTest extends TestCase
 
         $this->assertTrue($orchestrator->looksLikeBusinessDataQuestion('Show me KPI task status breakdown this month'));
         $this->assertTrue($orchestrator->looksLikeBusinessDataQuestion('What is our Sale KPI target achievement this week?'));
+        $this->assertTrue($orchestrator->looksLikeBusinessDataQuestion('ဆိုင်ခွဲတွေမှာ Mon to Sun ဘယ်ရက်တွေက ရောင်းအားအကောင်းဆုံးလဲ?'));
         $this->assertTrue($orchestrator->looksLikeBusinessDataQuestion('How many overdue todo tasks do we have?'));
         $this->assertTrue($orchestrator->looksLikeBusinessDataQuestion('Summarize ERP issue SLA failures by department'));
     }
@@ -91,6 +94,8 @@ class AIRegistryModulesTest extends TestCase
             'kpi_task_status_summary',
             'sale_kpi_target_vs_actual',
             'sale_kpi_daily_trend',
+            'sale_kpi_by_weekday',
+            'sales_by_weekday',
             'todo_task_status_summary',
             'todo_task_workload_by_user',
             'erp_issue_status_summary',
