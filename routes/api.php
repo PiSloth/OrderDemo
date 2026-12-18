@@ -283,11 +283,15 @@ Route::prefix('v1/di')
             ->whereNumber('userId')
             ->name('e2ee.grants.destroy');
 
-        // OnlyOffice Document Server config (authenticated user session)
+        // OnlyOffice Document Server config & viewer status (authenticated user session)
         Route::get('/onlyoffice/{type}/{uuid}/config', [\App\Http\Controllers\Api\DocumentIntelligence\OnlyOfficeController::class, 'config'])
             ->whereIn('type', ['word', 'sheet'])
             ->whereUuid('uuid')
             ->name('onlyoffice.config');
+        Route::get('/onlyoffice/{type}/{uuid}/status', [\App\Http\Controllers\Api\DocumentIntelligence\OnlyOfficeController::class, 'status'])
+            ->whereIn('type', ['word', 'sheet'])
+            ->whereUuid('uuid')
+            ->name('onlyoffice.status');
 
         // Admin-only Drive Bin (Trash)
         Route::get('/bin', [\App\Http\Controllers\Api\DocumentIntelligence\DriveBinController::class, 'index'])

@@ -59,9 +59,12 @@ export default function OnlyOfficeEditor({
     const reactId = useId();
     const containerId = `onlyoffice-editor-${type}-${reactId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
     const editorRef = useRef(null);
+    const versionRef = useRef({ revision: null, updatedAt: null });
     const [status, setStatus] = useState('loading'); // 'loading' | 'ready' | 'error'
     const [errorMessage, setErrorMessage] = useState('');
     const [retryCounter, setRetryCounter] = useState(0);
+    const [isViewOnly, setIsViewOnly] = useState(false);
+    const [justRefreshed, setJustRefreshed] = useState(false);
 
     useEffect(() => {
         let cancelled = false;
@@ -91,6 +94,12 @@ export default function OnlyOfficeEditor({
                     onFallback?.(res.data?.reason || 'disabled');
                     return;
                 }
+
+                versionRef.current = {
+                    revision: res.data?.revision ?? null,
+                    updatedAt: res.data?.updated_at ?? null,
+                };
+                setIsViewOnly(res.data?.config?.editorConfig?.mode === 'view');
 
                 await loadOnlyOfficeScript(res.data.documentServerUrl);
                 if (cancelled) return;
@@ -155,8 +164,47 @@ export default function OnlyOfficeEditor({
         };
     }, [type, uuid, containerId, reloadKey, retryCounter]);
 
+    // Auto-refresh View-Only sessions when an editor saves a newer version (Community Edition Live Viewer workaround)
+    useEffect(() => {
+        if (!isViewOnly || status !== 'ready') return undefined;
+
+        let active = true;
+        const interval = setInterval(async () => {
+            if (!active || document.hidden) return;
+            try {
+                const res = await axios.get(`/api/v1/di/onlyoffice/${type}/${uuid}/status`);
+                if (!active) return;
+
+                const nextRev = res.data?.revision ?? null;
+                const nextUpdatedAt = res.data?.updated_at ?? null;
+                const prev = versionRef.current;
+
+                if (
+                    (nextRev !== null && prev.revision !== null && nextRev !== prev.revision) ||
+                    (nextUpdatedAt && prev.updatedAt && nextUpdatedAt !== prev.updatedAt)
+                ) {
+                    setJustRefreshed(true);
+                    setRetryCounter((n) => n + 1);
+                    setTimeout(() => setJustRefreshed(false), 3500);
+                }
+            } catch {
+                // ignore transient network errors
+            }
+        }, 6000);
+
+        return () => {
+            active = false;
+            clearInterval(interval);
+        };
+    }, [isViewOnly, status, type, uuid]);
+
     return (
         <div className="relative flex-1 w-full h-full min-h-0 bg-stone-100 dark:bg-slate-950">
+            {justRefreshed && (
+                <div className="pointer-events-none absolute top-3 right-3 z-30 rounded-lg bg-emerald-600/95 px-3 py-1.5 text-xs font-medium text-white shadow-md">
+                    Updated to latest saved version
+                </div>
+            )}
             {status === 'loading' && (
                 <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-stone-50/90 dark:bg-slate-950/90 backdrop-blur-xs">
                     <Loader2 className="h-8 w-8 animate-spin text-blue-600 dark:text-blue-400" />

@@ -62,6 +62,8 @@ class OnlyOfficeController extends Controller
             return response()->json([
                 'enabled' => true,
                 'documentServerUrl' => $this->onlyOfficeService->documentServerUrl(),
+                'revision' => max(1, (int) ($doc->onlyoffice_revision ?? 1)),
+                'updated_at' => $doc->updated_at?->toISOString(),
                 'config' => $config,
             ]);
         }
@@ -88,11 +90,47 @@ class OnlyOfficeController extends Controller
             return response()->json([
                 'enabled' => true,
                 'documentServerUrl' => $this->onlyOfficeService->documentServerUrl(),
+                'revision' => max(1, (int) ($sheet->onlyoffice_revision ?? 1)),
+                'updated_at' => $sheet->updated_at?->toISOString(),
                 'config' => $config,
             ]);
         }
 
         abort(404, 'Unsupported OnlyOffice document type.');
+    }
+
+    /**
+     * Lightweight polling endpoint for View-Only users to detect newly saved revisions.
+     */
+    public function status(Request $request, string $type, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+
+        if ($type === OnlyOfficeDocumentService::TYPE_WORD) {
+            $doc = $this->wordService->findByUuidOrFail($uuid);
+            if (! $this->wordPermissions->canView($user, $doc)) {
+                abort(403);
+            }
+
+            return response()->json([
+                'revision' => max(1, (int) ($doc->onlyoffice_revision ?? 1)),
+                'updated_at' => $doc->updated_at?->toISOString(),
+            ]);
+        }
+
+        if ($type === OnlyOfficeDocumentService::TYPE_SHEET) {
+            $sheet = $this->sheetService->findByUuidOrFail($uuid);
+            if (! $this->sheetPermissions->canView($user, $sheet)) {
+                abort(403);
+            }
+
+            return response()->json([
+                'revision' => max(1, (int) ($sheet->onlyoffice_revision ?? 1)),
+                'updated_at' => $sheet->updated_at?->toISOString(),
+            ]);
+        }
+
+        abort(404);
     }
 
     /**
@@ -175,6 +213,13 @@ class OnlyOfficeController extends Controller
         }
 
         $status = (int) ($payload['status'] ?? 0);
+
+        Log::info('OnlyOffice callback received', [
+            'type' => $type,
+            'uuid' => $uuid,
+            'status' => $status,
+            'has_url' => ! empty($payload['url']),
+        ]);
 
         // Status 2 = ready for saving (all users closed), Status 6 = force save while editing
         if (in_array($status, [2, 6], true)) {

@@ -57,9 +57,16 @@ class OnlyOfficeDocumentService
             && (string) ($sheet->encryption_mode ?? EncryptionMetadata::MODE_NONE) !== EncryptionMetadata::MODE_CLIENT_PASSPHRASE_E2EE;
     }
 
-    public function buildDocumentKey(string $type, string $uuid, int $revision): string
+    public function buildDocumentKey(string $type, string $uuid, int $revision, ?string $viewVersion = null): string
     {
         $rev = max(1, $revision);
+
+        // Editors share the exact same key per revision for real-time co-editing.
+        // View-only sessions append the latest updated_at timestamp so reloading after
+        // a force-save (status=6) always fetches the newest binary instead of a cached copy.
+        if ($viewVersion !== null && $viewVersion !== '') {
+            return "{$type}_{$uuid}_r{$rev}_v{$viewVersion}";
+        }
 
         // OnlyOffice key must be <= 128 chars using [0-9a-zA-Z-._=]
         return "{$type}_{$uuid}_r{$rev}";
@@ -159,7 +166,8 @@ class OnlyOfficeDocumentService
     ): array {
         $this->ensureWordFileExists($doc);
         $revision = max(1, (int) ($doc->onlyoffice_revision ?? 1));
-        $key = $this->buildDocumentKey(self::TYPE_WORD, $doc->uuid, $revision);
+        $viewVersion = ! $canEdit ? (string) ($doc->updated_at?->timestamp ?? 0) : null;
+        $key = $this->buildDocumentKey(self::TYPE_WORD, $doc->uuid, $revision, $viewVersion);
 
         return $this->buildConfigPayload(
             type: self::TYPE_WORD,
@@ -187,7 +195,8 @@ class OnlyOfficeDocumentService
     ): array {
         $this->ensureSheetFileExists($sheet);
         $revision = max(1, (int) ($sheet->onlyoffice_revision ?? 1));
-        $key = $this->buildDocumentKey(self::TYPE_SHEET, $sheet->uuid, $revision);
+        $viewVersion = ! $canEdit ? (string) ($sheet->updated_at?->timestamp ?? 0) : null;
+        $key = $this->buildDocumentKey(self::TYPE_SHEET, $sheet->uuid, $revision, $viewVersion);
 
         return $this->buildConfigPayload(
             type: self::TYPE_SHEET,
@@ -416,7 +425,13 @@ class OnlyOfficeDocumentService
         $allowedHost = strtolower((string) parse_url($allowedBase, PHP_URL_HOST));
 
         if ($targetHost === '' || $allowedHost === '' || $targetHost !== $allowedHost) {
-            throw new RuntimeException('Rejected OnlyOffice callback download URL from unexpected host.');
+            throw new RuntimeException('Rejected OnlyOffice callback download URL from unexpected host: ' . $targetHost);
+        }
+
+        // If OnlyOffice is behind HTTPS proxy but generated an http:// link for the same host, upgrade to https://
+        $effectiveUrl = $downloadUrl;
+        if (str_starts_with($allowedBase, 'https://') && str_starts_with(strtolower($effectiveUrl), 'http://')) {
+            $effectiveUrl = 'https://' . substr($effectiveUrl, 7);
         }
 
         $verifySsl = (bool) config('onlyoffice.verify_ssl', true);
@@ -424,7 +439,7 @@ class OnlyOfficeDocumentService
 
         $response = Http::withOptions(['verify' => $verifySsl])
             ->timeout($timeout)
-            ->get($downloadUrl);
+            ->get($effectiveUrl);
 
         if (! $response->successful()) {
             throw new RuntimeException('Failed to download saved document from OnlyOffice (HTTP ' . $response->status() . ').');

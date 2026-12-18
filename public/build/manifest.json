@@ -6,6 +6,14 @@
   "_en-US-a8a566ff.js": {
     "file": "assets/en-US-a8a566ff.js"
   },
+  "_facade-0550a9a0.js": {
+    "file": "assets/facade-0550a9a0.js",
+    "imports": [
+      "_facade-0f1a0b64.js",
+      "_merge-29dd4196.js",
+      "_index-f101a764.js"
+    ]
+  },
   "_facade-0f1a0b64.js": {
     "file": "assets/facade-0f1a0b64.js",
     "imports": [
@@ -13,25 +21,17 @@
       "_apexcharts.common-af4a2e15.js"
     ]
   },
-  "_facade-244ad725.js": {
-    "file": "assets/facade-244ad725.js",
+  "_facade-4df74626.js": {
+    "file": "assets/facade-4df74626.js",
     "imports": [
       "_facade-0f1a0b64.js",
-      "_index-600cf150.js",
+      "_index-f101a764.js",
       "resources/js/app.jsx",
       "_merge-29dd4196.js",
       "_set-b12796a1.js"
     ]
   },
-  "_facade-e06c0421.js": {
-    "file": "assets/facade-e06c0421.js",
-    "imports": [
-      "_facade-0f1a0b64.js",
-      "_merge-29dd4196.js",
-      "_index-600cf150.js"
-    ]
-  },
-  "_index-600cf150.js": {
+  "_index-f101a764.js": {
     "dynamicImports": [
       "node_modules/@univerjs/engine-render/lib/es/af-CYmDZ4fF.js",
       "node_modules/@univerjs/engine-render/lib/es/as-Hwl1DGzz.js",
@@ -111,7 +111,7 @@
       "node_modules/@univerjs/engine-render/lib/es/uk-DBx0redY.js",
       "node_modules/@univerjs/engine-render/lib/es/zh-latn-pinyin-CIit9tZA.js"
     ],
-    "file": "assets/index-600cf150.js",
+    "file": "assets/index-f101a764.js",
     "imports": [
       "_facade-0f1a0b64.js",
       "resources/js/app.jsx",
@@ -546,10 +546,10 @@
     "src": "node_modules/@univerjs/engine-render/lib/es/zh-latn-pinyin-CIit9tZA.js"
   },
   "node_modules/@univerjs/preset-docs-core/lib/es/index.js": {
-    "file": "assets/index-775c8e77.js",
+    "file": "assets/index-089602ec.js",
     "imports": [
-      "_index-600cf150.js",
-      "_facade-e06c0421.js",
+      "_index-f101a764.js",
+      "_facade-0550a9a0.js",
       "_facade-0f1a0b64.js",
       "_merge-29dd4196.js",
       "_apexcharts.common-af4a2e15.js",
@@ -571,11 +571,11 @@
     "src": "node_modules/@univerjs/preset-docs-core/lib/index.css"
   },
   "node_modules/@univerjs/preset-sheets-core/lib/es/index.js": {
-    "file": "assets/index-cfaf1ff2.js",
+    "file": "assets/index-3292875a.js",
     "imports": [
-      "_index-600cf150.js",
-      "_facade-e06c0421.js",
-      "_facade-244ad725.js",
+      "_index-f101a764.js",
+      "_facade-0550a9a0.js",
+      "_facade-4df74626.js",
       "_facade-0f1a0b64.js",
       "resources/js/app.jsx",
       "_merge-29dd4196.js",
@@ -598,12 +598,12 @@
     "src": "node_modules/@univerjs/preset-sheets-core/lib/index.css"
   },
   "node_modules/@univerjs/preset-sheets-data-validation/lib/es/index.js": {
-    "file": "assets/index-ad29add0.js",
+    "file": "assets/index-e2f53bcd.js",
     "imports": [
       "_facade-0f1a0b64.js",
       "_merge-29dd4196.js",
-      "_index-600cf150.js",
-      "_facade-244ad725.js",
+      "_index-f101a764.js",
+      "_facade-4df74626.js",
       "resources/js/app.jsx",
       "_apexcharts.common-af4a2e15.js",
       "_set-b12796a1.js"
@@ -632,7 +632,7 @@
     "src": "node_modules/@univerjs/presets/lib/es/index.js"
   },
   "node_modules/canvg/lib/index.es.js": {
-    "file": "assets/index.es-4a8854cc.js",
+    "file": "assets/index.es-775d840e.js",
     "imports": [
       "_apexcharts.common-af4a2e15.js",
       "resources/js/app.jsx"
@@ -654,7 +654,7 @@
     "src": "node_modules/dompurify/dist/purify.es.mjs"
   },
   "node_modules/pdfjs-dist/build/pdf.mjs": {
-    "file": "assets/pdf-13dfd7bb.js",
+    "file": "assets/pdf-ef6a0bd9.js",
     "imports": [
       "resources/js/app.jsx",
       "_apexcharts.common-af4a2e15.js"
@@ -663,7 +663,7 @@
     "src": "node_modules/pdfjs-dist/build/pdf.mjs"
   },
   "resources/css/app.css": {
-    "file": "assets/app-d8a3b1b3.css",
+    "file": "assets/app-6a6cf70a.css",
     "isEntry": true,
     "src": "resources/css/app.css"
   },
@@ -716,7 +716,7 @@
       "_apexcharts.common-af4a2e15.js",
       "_apexcharts.common-af4a2e15.js"
     ],
-    "file": "assets/app-012e7e3c.js",
+    "file": "assets/app-e2c7d13f.js",
     "imports": [
       "_apexcharts.common-af4a2e15.js"
     ],
