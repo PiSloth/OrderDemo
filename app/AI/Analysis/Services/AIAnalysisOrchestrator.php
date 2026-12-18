@@ -30,12 +30,12 @@ class AIAnalysisOrchestrator
         'kpi', 'score', 'completion', 'on-time', 'performance', 'target', 'leaderboard',
         'sale kpi', 'achievement', 'daily target', 'gram', 'pcs', 'promote',
         'todo', 'task', 'tasks', 'overdue', 'assigned', 'workload', 'blocked',
-        'issue', 'issues', 'erp', 'sla', 'ticket', 'incident', 'resolution',
+        'issue', 'issues', 'erp', 'sla', 'ticket', 'incident', 'resolution', 'error', 'bug', 'it', 'category', 'module', 'assignee', 'resolver',
         'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun', 'monday', 'sunday', 'weekday', 'day of week', 'compare',
         // Myanmar business & analytics keywords
         'ရောင်း', 'အရောင်း', 'ရောင်းအား', 'ဆိုင်ခွဲ', 'ဆိုင်', 'ဘောက်ချာ', 'ဝင်ငွေ', 'ဂရမ်', 'ရွှေ',
         'အော်ဒါ', 'မှာယူ', 'ကုန်လက်ကျန်', 'လက်ကျန်', 'ပစ္စည်း',
-        'ဝန်ထမ်း', 'ဌာန', 'တာဝန်', 'အလုပ်', 'ပြဿနာ', 'အမှတ်',
+        'ဝန်ထမ်း', 'ဌာန', 'တာဝန်', 'အလုပ်', 'ပြဿနာ', 'အမှတ်', 'အမှား', 'ဖြေရှင်း', 'စနစ်', 'ပိတ်ပြီး', 'မရ',
         'တနင်္လာ', 'တနင်္ဂနွေ', 'ဘယ်ရက်', 'နေ့အလိုက်', 'နှိုင်းယှဉ်',
     ];
 

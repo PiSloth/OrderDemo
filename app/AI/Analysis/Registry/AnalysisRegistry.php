@@ -238,6 +238,51 @@ class AnalysisRegistry
         ));
 
         $this->register(new AnalysisDefinition(
+            id: 'erp_issue_by_category',
+            datasetId: 'erp_issue_analysis',
+            name: 'ERP Issues by Category / Module',
+            description: 'ERP issues grouped by category/module (e.g. Sale Module, Inventory Module) with open, closed, overdue, SLA failures, and avg resolution days.',
+            requiredParameters: [],
+            allowedDimensions: ['category'],
+            allowedMetrics: ['total_issues', 'open_issues', 'closed_issues', 'overdue_issues', 'sla_failed_issues', 'avg_resolution_days'],
+            defaultDateRangeDays: 30,
+            maxResultSize: 30,
+            requiredPermissions: ['authenticated'],
+            executorClass: ErpIssueAnalysisExecutor::class,
+            defaultChartType: 'bar',
+        ));
+
+        $this->register(new AnalysisDefinition(
+            id: 'erp_issue_by_assignee',
+            datasetId: 'erp_issue_analysis',
+            name: 'ERP Issues by Assignee',
+            description: 'ERP issue workload and resolution performance grouped by assigned IT/ERP staff member.',
+            requiredParameters: [],
+            allowedDimensions: ['assignee', 'department'],
+            allowedMetrics: ['total_issues', 'closed_issues', 'open_issues', 'overdue_issues', 'sla_failed_issues', 'avg_resolution_days'],
+            defaultDateRangeDays: 30,
+            maxResultSize: 50,
+            requiredPermissions: ['authenticated'],
+            executorClass: ErpIssueAnalysisExecutor::class,
+            defaultChartType: 'bar',
+        ));
+
+        $this->register(new AnalysisDefinition(
+            id: 'erp_issue_recent_list',
+            datasetId: 'erp_issue_analysis',
+            name: 'Recent ERP Issue Titles & Details',
+            description: 'List of recent ERP issues with title, category, priority, status, assignee, and SLA state for root-cause and recurring-problem analysis.',
+            requiredParameters: [],
+            allowedDimensions: ['category', 'priority', 'status', 'assignee'],
+            allowedMetrics: ['returned_issues', 'closed_issues', 'open_issues', 'sla_failed_issues'],
+            defaultDateRangeDays: 30,
+            maxResultSize: 30,
+            requiredPermissions: ['authenticated'],
+            executorClass: ErpIssueAnalysisExecutor::class,
+            defaultChartType: null,
+        ));
+
+        $this->register(new AnalysisDefinition(
             id: 'sale_kpi_target_vs_actual',
             datasetId: 'sale_kpi_analysis',
             name: 'Sale KPI Target vs Actual by Branch',

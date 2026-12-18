@@ -60,6 +60,9 @@ class AIRegistryModulesTest extends TestCase
             'todo_task_workload_by_user',
             'erp_issue_status_summary',
             'erp_issue_sla_by_department',
+            'erp_issue_by_category',
+            'erp_issue_by_assignee',
+            'erp_issue_recent_list',
         ] as $anId) {
             $this->assertArrayHasKey($anId, $analyses);
             $this->assertContains($anId, $defaults['enabled_analyses']);
@@ -75,6 +78,7 @@ class AIRegistryModulesTest extends TestCase
         $this->assertTrue($orchestrator->looksLikeBusinessDataQuestion('ဆိုင်ခွဲတွေမှာ Mon to Sun ဘယ်ရက်တွေက ရောင်းအားအကောင်းဆုံးလဲ?'));
         $this->assertTrue($orchestrator->looksLikeBusinessDataQuestion('How many overdue todo tasks do we have?'));
         $this->assertTrue($orchestrator->looksLikeBusinessDataQuestion('Summarize ERP issue SLA failures by department'));
+        $this->assertTrue($orchestrator->looksLikeBusinessDataQuestion('IT မှာ ဖြေရှင်းပြီးတဲ့ အမှားတွေထဲ ဘယ် module အများဆုံးလဲ'));
     }
 
     public function test_kpi_todo_and_erp_issue_executors_run_cleanly(): void
@@ -100,6 +104,9 @@ class AIRegistryModulesTest extends TestCase
             'todo_task_workload_by_user',
             'erp_issue_status_summary',
             'erp_issue_sla_by_department',
+            'erp_issue_by_category',
+            'erp_issue_by_assignee',
+            'erp_issue_recent_list',
         ] as $analysisId) {
             $result = $runner->run($admin, $analysisId);
             $this->assertSame($analysisId, $result->analysisId);

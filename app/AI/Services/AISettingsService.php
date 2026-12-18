@@ -131,6 +131,9 @@ class AISettingsService
                 'todo_task_workload_by_user',
                 'erp_issue_status_summary',
                 'erp_issue_sla_by_department',
+                'erp_issue_by_category',
+                'erp_issue_by_assignee',
+                'erp_issue_recent_list',
                 'branch_performance_score',
             ],
         ];

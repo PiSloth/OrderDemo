@@ -88,11 +88,17 @@ class DatasetRegistry
             name: 'ERP Issue Analysis',
             description: 'ERP issue tracking status breakdown, overdue issues, SLA failures, fail points, and resolution performance by department.',
             sourceTables: ['issues', 'issue_categories', 'issue_statuses', 'issue_priorities', 'departments', 'users'],
-            dimensions: ['status', 'department', 'category', 'priority'],
+            dimensions: ['status', 'department', 'category', 'priority', 'assignee'],
             metrics: ['total_issues', 'open_issues', 'closed_issues', 'overdue_issues', 'sla_failed_issues', 'total_fail_points', 'avg_resolution_days'],
             allowedFilters: ['date_from', 'date_to', 'department_id', 'limit'],
             requiredPermissions: ['authenticated'],
-            analysisIds: ['erp_issue_status_summary', 'erp_issue_sla_by_department'],
+            analysisIds: [
+                'erp_issue_status_summary',
+                'erp_issue_sla_by_department',
+                'erp_issue_by_category',
+                'erp_issue_by_assignee',
+                'erp_issue_recent_list',
+            ],
             scopeMode: 'self_or_global',
         ));
 
