@@ -34,9 +34,10 @@ class PdfExtractor implements DocumentExtractorInterface
 
         foreach ($rawPages as $page) {
             $pageNum++;
-            $text = trim((string) $page->getText());
-            $text = preg_replace('/[ \t]+/', ' ', $text) ?? $text;
-            $text = preg_replace('/\n{3,}/', "\n\n", $text) ?? $text;
+            $text = $this->sanitizeUtf8((string) $page->getText());
+            $text = preg_replace('/[ \t]+/u', ' ', $text) ?? $text;
+            $text = preg_replace('/\n{3,}/u', "\n\n", $text) ?? $text;
+            $text = trim($text);
 
             if ($text === '') {
                 continue;
@@ -64,5 +65,30 @@ class PdfExtractor implements DocumentExtractorInterface
         }
 
         return null;
+    }
+
+    protected function sanitizeUtf8(string $text): string
+    {
+        if ($text === '') {
+            return '';
+        }
+
+        // Convert / strip any invalid UTF-8 byte sequences emitted by Smalot\PdfParser
+        if (function_exists('iconv')) {
+            $cleaned = @iconv('UTF-8', 'UTF-8//IGNORE', $text);
+            if ($cleaned !== false) {
+                $text = $cleaned;
+            }
+        }
+
+        if (! mb_check_encoding($text, 'UTF-8')) {
+            $text = mb_scrub($text, 'UTF-8');
+        }
+
+        // Remove ASCII control characters (except \t, \n, \r) and Unicode replacement chars
+        $text = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/', '', $text) ?? $text;
+        $text = str_replace("\u{FFFD}", '', $text);
+
+        return $text;
     }
 }

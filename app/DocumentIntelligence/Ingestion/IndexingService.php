@@ -58,10 +58,43 @@ class IndexingService
                 throw new RuntimeException('No indexable text chunks could be created from this document.');
             }
 
-            // 3. Generate embeddings for each chunk
+            // 3. Reuse existing vectors for unchanged chunk hashes, and batch-embed only new/changed chunks
+            $provider = $this->embeddingService->providerName();
+            $model = $this->embeddingService->modelName();
+
+            $chunkHashes = array_values(array_unique(array_map(static fn ($c): string => $c->contentHash, $chunks)));
+            $reusableVectors = [];
+            if ($chunkHashes !== []) {
+                $existingRows = CompanyDocumentChunk::query()
+                    ->join('company_document_embeddings as e', 'e.chunk_id', '=', 'company_document_chunks.id')
+                    ->where('company_document_chunks.company_document_id', $document->id)
+                    ->where('e.provider', $provider)
+                    ->where('e.model', $model)
+                    ->whereIn('company_document_chunks.content_hash', $chunkHashes)
+                    ->get(['company_document_chunks.content_hash', 'e.vector']);
+
+                foreach ($existingRows as $row) {
+                    $vec = is_string($row->vector) ? json_decode($row->vector, true) : $row->vector;
+                    if (is_array($vec) && $vec !== []) {
+                        $reusableVectors[(string) $row->content_hash] = $vec;
+                    }
+                }
+            }
+
             $vectors = [];
+            $toEmbed = [];
             foreach ($chunks as $chunk) {
-                $vectors[$chunk->chunkIndex] = $this->embeddingService->embed($chunk->content);
+                if (isset($reusableVectors[$chunk->contentHash])) {
+                    $vectors[$chunk->chunkIndex] = $reusableVectors[$chunk->contentHash];
+                } else {
+                    $toEmbed[$chunk->chunkIndex] = $chunk->content;
+                }
+            }
+
+            if ($toEmbed !== []) {
+                foreach ($this->embeddingService->embedMany($toEmbed) as $idx => $vec) {
+                    $vectors[$idx] = $vec;
+                }
             }
 
             // 4. Atomically replace chunks & embeddings for this revision

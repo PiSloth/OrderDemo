@@ -15,11 +15,12 @@ return [
         'drawio',
     ],
 
-    // Formats supported for Phase 1 AI text extraction
+    // Formats supported for AI text extraction
     'ai_extractable_extensions' => [
         'pdf',
         'docx',
         'txt',
+        'xlsx',
     ],
 
     'chunking' => [

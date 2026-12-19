@@ -7,6 +7,7 @@ use App\DocumentIntelligence\DTOs\ExtractedDocument;
 use App\DocumentIntelligence\Ingestion\Extractors\DocxExtractor;
 use App\DocumentIntelligence\Ingestion\Extractors\PdfExtractor;
 use App\DocumentIntelligence\Ingestion\Extractors\TxtExtractor;
+use App\DocumentIntelligence\Ingestion\Extractors\XlsxExtractor;
 use InvalidArgumentException;
 
 class DocumentExtractorManager
@@ -18,10 +19,12 @@ class DocumentExtractorManager
         PdfExtractor $pdfExtractor,
         DocxExtractor $docxExtractor,
         TxtExtractor $txtExtractor,
+        XlsxExtractor $xlsxExtractor,
     ) {
         $this->register($pdfExtractor);
         $this->register($docxExtractor);
         $this->register($txtExtractor);
+        $this->register($xlsxExtractor);
     }
 
     public function register(DocumentExtractorInterface $extractor): void

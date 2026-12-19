@@ -29,6 +29,30 @@ class EmbeddingService
     }
 
     /**
+     * Embed multiple texts using provider batching when supported.
+     *
+     * @param  array<int, string>  $texts
+     * @return array<int, array<int, float>>
+     */
+    public function embedMany(array $texts): array
+    {
+        if ($texts === []) {
+            return [];
+        }
+
+        if (method_exists($this->provider, 'embedBatch')) {
+            return $this->provider->embedBatch($texts);
+        }
+
+        $vectors = [];
+        foreach ($texts as $key => $text) {
+            $vectors[$key] = $this->provider->embed((string) $text);
+        }
+
+        return $vectors;
+    }
+
+    /**
      * Compute cosine similarity between two equal-length float vectors.
      *
      * @param  array<int, float>  $a

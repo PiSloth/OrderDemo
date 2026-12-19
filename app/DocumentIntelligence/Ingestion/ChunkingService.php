@@ -78,16 +78,39 @@ class ChunkingService
 
     protected function makeChunk(int $index, ?int $pageNumber, ?string $sectionTitle, string $content): DocumentChunkDTO
     {
-        $trimmed = trim($content);
+        $trimmed = trim($this->sanitizeUtf8($content));
+        $cleanTitle = $sectionTitle !== null ? trim($this->sanitizeUtf8($sectionTitle)) : null;
 
         return new DocumentChunkDTO(
             chunkIndex: $index,
             pageNumber: $pageNumber,
-            sectionTitle: $sectionTitle ? mb_substr($sectionTitle, 0, 255) : null,
+            sectionTitle: ($cleanTitle !== null && $cleanTitle !== '') ? mb_substr($cleanTitle, 0, 255) : null,
             content: $trimmed,
             tokenEstimate: max(1, (int) ceil(mb_strlen($trimmed) / 3.5)),
             contentHash: hash('sha256', $trimmed),
         );
+    }
+
+    protected function sanitizeUtf8(string $text): string
+    {
+        if ($text === '') {
+            return '';
+        }
+
+        if (function_exists('iconv')) {
+            $cleaned = @iconv('UTF-8', 'UTF-8//IGNORE', $text);
+            if ($cleaned !== false) {
+                $text = $cleaned;
+            }
+        }
+
+        if (! mb_check_encoding($text, 'UTF-8')) {
+            $text = mb_scrub($text, 'UTF-8');
+        }
+
+        $text = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/', '', $text) ?? $text;
+
+        return str_replace("\u{FFFD}", '', $text);
     }
 
     protected function tailOverlap(string $text, int $overlapChars): string
