@@ -380,13 +380,13 @@ export default function Show({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                            {useOnlyOffice && (
+                            {(useOnlyOffice || isDiagram) && (
                                 <button
                                     type="button"
                                     onClick={toggleFullscreen}
                                     className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-700"
-                                    title={isFullscreen ? 'Exit fullscreen' : 'View OnlyOffice fullscreen'}
-                                    aria-label={isFullscreen ? 'Exit fullscreen' : 'View OnlyOffice fullscreen'}
+                                    title={isFullscreen ? 'Exit fullscreen' : 'View fullscreen'}
+                                    aria-label={isFullscreen ? 'Exit fullscreen' : 'View fullscreen'}
                                 >
                                     {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
                                     <span>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span>
