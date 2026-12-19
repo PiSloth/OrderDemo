@@ -491,15 +491,29 @@ XML;
             'indexing_error' => null,
         ])->save();
 
-        ProcessDocumentVersionJob::dispatch($doc->currentRevision->id);
+        $runAsync = $request->boolean('async', false);
+        if ($runAsync) {
+            ProcessDocumentVersionJob::dispatch($doc->currentRevision->id);
+        } else {
+            ProcessDocumentVersionJob::dispatchSync($doc->currentRevision->id);
+        }
 
         $fresh = $this->documentService->findByUuidOrFail($doc->uuid);
+        $finalStatus = (string) ($fresh->currentRevision?->indexing_status ?? CompanyDocumentRevision::INDEXING_PENDING);
+        $finalError = $fresh->currentRevision?->indexing_error;
+
+        $message = match ($finalStatus) {
+            CompanyDocumentRevision::INDEXING_COMPLETED => 'AI indexing completed.',
+            CompanyDocumentRevision::INDEXING_FAILED => 'AI indexing failed: ' . ($finalError ?: 'Unknown error'),
+            default => 'AI indexing queued.',
+        };
 
         return response()->json([
-            'message' => 'AI indexing queued.',
-            'indexing_status' => CompanyDocumentRevision::INDEXING_PENDING,
+            'message' => $message,
+            'indexing_status' => $finalStatus,
+            'indexing_error' => $finalError,
             'data' => $this->serializeDocument($fresh, $user, true),
-        ]);
+        ], $finalStatus === CompanyDocumentRevision::INDEXING_FAILED ? 422 : 200);
     }
 
     public function preview(Request $request, string $uuid): StreamedResponse

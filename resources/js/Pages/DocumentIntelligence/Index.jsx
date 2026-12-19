@@ -44,13 +44,6 @@ import FolderInfoDrawer from '../../components/documentIntelligence/FolderInfoDr
 import SheetInfoDrawer from '../../components/documentIntelligence/SheetInfoDrawer';
 import WordInfoDrawer from '../../components/documentIntelligence/WordInfoDrawer';
 import SharedAvatarStack from '../../components/documentIntelligence/SharedAvatarStack';
-import DocumentPasswordModal from '../../components/documentIntelligence/DocumentPasswordModal';
-import {
-    E2EE_MODE,
-    encryptJsonWithDek,
-    encryptStringWithDek,
-    generateUuidV4,
-} from '../../utils/documentCrypto';
 
 function formatBytes(bytes) {
     const n = Number(bytes || 0);
@@ -164,23 +157,18 @@ export default function Index({
     const [showSheetModal, setShowSheetModal] = useState(false);
     const [sheetTitle, setSheetTitle] = useState('');
     const [sheetVisibility, setSheetVisibility] = useState('department');
-    const [sheetEncrypted, setSheetEncrypted] = useState(false);
     const [creatingSheet, setCreatingSheet] = useState(false);
 
     const [showWordModal, setShowWordModal] = useState(false);
     const [wordTitle, setWordTitle] = useState('');
     const [wordVisibility, setWordVisibility] = useState('department');
     const [wordTemplate, setWordTemplate] = useState('blank');
-    const [wordEncrypted, setWordEncrypted] = useState(false);
     const [creatingWord, setCreatingWord] = useState(false);
 
     const [newFileModalType, setNewFileModalType] = useState(null); // null | 'pptx' | 'drawio'
     const [newFileTitle, setNewFileTitle] = useState('');
     const [newFileVisibility, setNewFileVisibility] = useState('department');
     const [creatingNewFile, setCreatingNewFile] = useState(false);
-
-    // Pending password-protected creation (uses the exact same DocumentPasswordModal experience)
-    const [pendingEncryptedCreate, setPendingEncryptedCreate] = useState(null); // { type: 'word'|'sheet', uuid, title, visibility, template? }
 
     // RAG Q&A state
     const [qaConversationUuid, setQaConversationUuid] = useState(null);
@@ -716,16 +704,6 @@ export default function Index({
     const handleCreateSheet = async (e) => {
         e.preventDefault();
         if (!sheetTitle.trim()) return;
-        if (sheetEncrypted) {
-            setPendingEncryptedCreate({
-                type: 'sheet',
-                uuid: generateUuidV4(),
-                title: sheetTitle.trim(),
-                visibility: sheetVisibility,
-            });
-            setShowSheetModal(false);
-            return;
-        }
         setCreatingSheet(true);
         try {
             const res = await axios.post('/api/v1/di/documents/create-blank', {
@@ -753,17 +731,6 @@ export default function Index({
     const handleCreateWordDoc = async (e) => {
         e.preventDefault();
         if (!wordTitle.trim()) return;
-        if (wordEncrypted) {
-            setPendingEncryptedCreate({
-                type: 'word',
-                uuid: generateUuidV4(),
-                title: wordTitle.trim(),
-                visibility: wordVisibility,
-                template: wordTemplate,
-            });
-            setShowWordModal(false);
-            return;
-        }
         setCreatingWord(true);
         try {
             const res = await axios.post('/api/v1/di/documents/create-blank', {
@@ -815,84 +782,6 @@ export default function Index({
             toast.error(err?.response?.data?.message || `Failed to create ${targetType === 'pptx' ? 'PowerPoint' : 'Diagram'}.`);
         } finally {
             setCreatingNewFile(false);
-        }
-    };
-
-    const handleFinishEncryptedCreate = async ({ dek, encryptionMetadata }) => {
-        if (!pendingEncryptedCreate) return;
-        const item = pendingEncryptedCreate;
-        if (item.type === 'word') {
-            const starterHtml = `<h1>${item.title}</h1><p></p>`;
-            const ciphertext = await encryptStringWithDek({
-                dek,
-                uuid: item.uuid,
-                contentType: 'word_html',
-                plaintext: starterHtml,
-            });
-            const res = await axios.post('/api/v1/di/word-docs', {
-                uuid: item.uuid,
-                title: item.title,
-                folder_id: selectedFolderId || null,
-                visibility: item.visibility,
-                template: item.template || 'blank',
-                content_html: ciphertext,
-                word_count: item.title.split(/\s+/).filter(Boolean).length,
-                is_encrypted: true,
-                encryption_mode: E2EE_MODE,
-                encryption_metadata: encryptionMetadata,
-            });
-            const created = res.data?.data;
-            setWordTitle('');
-            setWordTemplate('blank');
-            setWordEncrypted(false);
-            setPendingEncryptedCreate(null);
-            if (created?.uuid) {
-                setWordDocs((prev) => [created, ...prev.filter((w) => w.uuid !== created.uuid)]);
-                toast.success('Password-encrypted Word Document created.');
-                recordRecentOpen('word', created);
-                router.visit(`/document-intelligence/docs/${created.uuid}`);
-            }
-        } else {
-            const starterWorkbook = {
-                id: item.uuid,
-                name: item.title,
-                sheetOrder: ['sheet-01'],
-                sheets: {
-                    'sheet-01': {
-                        id: 'sheet-01',
-                        name: 'Sheet 1',
-                        rowCount: 100,
-                        columnCount: 26,
-                        cellData: { 0: {} },
-                    },
-                },
-            };
-            const ciphertext = await encryptJsonWithDek({
-                dek,
-                uuid: item.uuid,
-                contentType: 'sheet_workbook',
-                data: starterWorkbook,
-            });
-            const res = await axios.post('/api/v1/di/sheets', {
-                uuid: item.uuid,
-                title: item.title,
-                folder_id: selectedFolderId || null,
-                visibility: item.visibility,
-                workbook_data: ciphertext,
-                is_encrypted: true,
-                encryption_mode: E2EE_MODE,
-                encryption_metadata: encryptionMetadata,
-            });
-            const created = res.data?.data;
-            setSheetTitle('');
-            setSheetEncrypted(false);
-            setPendingEncryptedCreate(null);
-            if (created?.uuid) {
-                setSheets((prev) => [created, ...prev.filter((s) => s.uuid !== created.uuid)]);
-                toast.success('Password-encrypted Knowledge Sheet created.');
-                recordRecentOpen('sheet', created);
-                router.visit(`/document-intelligence/sheets/${created.uuid}`);
-            }
         }
     };
 
@@ -2971,20 +2860,6 @@ export default function Index({
                             <option value="company">Company-wide</option>
                             <option value="restricted">Restricted (Explicit ACLs)</option>
                         </select>
-                        <label className="flex items-start gap-2 rounded-lg border border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/30 px-2.5 py-2 cursor-pointer">
-                            <input
-                                type="checkbox"
-                                checked={wordEncrypted}
-                                onChange={(e) => setWordEncrypted(e.target.checked)}
-                                className="mt-0.5 rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
-                            />
-                            <span className="leading-snug text-[11px] text-slate-700 dark:text-slate-300">
-                                <strong className="text-emerald-700 dark:text-emerald-400">Password-protected E2EE (Zero-Knowledge)</strong>
-                                <span className="block text-slate-500 dark:text-slate-400">
-                                    Next step sets a document password &amp; optional recovery key.
-                                </span>
-                            </span>
-                        </label>
                         <div className="flex justify-end gap-2 pt-2">
                             <button type="button" onClick={() => setShowWordModal(false)} className="rounded-lg border px-3 py-1.5">
                                 Cancel
@@ -3029,20 +2904,6 @@ export default function Index({
                             <option value="company">Company-wide</option>
                             <option value="restricted">Restricted (Explicit ACLs)</option>
                         </select>
-                        <label className="flex items-start gap-2 rounded-lg border border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/30 px-2.5 py-2 cursor-pointer">
-                            <input
-                                type="checkbox"
-                                checked={sheetEncrypted}
-                                onChange={(e) => setSheetEncrypted(e.target.checked)}
-                                className="mt-0.5 rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
-                            />
-                            <span className="leading-snug text-[11px] text-slate-700 dark:text-slate-300">
-                                <strong className="text-emerald-700 dark:text-emerald-400">Password-protected E2EE (Zero-Knowledge)</strong>
-                                <span className="block text-slate-500 dark:text-slate-400">
-                                    Next step sets a document password &amp; optional recovery key.
-                                </span>
-                            </span>
-                        </label>
                         <div className="flex justify-end gap-2 pt-2">
                             <button type="button" onClick={() => setShowSheetModal(false)} className="rounded-lg border px-3 py-1.5">
                                 Cancel
@@ -3199,17 +3060,6 @@ export default function Index({
                         </div>
                     </form>
                 </div>
-            )}
-            {/* Password-Protected E2EE Setup Modal (Shared experience for New Word & New Sheet) */}
-            {pendingEncryptedCreate && (
-                <DocumentPasswordModal
-                    mode="setup"
-                    docTitle={pendingEncryptedCreate.title}
-                    docUuid={pendingEncryptedCreate.uuid}
-                    submitLabel="Create encrypted document"
-                    onCancel={() => setPendingEncryptedCreate(null)}
-                    onSetupComplete={handleFinishEncryptedCreate}
-                />
             )}
         </div>
     );
