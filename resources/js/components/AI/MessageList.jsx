@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Loader2, Sparkles } from 'lucide-react';
+import { BookOpen, Loader2, Sparkles } from 'lucide-react';
 import MessageBubble from './MessageBubble';
 
 const STARTER_PROMPTS = [
@@ -9,10 +9,18 @@ const STARTER_PROMPTS = [
     'Help me turn rough meeting notes into clear action items.',
 ];
 
+const DOCUMENT_STARTER_PROMPTS = [
+    'What is the procedure for branch transfer or code transfer reports?',
+    'Summarize the key rules in our latest company SOP.',
+    'What are the approval steps required for change requests?',
+    'List important deadlines or responsibilities from our policy documents.',
+];
+
 export default function MessageList({
     messages,
     loadingConversation,
     isStreaming,
+    mode = 'assistant',
     onSelectStarter,
     onRegenerate,
     onRetry,
@@ -43,21 +51,32 @@ export default function MessageList({
     }
 
     if (messages.length === 0) {
+        const isDocsMode = mode === 'documents';
+        const prompts = isDocsMode ? DOCUMENT_STARTER_PROMPTS : STARTER_PROMPTS;
+
         return (
             <div className="flex flex-1 flex-col items-center justify-center px-4 py-10 overflow-y-auto">
                 <div className="max-w-xl w-full text-center">
-                    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-600/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-200/60 dark:border-blue-500/30">
-                        <Sparkles className="h-6 w-6" />
+                    <div
+                        className={`mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border ${
+                            isDocsMode
+                                ? 'bg-emerald-600/10 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-200/60 dark:border-emerald-500/30'
+                                : 'bg-blue-600/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 border-blue-200/60 dark:border-blue-500/30'
+                        }`}
+                    >
+                        {isDocsMode ? <BookOpen className="h-6 w-6" /> : <Sparkles className="h-6 w-6" />}
                     </div>
                     <h2 className="text-xl font-semibold text-slate-900 dark:text-white">
-                        How can I help you today?
+                        {isDocsMode ? 'Ask anything about your company documents' : 'How can I help you today?'}
                     </h2>
                     <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
-                        Ask questions, draft documents, brainstorm ideas, or analyze data with STT AI Assistant.
+                        {isDocsMode
+                            ? 'Grounded answers with verified source citations, version numbers, and page references.'
+                            : 'Ask questions, draft documents, brainstorm ideas, or analyze data with STT AI Assistant.'}
                     </p>
 
                     <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
-                        {STARTER_PROMPTS.map((prompt) => (
+                        {prompts.map((prompt) => (
                             <button
                                 key={prompt}
                                 type="button"

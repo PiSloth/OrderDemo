@@ -158,6 +158,41 @@ export default function MessageBubble({
                                     <span className="inline-block h-4 w-1.5 ml-1 align-middle bg-blue-500 animate-pulse rounded-sm" />
                                 )}
                             </div>
+                            {Array.isArray(message.citations) && message.citations.length > 0 && (
+                                <div className="mt-3 pt-2.5 border-t border-stone-200/80 dark:border-slate-800 space-y-1.5">
+                                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                        Verified Sources
+                                    </div>
+                                    {message.citations.map((cit, cIdx) => {
+                                        const href = cit.word_document_uuid
+                                            ? `/document-intelligence/docs/${cit.word_document_uuid}`
+                                            : `/document-intelligence/${cit.document_uuid}`;
+                                        return (
+                                            <a
+                                                key={`${cit.chunk_id ?? cIdx}-${cit.source_index ?? cIdx}`}
+                                                href={href}
+                                                className="block rounded-lg border border-stone-200 dark:border-slate-800 bg-stone-50/70 dark:bg-slate-950/60 px-3 py-2 hover:border-blue-400 transition-colors"
+                                            >
+                                                <div className="flex items-center justify-between gap-2 text-xs font-medium text-blue-700 dark:text-blue-400">
+                                                    <span className="truncate">
+                                                        [SOURCE {cit.source_index}] {cit.document_title}
+                                                        {cit.version ? ` (v${cit.version})` : ''}
+                                                    </span>
+                                                    <span className="shrink-0 text-[10px] text-slate-400">
+                                                        {cit.page_number ? `Page ${cit.page_number}` : ''}
+                                                        {cit.section_title ? ` · ${cit.section_title}` : ''}
+                                                    </span>
+                                                </div>
+                                                {cit.excerpt && (
+                                                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                                                        {cit.excerpt}
+                                                    </p>
+                                                )}
+                                            </a>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
                     ) : isMessageStreaming ? (
                         <div className="flex items-center gap-1.5 py-1 text-slate-400">

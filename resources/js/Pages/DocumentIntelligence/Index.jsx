@@ -1075,14 +1075,10 @@ export default function Index({
                 <button
                     type="button"
                     onClick={() => {
-                        setActiveSection('qa');
                         setMobileSidebarOpen(false);
+                        router.visit('/ai?mode=documents');
                     }}
-                    className={`flex w-full items-center gap-3 rounded-full px-3.5 py-2 font-medium transition-colors ${
-                        activeSection === 'qa'
-                            ? 'bg-blue-100/80 text-blue-800 dark:bg-blue-500/20 dark:text-blue-300'
-                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
-                    }`}
+                    className="flex w-full items-center gap-3 rounded-full px-3.5 py-2 font-medium transition-colors text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800"
                 >
                     <Sparkles className="h-4 w-4 shrink-0 text-blue-600" />
                     <span>Ask Documents (Q&A)</span>

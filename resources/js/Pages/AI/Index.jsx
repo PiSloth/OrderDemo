@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import toast, { Toaster } from 'react-hot-toast';
-import { BarChart3, Menu, PanelLeft, Sparkles } from 'lucide-react';
+import { BarChart3, BookOpen, Menu, PanelLeft, Sparkles } from 'lucide-react';
 import AppAsideBar from '../../components/navigation/AppAsideBar';
 import ConversationSidebar from '../../components/AI/ConversationSidebar';
 import MessageList from '../../components/AI/MessageList';
@@ -35,7 +35,31 @@ export default function Index({
     const [composerText, setComposerText] = useState('');
     const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
 
+    const [mode, setMode] = useState(() => {
+        if (typeof window === 'undefined') return 'assistant';
+        return new URLSearchParams(window.location.search).get('mode') === 'documents'
+            ? 'documents'
+            : 'assistant';
+    });
+    const [docConversationUuid, setDocConversationUuid] = useState(null);
+    const [docMessages, setDocMessages] = useState([]);
+    const [isAskingDocs, setIsAskingDocs] = useState(false);
+
     const { isStreaming, startStream, stopStream } = useAIStream();
+    const isBusy = mode === 'documents' ? isAskingDocs : isStreaming;
+
+    const handleModeChange = useCallback((nextMode) => {
+        setMode(nextMode);
+        if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            if (nextMode === 'documents') {
+                url.searchParams.set('mode', 'documents');
+            } else {
+                url.searchParams.delete('mode');
+            }
+            window.history.replaceState({}, '', url.toString());
+        }
+    }, []);
 
     const fetchConversations = useCallback(async (page = 1, append = false) => {
         if (append) {
@@ -83,6 +107,10 @@ export default function Index({
                 stopStream();
             }
 
+            if (mode !== 'assistant') {
+                handleModeChange('assistant');
+            }
+
             setLoadingConversation(true);
             try {
                 const res = await axios.get(`/api/v1/ai/conversations/${uuid}`);
@@ -101,10 +129,15 @@ export default function Index({
                 setLoadingConversation(false);
             }
         },
-        [isStreaming, stopStream]
+        [handleModeChange, isStreaming, mode, stopStream]
     );
 
     const handleNewConversation = useCallback(() => {
+        if (mode === 'documents') {
+            setDocConversationUuid(null);
+            setDocMessages([]);
+            return;
+        }
         if (isStreaming) {
             stopStream();
         }
@@ -112,7 +145,7 @@ export default function Index({
         setMessages([]);
         setConversationUsage(null);
         setSelectedModel(defaultModel);
-    }, [defaultModel, isStreaming, stopStream]);
+    }, [defaultModel, isStreaming, mode, stopStream]);
 
     const handleDeleteConversation = useCallback(
         async (conv) => {
@@ -244,10 +277,58 @@ export default function Index({
     const handleSend = useCallback(
         async (overridePrompt = null) => {
             const text = (overridePrompt !== null ? overridePrompt : composerText).trim();
-            if (!text || isStreaming) return;
+            if (!text || isBusy) return;
 
             if (overridePrompt === null) {
                 setComposerText('');
+            }
+
+            if (mode === 'documents') {
+                const tempId = `doc-stream-${Date.now()}`;
+                setIsAskingDocs(true);
+                setDocMessages((prev) => [
+                    ...prev,
+                    { id: `doc-user-${Date.now()}`, role: 'user', content: text, status: 'completed' },
+                    { id: tempId, role: 'assistant', content: '', status: 'streaming' },
+                ]);
+
+                try {
+                    const res = await axios.post('/api/v1/di/qa/ask', {
+                        question: text,
+                        conversation_uuid: docConversationUuid || undefined,
+                    });
+                    const data = res.data?.data;
+                    if (data?.conversation_uuid) {
+                        setDocConversationUuid(data.conversation_uuid);
+                    }
+                    setDocMessages((prev) =>
+                        prev.map((m) =>
+                            m.id === tempId
+                                ? {
+                                      id: `doc-ans-${Date.now()}`,
+                                      role: 'assistant',
+                                      content: data?.answer || '',
+                                      citations: data?.citations ?? [],
+                                      insufficient: Boolean(data?.insufficient_evidence),
+                                      status: 'completed',
+                                  }
+                                : m
+                        )
+                    );
+                } catch (err) {
+                    const msg = err?.response?.data?.message || 'Unable to answer right now.';
+                    toast.error(msg);
+                    setDocMessages((prev) =>
+                        prev.map((m) =>
+                            m.id === tempId
+                                ? { ...m, status: 'failed', errorMessage: msg }
+                                : m
+                        )
+                    );
+                } finally {
+                    setIsAskingDocs(false);
+                }
+                return;
             }
 
             let targetConv = activeConversation;
@@ -275,7 +356,7 @@ export default function Index({
 
             await streamTurn({ conversation: targetConv, promptText: text, regenerate: false });
         },
-        [activeConversation, composerText, isStreaming, selectedModel, streamTurn]
+        [activeConversation, composerText, docConversationUuid, isBusy, mode, selectedModel, streamTurn]
     );
 
     const handleRegenerate = useCallback(async () => {
@@ -331,15 +412,21 @@ export default function Index({
                         </button>
 
                         <div className="min-w-0 flex items-center gap-2">
-                            <Sparkles className="hidden sm:block h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                            {mode === 'documents' ? (
+                                <BookOpen className="hidden sm:block h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                                <Sparkles className="hidden sm:block h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                            )}
                             <h1 className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-                                {activeConversation?.title || 'New Conversation'}
+                                {mode === 'documents'
+                                    ? 'Ask Documents (Grounded RAG Q&A)'
+                                    : activeConversation?.title || 'New Conversation'}
                             </h1>
                         </div>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
-                        {models.length > 0 && (
+                        {mode === 'assistant' && models.length > 0 && (
                             <select
                                 value={selectedModel}
                                 onChange={(e) => setSelectedModel(e.target.value)}
@@ -376,12 +463,13 @@ export default function Index({
 
                 {/* Messages */}
                 <MessageList
-                    messages={messages}
-                    loadingConversation={loadingConversation}
-                    isStreaming={isStreaming}
+                    messages={mode === 'documents' ? docMessages : messages}
+                    loadingConversation={mode === 'assistant' ? loadingConversation : false}
+                    isStreaming={isBusy}
+                    mode={mode}
                     onSelectStarter={(prompt) => handleSend(prompt)}
-                    onRegenerate={handleRegenerate}
-                    onRetry={handleRegenerate}
+                    onRegenerate={mode === 'assistant' ? handleRegenerate : undefined}
+                    onRetry={mode === 'assistant' ? handleRegenerate : undefined}
                 />
 
                 {/* Composer */}
@@ -390,9 +478,11 @@ export default function Index({
                     onChange={setComposerText}
                     onSubmit={() => handleSend()}
                     onStop={stopStream}
-                    isStreaming={isStreaming}
-                    disabled={loadingConversation}
+                    isStreaming={isBusy}
+                    disabled={mode === 'assistant' ? loadingConversation : false}
                     maxLength={maxMessageLength}
+                    mode={mode}
+                    onModeChange={handleModeChange}
                 />
             </div>
         </div>
