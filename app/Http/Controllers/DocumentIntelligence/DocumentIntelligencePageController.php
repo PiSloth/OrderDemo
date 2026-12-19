@@ -58,6 +58,12 @@ class DocumentIntelligencePageController extends Controller
             'canManage' => $canManage,
             'canUpload' => $this->permissionService->canUpload($user),
             'onlyOfficeEnabled' => app(OnlyOfficeDocumentService::class)->canUseForDocument($doc),
+            'questionPermissions' => [
+                'view' => (bool) ($user?->can('test-question.view') || $canManage),
+                'create' => (bool) ($user?->can('test-question.create') || $canManage),
+                'update' => (bool) ($user?->can('test-question.update') || $canManage),
+                'delete' => (bool) ($user?->can('test-question.delete') || $canManage),
+            ],
             'folders' => $this->folderService->listForUser($user),
             'departments' => Department::orderBy('name')->get(['id', 'name']),
             'categories' => CompanyDocumentType::orderBy('name')->get(['id', 'name']),

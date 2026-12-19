@@ -539,4 +539,82 @@ class OnlyOfficeLiveEditorTest extends TestCase
             ->assertJsonPath('version', 2)
             ->assertJsonPath('data.current_version.file_extension', 'drawio');
     }
+
+    public function test_uploaded_document_test_questions_can_be_listed_and_synced(): void
+    {
+        $user = User::factory()->create();
+        $role = Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
+        $user->assignRole($role);
+
+        $createRes = $this->actingAs($user)->postJson('/api/v1/di/documents/create-blank', [
+            'type' => 'docx',
+            'title' => 'Safety SOP',
+            'visibility' => 'company',
+        ]);
+        $createRes->assertCreated();
+        $uuid = $createRes->json('data.uuid');
+
+        // 1. Sync 2 questions (MCQ + True/False)
+        $syncRes = $this->actingAs($user)->putJson("/api/v1/di/documents/{$uuid}/questions/sync", [
+            'questions' => [
+                [
+                    'question' => 'What is the primary safety rule?',
+                    'question_type' => 'MULTIPLE_CHOICE',
+                    'marks' => 2,
+                    'document_section_reference' => 'Section 1',
+                    'options' => [
+                        ['answer' => 'Wear PPE', 'is_correct' => true],
+                        ['answer' => 'Skip checks', 'is_correct' => false],
+                    ],
+                ],
+                [
+                    'question' => 'Fire exits must remain clear at all times.',
+                    'question_type' => 'TRUE_FALSE',
+                    'marks' => 1,
+                    'document_section_reference' => 'Page 2',
+                    'options' => [
+                        ['answer' => 'True', 'is_correct' => true],
+                        ['answer' => 'False', 'is_correct' => false],
+                    ],
+                ],
+            ],
+        ]);
+
+        $syncRes->assertOk()
+            ->assertJsonCount(2, 'questions')
+            ->assertJsonPath('questions.0.question', 'What is the primary safety rule?')
+            ->assertJsonPath('questions.1.question_type', 'TRUE_FALSE');
+
+        // 2. Listing endpoint and document detail both return synced questions
+        $this->actingAs($user)
+            ->getJson("/api/v1/di/documents/{$uuid}/questions")
+            ->assertOk()
+            ->assertJsonCount(2, 'questions');
+
+        $this->actingAs($user)
+            ->getJson("/api/v1/di/documents/{$uuid}")
+            ->assertOk()
+            ->assertJsonCount(2, 'data.questions');
+
+        // 3. Removing a question via sync deletes it cleanly
+        $firstId = $syncRes->json('questions.0.id');
+        $this->actingAs($user)->putJson("/api/v1/di/documents/{$uuid}/questions/sync", [
+            'questions' => [
+                [
+                    'id' => $firstId,
+                    'question' => 'Updated primary safety rule?',
+                    'question_type' => 'MULTIPLE_CHOICE',
+                    'marks' => 2,
+                    'document_section_reference' => 'Section 1.1',
+                    'options' => [
+                        ['answer' => 'Wear PPE always', 'is_correct' => true],
+                        ['answer' => 'Ignore policy', 'is_correct' => false],
+                    ],
+                ],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonCount(1, 'questions')
+            ->assertJsonPath('questions.0.question', 'Updated primary safety rule?');
+    }
 }

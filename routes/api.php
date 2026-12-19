@@ -201,6 +201,12 @@ Route::prefix('v1/di')
         Route::put('/documents/{uuid}/permissions', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'syncPermissions'])
             ->whereUuid('uuid')
             ->name('documents.permissions.sync');
+        Route::get('/documents/{uuid}/questions', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'questions'])
+            ->whereUuid('uuid')
+            ->name('documents.questions.index');
+        Route::put('/documents/{uuid}/questions/sync', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'syncQuestions'])
+            ->whereUuid('uuid')
+            ->name('documents.questions.sync');
 
         // Phase 2: Live Knowledge Sheets
         Route::get('/sheets', [\App\Http\Controllers\Api\DocumentIntelligence\KnowledgeSheetController::class, 'index'])

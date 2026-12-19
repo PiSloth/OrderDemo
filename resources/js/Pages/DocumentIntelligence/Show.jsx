@@ -12,6 +12,7 @@ import {
     ExternalLink,
     FileSpreadsheet,
     FileText,
+    HelpCircle,
     Info,
     Loader2,
     Lock,
@@ -33,6 +34,7 @@ import DocxOriginalViewer from '../../components/documentIntelligence/DocxOrigin
 import UniverFileViewer from '../../components/documentIntelligence/UniverFileViewer';
 import OnlyOfficeEditor from '../../components/documentIntelligence/OnlyOfficeEditor';
 import DrawioEditor from '../../components/documentIntelligence/DrawioEditor';
+import DocumentTestQuestionsPane from '../../components/documentIntelligence/DocumentTestQuestionsPane';
 import DriveFileDrawer from '../../components/documentIntelligence/DriveFileDrawer';
 
 const ONLYOFFICE_EXTENSIONS = ['docx', 'doc', 'odt', 'rtf', 'txt', 'xlsx', 'xls', 'ods', 'csv', 'pptx', 'ppt', 'odp', 'pdf'];
@@ -51,15 +53,23 @@ export default function Show({
     canManage = false,
     canUpload = false,
     onlyOfficeEnabled = false,
+    questionPermissions = {},
     folders: initialFolders = [],
     departments = [],
     users = [],
     roles = [],
 }) {
+    const canViewQuestions = Boolean(questionPermissions?.view || canManage);
+    const canCreateQuestions = Boolean(questionPermissions?.create || canManage);
+    const canUpdateQuestions = Boolean(questionPermissions?.update || canManage);
+    const canDeleteQuestions = Boolean(questionPermissions?.delete || canManage);
+
     const [doc, setDoc] = useState(null);
     const [folders, setFolders] = useState(initialFolders);
     const [loading, setLoading] = useState(true);
     const [showInfoDrawer, setShowInfoDrawer] = useState(false);
+    const [showQuestionsPane, setShowQuestionsPane] = useState(false);
+    const [questions, setQuestions] = useState([]);
     const [preferUniverViewer] = useState(() => {
         if (typeof window === 'undefined') return false;
         return new URLSearchParams(window.location.search).get('editor') === 'univer';
@@ -96,6 +106,7 @@ export default function Show({
             setDoc(data);
             setVisibility(data?.visibility || 'restricted');
             setGrants(data?.permissions || []);
+            setQuestions(Array.isArray(data?.questions) ? data.questions : []);
             if (preferUniverViewer && canManage && data?.live_edit_enabled) {
                 setIsLiveEditing(true);
             }
@@ -537,10 +548,58 @@ export default function Show({
                                 </a>
                             )}
 
+                            {/* Test Questions Side-by-Side Toggle */}
+                            {canViewQuestions && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setShowQuestionsPane((prev) => {
+                                            const next = !prev;
+                                            if (next) setShowInfoDrawer(false);
+                                            return next;
+                                        });
+                                    }}
+                                    aria-pressed={showQuestionsPane}
+                                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-medium transition-colors ${
+                                        showQuestionsPane
+                                            ? 'border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-500'
+                                            : questions.length > 0
+                                              ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50/80 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/25'
+                                              : 'border-stone-200 dark:border-slate-700 hover:bg-stone-100 dark:hover:bg-slate-800'
+                                    }`}
+                                    title={
+                                        showQuestionsPane
+                                            ? 'Hide side-by-side Test Questions'
+                                            : 'Show Test Questions side by side with document'
+                                    }
+                                >
+                                    <HelpCircle className="h-3.5 w-3.5" />
+                                    <span>Test Questions</span>
+                                    <span
+                                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${
+                                            showQuestionsPane
+                                                ? 'bg-white/20 text-white'
+                                                : 'bg-indigo-600 text-white'
+                                        }`}
+                                    >
+                                        {questions.length}
+                                    </span>
+                                    <span className="text-[10px] uppercase opacity-80">
+                                        {showQuestionsPane ? 'ON' : 'OFF'}
+                                    </span>
+                                </button>
+                            )}
+
                             {/* File Info App Drawer Toggle */}
                             <button
                                 type="button"
-                                onClick={() => setShowInfoDrawer((v) => !v)}
+                                onClick={() => {
+                                    setShowInfoDrawer((prev) => {
+                                        const next = !prev;
+                                        if (next) setShowQuestionsPane(false);
+                                        return next;
+                                    });
+                                }}
                                 className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-medium transition-colors ${
                                     showInfoDrawer
                                         ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
@@ -625,6 +684,19 @@ export default function Show({
                                 fullPage={true}
                                 onSavingChange={setSavingVersion}
                                 onVersionSaved={(updated) => setDoc(updated)}
+                            />
+                        )}
+
+                        {showQuestionsPane && canViewQuestions && (
+                            <DocumentTestQuestionsPane
+                                documentUuid={doc.uuid}
+                                documentTitle={doc.title}
+                                initialQuestions={questions}
+                                canCreate={canCreateQuestions}
+                                canUpdate={canUpdateQuestions}
+                                canDelete={canDeleteQuestions}
+                                onClose={() => setShowQuestionsPane(false)}
+                                onQuestionsUpdated={(updated) => setQuestions(Array.isArray(updated) ? updated : [])}
                             />
                         )}
 
