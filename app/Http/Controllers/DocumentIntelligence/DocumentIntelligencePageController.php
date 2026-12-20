@@ -7,6 +7,7 @@ use App\DocumentIntelligence\Documents\DocumentPermissionService;
 use App\DocumentIntelligence\Documents\DocumentService;
 use App\DocumentIntelligence\OnlyOffice\OnlyOfficeDocumentService;
 use App\Http\Controllers\Controller;
+use App\Models\Branch;
 use App\Models\CompanyDocumentType;
 use App\Models\Department;
 use App\Models\User;
@@ -26,6 +27,7 @@ class DocumentIntelligencePageController extends Controller
     public function index(Request $request): Response
     {
         $user = $request->user();
+        $user->loadMissing('department:id,name');
 
         $canUpload = $this->permissionService->canUpload($user);
         $isManager = $this->permissionService->isGlobalManager($user);
@@ -33,10 +35,17 @@ class DocumentIntelligencePageController extends Controller
         return Inertia::render('DocumentIntelligence/Index', [
             'folders' => $this->folderService->listForUser($user),
             'departments' => Department::orderBy('name')->get(['id', 'name']),
+            'branches' => Branch::orderBy('name')->get(['id', 'name']),
             'categories' => CompanyDocumentType::orderBy('name')->get(['id', 'name']),
             'users' => User::where(fn ($q) => $q->where('suspended', false)->orWhereNull('suspended'))->orderBy('name')->get(['id', 'name', 'email']),
             'roles' => Role::orderBy('name')->get(['id', 'name']),
             'currentUserId' => (int) $user->id,
+            'currentUserEmail' => $user->email,
+            'currentUserDepartment' => $user->department ? [
+                'id' => (int) $user->department->id,
+                'name' => (string) $user->department->name,
+            ] : null,
+            'initialFolderId' => $request->integer('folder') ?: null,
             'canUpload' => $canUpload,
             'isManager' => $isManager,
         ]);
@@ -66,6 +75,7 @@ class DocumentIntelligencePageController extends Controller
             ],
             'folders' => $this->folderService->listForUser($user),
             'departments' => Department::orderBy('name')->get(['id', 'name']),
+            'branches' => Branch::orderBy('name')->get(['id', 'name']),
             'categories' => CompanyDocumentType::orderBy('name')->get(['id', 'name']),
             'users' => User::where(fn ($q) => $q->where('suspended', false)->orWhereNull('suspended'))->orderBy('name')->get(['id', 'name', 'email']),
             'roles' => Role::orderBy('name')->get(['id', 'name']),

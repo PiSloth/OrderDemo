@@ -14,6 +14,9 @@ class CompanyWordDocumentPermission extends Model
         'word_document_id',
         'grantee_type',
         'grantee_id',
+        'role',
+        'action_permissions',
+        'expires_at',
         'can_view',
         'can_edit',
         'can_download',
@@ -22,6 +25,8 @@ class CompanyWordDocumentPermission extends Model
     ];
 
     protected $casts = [
+        'action_permissions' => 'array',
+        'expires_at' => 'datetime',
         'can_view' => 'boolean',
         'can_edit' => 'boolean',
         'can_download' => 'boolean',

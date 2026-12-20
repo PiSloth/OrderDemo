@@ -14,6 +14,9 @@ class CompanyKnowledgeSheetPermission extends Model
         'sheet_id',
         'grantee_type',
         'grantee_id',
+        'role',
+        'action_permissions',
+        'expires_at',
         'can_view',
         'can_edit',
         'can_download',
@@ -23,6 +26,8 @@ class CompanyKnowledgeSheetPermission extends Model
 
     protected $casts = [
         'grantee_id' => 'integer',
+        'action_permissions' => 'array',
+        'expires_at' => 'datetime',
         'can_view' => 'boolean',
         'can_edit' => 'boolean',
         'can_download' => 'boolean',

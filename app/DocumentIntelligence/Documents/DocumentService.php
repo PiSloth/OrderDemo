@@ -35,8 +35,9 @@ class DocumentService
             ]);
 
         $scope = (string) ($filters['scope'] ?? 'all');
-        if (in_array($scope, ['drive', 'shared'], true)) {
-            $this->permissionService->scopeByDriveSection($query, $user, $scope);
+        $folderId = ! empty($filters['folder_id']) ? (int) $filters['folder_id'] : null;
+        if (in_array($scope, ['drive', 'shared', 'my_department'], true)) {
+            $this->permissionService->scopeByDriveSection($query, $user, $scope, $folderId);
         } else {
             $this->permissionService->scopeViewable($query, $user, false);
         }
@@ -97,6 +98,14 @@ class DocumentService
                         ?? Department::create(['name' => 'General'])->id;
                 }
 
+                $visibility = (string) ($data['visibility'] ?? CompanyDocument::VISIBILITY_RESTRICTED);
+                $generalAccess = isset($data['general_access'])
+                    ? (string) $data['general_access']
+                    : CompanyDocument::visibilityToGeneralAccess($visibility);
+                $generalAccessRole = isset($data['general_access_role'])
+                    ? (string) $data['general_access_role']
+                    : CompanyDocument::ROLE_VIEWER;
+
                 $document = CompanyDocument::create([
                     'title' => trim((string) $data['title']),
                     'description' => isset($data['description']) ? trim((string) $data['description']) : null,
@@ -108,7 +117,10 @@ class DocumentService
                     'owner_id' => $data['owner_id'] ?? $user->id,
                     'source_type' => CompanyDocument::SOURCE_FILE,
                     'status' => (string) ($data['status'] ?? CompanyDocument::STATUS_DRAFT),
-                    'visibility' => (string) ($data['visibility'] ?? CompanyDocument::VISIBILITY_RESTRICTED),
+                    'visibility' => CompanyDocument::generalAccessToVisibility($generalAccess),
+                    'general_access' => $generalAccess,
+                    'general_access_role' => $generalAccessRole,
+                    'limited_access' => (bool) ($data['limited_access'] ?? false),
                     'ai_enabled' => (bool) ($data['ai_enabled'] ?? false),
                     'live_edit_enabled' => (bool) ($data['live_edit_enabled'] ?? false),
                     'effective_date' => $data['effective_date'] ?? null,
@@ -141,11 +153,12 @@ class DocumentService
             ->with([
                 'type:id,name',
                 'department:id,name',
-                'folder:id,uuid,name',
+                'folder:id,uuid,name,parent_id,department_id,limited_access',
                 'owner:id,name,email',
                 'currentRevision.processingLogs',
                 'revisions.editor:id,name',
                 'permissions.grantedBy:id,name',
+                'accessRemovals',
             ])
             ->where('uuid', $uuid)
             ->firstOrFail();

@@ -37,8 +37,9 @@ class WordDocumentService
             ->where('status', '!=', 'archived');
 
         $scope = (string) ($filters['scope'] ?? 'all');
-        if (in_array($scope, ['drive', 'shared'], true)) {
-            $this->permissionService->scopeByDriveSection($query, $user, $scope);
+        $folderId = ! empty($filters['folder_id']) ? (int) $filters['folder_id'] : null;
+        if (in_array($scope, ['drive', 'shared', 'my_department'], true)) {
+            $this->permissionService->scopeByDriveSection($query, $user, $scope, $folderId);
         } else {
             $this->permissionService->scopeViewable($query, $user);
         }
@@ -122,6 +123,14 @@ class WordDocumentService
                 $encMeta = $encrypted['metadata']->toArray();
             }
 
+            $visibility = (string) ($data['visibility'] ?? CompanyWordDocument::VISIBILITY_DEPARTMENT);
+            $generalAccess = isset($data['general_access'])
+                ? (string) $data['general_access']
+                : CompanyWordDocument::visibilityToGeneralAccess($visibility);
+            $generalAccessRole = isset($data['general_access_role'])
+                ? (string) $data['general_access_role']
+                : CompanyWordDocument::ROLE_VIEWER;
+
             $doc = CompanyWordDocument::create([
                 'uuid' => $uuid,
                 'title' => $title,
@@ -129,7 +138,10 @@ class WordDocumentService
                 'folder_id' => $data['folder_id'] ?? null,
                 'department_id' => $data['department_id'] ?? $user->department_id,
                 'owner_id' => $user->id,
-                'visibility' => (string) ($data['visibility'] ?? CompanyWordDocument::VISIBILITY_DEPARTMENT),
+                'visibility' => CompanyWordDocument::generalAccessToVisibility($generalAccess),
+                'general_access' => $generalAccess,
+                'general_access_role' => $generalAccessRole,
+                'limited_access' => (bool) ($data['limited_access'] ?? false),
                 'status' => 'active',
                 'content_html' => $storedHtml,
                 'content_text' => $storedText,

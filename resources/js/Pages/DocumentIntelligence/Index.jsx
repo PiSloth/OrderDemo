@@ -6,6 +6,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
     AlertCircle,
+    Building2,
     CheckCircle2,
     ChevronRight,
     Clock,
@@ -23,18 +24,22 @@ import {
     LayoutGrid,
     LayoutList,
     Loader2,
+    Lock,
     Menu,
     PanelLeft,
     Pencil,
+    Pin,
     Plus,
     Presentation,
     RotateCcw,
     Search,
     Send,
+    Share2,
     Sparkles,
     Trash2,
     Upload,
     Users,
+    Shield,
     Workflow,
     X,
 } from 'lucide-react';
@@ -43,6 +48,7 @@ import DriveFileDrawer from '../../components/documentIntelligence/DriveFileDraw
 import FolderInfoDrawer from '../../components/documentIntelligence/FolderInfoDrawer';
 import SheetInfoDrawer from '../../components/documentIntelligence/SheetInfoDrawer';
 import WordInfoDrawer from '../../components/documentIntelligence/WordInfoDrawer';
+import DriveGovernanceView from '../../components/documentIntelligence/DriveGovernanceView';
 import SharedAvatarStack from '../../components/documentIntelligence/SharedAvatarStack';
 
 function formatBytes(bytes) {
@@ -91,26 +97,38 @@ function getStatusPill(status) {
 
 export default function Index({
     currentUserId = 'user',
+    currentUserDepartment = null,
+    initialFolderId = null,
     folders: initialFolders = [],
     departments = [],
+    branches = [],
     categories = [],
     users = [],
     roles = [],
     canUpload = false,
     isManager = false,
 }) {
-    const [activeSection, setActiveSection] = useState('drive'); // 'drive' | 'ai_docs' | 'qa'
-    const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
+    const [activeSection, setActiveSection] = useState(() => {
+        if (typeof window !== 'undefined') {
+            const sec = new URLSearchParams(window.location.search).get('section');
+            if (sec === 'governance') return 'governance';
+        }
+        return 'drive';
+    }); // 'drive' | 'my_department' | 'shared' | 'ai_docs' | 'bin' | 'qa' | 'governance'
+    const [viewMode, setViewMode] = useState('list'); // default to 'list' view
     const [showInspector, setShowInspector] = useState(false);
     const [selectedDoc, setSelectedDoc] = useState(null);
-    const [inspectorType, setInspectorType] = useState('file'); // 'file' | 'sheet' | 'word'
+    const [inspectedFolder, setInspectedFolder] = useState(null);
+    const [folderInspectorTab, setFolderInspectorTab] = useState('details'); // 'details' | 'share' | 'comments'
+    const [inspectorType, setInspectorType] = useState('file'); // 'file' | 'sheet' | 'word' | 'folder'
     const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
     const [newMenuOpen, setNewMenuOpen] = useState(false);
     const [contextMenu, setContextMenu] = useState(null); // { x, y } | null
 
     const [folders, setFolders] = useState(initialFolders);
-    const [selectedFolderId, setSelectedFolderId] = useState(null);
+    const [selectedFolderId, setSelectedFolderId] = useState(initialFolderId ? Number(initialFolderId) : null);
     const [driveTreeExpanded, setDriveTreeExpanded] = useState(true);
+    const [myDeptTreeExpanded, setMyDeptTreeExpanded] = useState(true);
     const [expandedFolderIds, setExpandedFolderIds] = useState(() => new Set());
 
     const [documents, setDocuments] = useState([]);
@@ -144,11 +162,14 @@ export default function Index({
         company_document_type_id: '',
         status: isManager ? 'approved' : 'review',
         visibility: 'department',
+        general_access: 'department',
+        general_access_role: 'viewer',
     });
 
     const [showFolderModal, setShowFolderModal] = useState(false);
     const [folderName, setFolderName] = useState('');
     const [folderVisibility, setFolderVisibility] = useState('department');
+    const [folderGeneralAccessRole, setFolderGeneralAccessRole] = useState('viewer');
     const [creatingFolder, setCreatingFolder] = useState(false);
     const [renamingFolder, setRenamingFolder] = useState(null);
     const [renameFolderName, setRenameFolderName] = useState('');
@@ -157,17 +178,20 @@ export default function Index({
     const [showSheetModal, setShowSheetModal] = useState(false);
     const [sheetTitle, setSheetTitle] = useState('');
     const [sheetVisibility, setSheetVisibility] = useState('department');
+    const [sheetGeneralAccessRole, setSheetGeneralAccessRole] = useState('editor');
     const [creatingSheet, setCreatingSheet] = useState(false);
 
     const [showWordModal, setShowWordModal] = useState(false);
     const [wordTitle, setWordTitle] = useState('');
     const [wordVisibility, setWordVisibility] = useState('department');
+    const [wordGeneralAccessRole, setWordGeneralAccessRole] = useState('viewer');
     const [wordTemplate, setWordTemplate] = useState('blank');
     const [creatingWord, setCreatingWord] = useState(false);
 
     const [newFileModalType, setNewFileModalType] = useState(null); // null | 'pptx' | 'drawio'
     const [newFileTitle, setNewFileTitle] = useState('');
     const [newFileVisibility, setNewFileVisibility] = useState('department');
+    const [newFileGeneralAccessRole, setNewFileGeneralAccessRole] = useState('viewer');
     const [creatingNewFile, setCreatingNewFile] = useState(false);
 
     // RAG Q&A state
@@ -217,29 +241,38 @@ export default function Index({
             setLoadingDocs(true);
         }
         try {
-            const scopeParam = activeSection === 'shared' ? 'shared' : activeSection === 'drive' ? 'drive' : undefined;
-            const loadLiveItems = activeSection === 'drive' || activeSection === 'shared';
+            const scopeParam = activeSection === 'my_department'
+                ? 'my_department'
+                : activeSection === 'shared'
+                  ? 'shared'
+                  : activeSection === 'drive'
+                    ? 'drive'
+                    : undefined;
+            const loadLiveItems = activeSection === 'drive' || activeSection === 'my_department' || activeSection === 'shared';
+            const useFolderFilter = activeSection === 'drive' || activeSection === 'my_department' || (activeSection === 'shared' && Boolean(selectedFolderId));
+            const folderFilterParams = {
+                folder_id: useFolderFilter && selectedFolderId ? selectedFolderId : undefined,
+                root_only: (activeSection === 'drive' || activeSection === 'my_department') && !selectedFolderId ? 1 : undefined,
+            };
 
             const [docRes, sheetRes, wordRes, aiStatusRes] = await Promise.all([
                 axios.get('/api/v1/di/documents', {
                     params: {
                         search: search || undefined,
-                        folder_id: activeSection === 'drive' && selectedFolderId ? selectedFolderId : undefined,
-                        root_only: activeSection === 'drive' && !selectedFolderId ? 1 : undefined,
+                        ...folderFilterParams,
                         department_id: departmentId || undefined,
                         category_id: categoryId || undefined,
                         status: statusFilter || undefined,
                         ai_enabled: activeSection === 'ai_docs' ? 1 : undefined,
                         scope: scopeParam,
-                        per_page: activeSection === 'drive' ? 100 : undefined,
+                        per_page: (activeSection === 'drive' || activeSection === 'my_department') ? 100 : undefined,
                     },
                 }),
                 loadLiveItems
                     ? axios.get('/api/v1/di/sheets', {
                           params: {
                               search: search || undefined,
-                              folder_id: activeSection === 'drive' && selectedFolderId ? selectedFolderId : undefined,
-                              root_only: activeSection === 'drive' && !selectedFolderId ? 1 : undefined,
+                              ...folderFilterParams,
                               department_id: departmentId || undefined,
                               scope: scopeParam,
                           },
@@ -249,8 +282,7 @@ export default function Index({
                     ? axios.get('/api/v1/di/word-docs', {
                           params: {
                               search: search || undefined,
-                              folder_id: activeSection === 'drive' && selectedFolderId ? selectedFolderId : undefined,
-                              root_only: activeSection === 'drive' && !selectedFolderId ? 1 : undefined,
+                              ...folderFilterParams,
                               department_id: departmentId || undefined,
                               scope: scopeParam,
                           },
@@ -296,7 +328,7 @@ export default function Index({
     useEffect(() => {
         if (activeSection === 'bin') {
             fetchBin();
-        } else if (activeSection !== 'qa') {
+        } else if (activeSection !== 'qa' && activeSection !== 'governance') {
             fetchDocuments();
         }
     }, [fetchDocuments, fetchBin, activeSection]);
@@ -342,7 +374,7 @@ export default function Index({
     }, [contextMenu]);
 
     const handlePaneContextMenu = (e) => {
-        if (activeSection !== 'drive') return;
+        if (activeSection !== 'drive' && activeSection !== 'my_department') return;
         e.preventDefault();
         if (!canUpload) return;
 
@@ -371,9 +403,11 @@ export default function Index({
         [folders, selectedFolderId]
     );
 
-    const { rootFolders, folderChildrenMap } = useMemo(() => {
+    const { rootFolders, folderChildrenMap, myDepartmentFolders, myDeptRootFolders } = useMemo(() => {
         const map = new Map();
         const roots = [];
+        const deptFolders = [];
+        const deptIdNum = currentUserDepartment?.id ? Number(currentUserDepartment.id) : null;
         for (const f of folders) {
             const pid = f.parent_id ? Number(f.parent_id) : null;
             if (!pid) {
@@ -382,9 +416,14 @@ export default function Index({
                 if (!map.has(pid)) map.set(pid, []);
                 map.get(pid).push(f);
             }
+            if (deptIdNum && Number(f.department_id) === deptIdNum) {
+                deptFolders.push(f);
+            }
         }
-        return { rootFolders: roots, folderChildrenMap: map };
-    }, [folders]);
+        const deptIdSet = new Set(deptFolders.map((f) => Number(f.id)));
+        const deptRoots = deptFolders.filter((f) => !f.parent_id || !deptIdSet.has(Number(f.parent_id)));
+        return { rootFolders: roots, folderChildrenMap: map, myDepartmentFolders: deptFolders, myDeptRootFolders: deptRoots };
+    }, [folders, currentUserDepartment]);
 
     const breadcrumbFolders = useMemo(() => {
         if (!selectedFolderId) return [];
@@ -437,14 +476,20 @@ export default function Index({
         });
     };
 
-    const selectFolderWithPath = (folderId) => {
-        setActiveSection('drive');
+    const selectFolderWithPath = (folderId, targetSection = null) => {
+        const nextSection = targetSection || (activeSection === 'my_department' || activeSection === 'shared' ? activeSection : 'drive');
+        setActiveSection(nextSection);
         setSelectedFolderId(folderId);
         setSelectedDoc(null);
+        setInspectedFolder(null);
         setShowInspector(false);
         setMobileSidebarOpen(false);
         if (folderId) {
-            setDriveTreeExpanded(true);
+            if (nextSection === 'my_department') {
+                setMyDeptTreeExpanded(true);
+            } else {
+                setDriveTreeExpanded(true);
+            }
             setExpandedFolderIds((prev) => {
                 const next = new Set(prev);
                 let cursor = folders.find((f) => Number(f.id) === Number(folderId));
@@ -459,17 +504,26 @@ export default function Index({
         }
     };
 
-    const renderCascadingFolder = (folder, depth = 0) => {
+    const openFolderInspector = (folder, tab = 'details') => {
+        if (!folder) return;
+        setSelectedDoc(null);
+        setInspectedFolder(folder);
+        setFolderInspectorTab(tab);
+        setInspectorType('folder');
+        setShowInspector(true);
+    };
+
+    const renderCascadingFolder = (folder, depth = 0, sectionScope = 'drive') => {
         const idNum = Number(folder.id);
         const kids = folderChildrenMap.get(idNum) || [];
         const hasKids = kids.length > 0;
         const isExpanded = expandedFolderIds.has(idNum);
-        const isActive = activeSection === 'drive' && Number(selectedFolderId) === idNum;
+        const isActive = activeSection === sectionScope && Number(selectedFolderId) === idNum;
 
         return (
-            <div key={folder.id}>
+            <div key={`${sectionScope}-${folder.id}`}>
                 <div
-                    onClick={() => selectFolderWithPath(folder.id)}
+                    onClick={() => selectFolderWithPath(folder.id, sectionScope)}
                     style={{ paddingLeft: `${depth * 14 + 18}px` }}
                     className={`group flex w-full items-center gap-1.5 rounded-full py-1.5 pr-3 text-[13px] cursor-pointer transition-colors ${
                         isActive
@@ -500,6 +554,9 @@ export default function Index({
                         }`}
                     />
                     <span className="truncate flex-1">{folder.name}</span>
+                    {folder.limited_access && (
+                        <Lock className="h-3 w-3 shrink-0 text-amber-500" title="Limited access" />
+                    )}
                     {Number(folder.documents_count || 0) > 0 && (
                         <span className="text-[10px] text-slate-400 tabular-nums">{folder.documents_count}</span>
                     )}
@@ -507,7 +564,7 @@ export default function Index({
 
                 {hasKids && isExpanded && (
                     <div className="space-y-0.5 mt-0.5">
-                        {kids.map((child) => renderCascadingFolder(child, depth + 1))}
+                        {kids.map((child) => renderCascadingFolder(child, depth + 1, sectionScope))}
                     </div>
                 )}
             </div>
@@ -515,11 +572,23 @@ export default function Index({
     };
 
     const visibleSubFolders = useMemo(() => {
+        if (activeSection === 'my_department') {
+            if (selectedFolderId) {
+                return folders.filter((f) => Number(f.parent_id) === Number(selectedFolderId));
+            }
+            return myDeptRootFolders;
+        }
+        if (activeSection === 'shared') {
+            if (selectedFolderId) {
+                return folders.filter((f) => Number(f.parent_id) === Number(selectedFolderId));
+            }
+            return folders.filter((f) => Boolean(f.is_shared_with_me));
+        }
         if (activeSection !== 'drive') return [];
         return folders.filter((f) =>
             selectedFolderId ? Number(f.parent_id) === Number(selectedFolderId) : !f.parent_id
         );
-    }, [folders, selectedFolderId, activeSection]);
+    }, [folders, selectedFolderId, activeSection, myDeptRootFolders]);
 
     const openUploadWithFile = (file) => {
         if (!canUpload) {
@@ -563,10 +632,15 @@ export default function Index({
             if (uploadForm.folder_id || selectedFolderId) {
                 fd.append('folder_id', uploadForm.folder_id || selectedFolderId);
             }
-            if (uploadForm.department_id) fd.append('department_id', uploadForm.department_id);
+            if (uploadForm.department_id) {
+                fd.append('department_id', uploadForm.department_id);
+            } else if (activeSection === 'my_department' && currentUserDepartment?.id) {
+                fd.append('department_id', String(currentUserDepartment.id));
+            }
             if (uploadForm.company_document_type_id) fd.append('company_document_type_id', uploadForm.company_document_type_id);
             fd.append('status', uploadForm.status);
-            fd.append('visibility', uploadForm.visibility);
+            fd.append('general_access', uploadForm.general_access || uploadForm.visibility || 'department');
+            fd.append('general_access_role', uploadForm.general_access_role || 'viewer');
             fd.append('ai_enabled', '0');
 
             const res = await axios.post('/api/v1/di/documents', fd, {
@@ -603,7 +677,9 @@ export default function Index({
             const res = await axios.post('/api/v1/di/folders', {
                 name: folderName.trim(),
                 parent_id: selectedFolderId || null,
-                visibility: folderVisibility,
+                department_id: activeSection === 'my_department' && currentUserDepartment?.id ? currentUserDepartment.id : undefined,
+                general_access: folderVisibility,
+                general_access_role: folderGeneralAccessRole,
             });
             if (res.data?.data) {
                 setFolders((prev) => [...prev, res.data.data]);
@@ -710,7 +786,9 @@ export default function Index({
                 type: 'xlsx',
                 title: sheetTitle.trim(),
                 folder_id: selectedFolderId || null,
-                visibility: sheetVisibility,
+                department_id: activeSection === 'my_department' && currentUserDepartment?.id ? currentUserDepartment.id : undefined,
+                general_access: sheetVisibility,
+                general_access_role: sheetGeneralAccessRole,
             });
             const created = res.data?.data;
             setSheetTitle('');
@@ -737,7 +815,9 @@ export default function Index({
                 type: 'docx',
                 title: wordTitle.trim(),
                 folder_id: selectedFolderId || null,
-                visibility: wordVisibility,
+                department_id: activeSection === 'my_department' && currentUserDepartment?.id ? currentUserDepartment.id : undefined,
+                general_access: wordVisibility,
+                general_access_role: wordGeneralAccessRole,
                 template: wordTemplate,
             });
             const created = res.data?.data;
@@ -767,7 +847,9 @@ export default function Index({
                 type: targetType,
                 title: newFileTitle.trim(),
                 folder_id: selectedFolderId || null,
-                visibility: newFileVisibility,
+                department_id: activeSection === 'my_department' && currentUserDepartment?.id ? currentUserDepartment.id : undefined,
+                general_access: newFileVisibility,
+                general_access_role: newFileGeneralAccessRole,
             });
             const created = res.data?.data;
             setNewFileTitle('');
@@ -1027,7 +1109,56 @@ export default function Index({
 
                     {driveTreeExpanded && rootFolders.length > 0 && (
                         <div className="mt-0.5 space-y-0.5">
-                            {rootFolders.map((folder) => renderCascadingFolder(folder, 0))}
+                            {rootFolders.map((folder) => renderCascadingFolder(folder, 0, 'drive'))}
+                        </div>
+                    )}
+                </div>
+
+                {/* Pinned: My department */}
+                <div className="mt-1">
+                    <div
+                        onClick={() => {
+                            setActiveSection('my_department');
+                            setSelectedFolderId(null);
+                            setSelectedDoc(null);
+                            setInspectedFolder(null);
+                            setShowInspector(false);
+                            setMobileSidebarOpen(false);
+                        }}
+                        className={`flex w-full items-center gap-1.5 rounded-full pl-2 pr-3 py-2 font-medium cursor-pointer transition-colors ${
+                            activeSection === 'my_department' && !selectedFolderId
+                                ? 'bg-indigo-100/90 text-indigo-800 dark:bg-indigo-500/25 dark:text-indigo-200'
+                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+                        }`}
+                    >
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setMyDeptTreeExpanded((v) => !v);
+                            }}
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] ${
+                                myDeptRootFolders.length > 0
+                                    ? 'text-slate-500 hover:text-slate-900 dark:text-slate-300'
+                                    : 'opacity-0 pointer-events-none'
+                            }`}
+                            title={myDeptTreeExpanded ? 'Collapse department folders' : 'Expand department folders'}
+                        >
+                            {myDeptTreeExpanded ? '▾' : '▸'}
+                        </button>
+                        <Building2 className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                        <span className="truncate flex-1">My department</span>
+                        <Pin className="h-3 w-3 shrink-0 text-indigo-500/80" title="Pinned folder" />
+                    </div>
+                    {currentUserDepartment?.name && (
+                        <div className="pl-9 pr-3 pb-0.5 text-[10px] text-slate-400 truncate">
+                            {currentUserDepartment.name}
+                        </div>
+                    )}
+
+                    {myDeptTreeExpanded && myDeptRootFolders.length > 0 && (
+                        <div className="mt-0.5 space-y-0.5">
+                            {myDeptRootFolders.map((folder) => renderCascadingFolder(folder, 0, 'my_department'))}
                         </div>
                     )}
                 </div>
@@ -1082,6 +1213,24 @@ export default function Index({
                 >
                     <Sparkles className="h-4 w-4 shrink-0 text-blue-600" />
                     <span>Ask Documents (Q&A)</span>
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => {
+                        setActiveSection('governance');
+                        setSelectedFolderId(null);
+                        setShowInspector(false);
+                        setMobileSidebarOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-3 rounded-full px-3.5 py-2 font-medium transition-colors ${
+                        activeSection === 'governance'
+                            ? 'bg-indigo-100/80 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-300'
+                            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+                    }`}
+                >
+                    <Shield className="h-4 w-4 shrink-0 text-indigo-600" />
+                    <span>Security &amp; Governance</span>
                 </button>
 
                 {isManager && (
@@ -1324,6 +1473,14 @@ export default function Index({
                                     </button>
                                 </form>
                             </div>
+                        ) : activeSection === 'governance' ? (
+                            <div className="flex-1 min-h-0 overflow-y-auto p-5">
+                                <DriveGovernanceView
+                                    isManager={isManager}
+                                    departments={departments}
+                                    users={users}
+                                />
+                            </div>
                         ) : activeSection === 'bin' && isManager ? (
                             /* Admin-Only Drive Bin Surface */
                             <div className="flex flex-1 flex-col min-h-0">
@@ -1411,14 +1568,19 @@ export default function Index({
                                     <div className="flex items-center gap-1.5 text-lg font-normal text-slate-800 dark:text-slate-100">
                                         <button
                                             type="button"
-                                            onClick={() => setSelectedFolderId(null)}
+                                            onClick={() => {
+                                                setSelectedFolderId(null);
+                                                setInspectedFolder(null);
+                                            }}
                                             className="rounded-lg px-2 py-0.5 hover:bg-stone-100 dark:hover:bg-slate-800 transition-colors"
                                         >
-                                            {activeSection === 'shared'
-                                                ? 'Shared with me'
-                                                : activeSection === 'ai_docs'
-                                                  ? 'AI-Indexed Files'
-                                                  : 'Company Drive'}
+                                            {activeSection === 'my_department'
+                                                ? `My department${currentUserDepartment?.name ? ` (${currentUserDepartment.name})` : ''}`
+                                                : activeSection === 'shared'
+                                                  ? 'Shared with me'
+                                                  : activeSection === 'ai_docs'
+                                                    ? 'AI-Indexed Files'
+                                                    : 'Company Drive'}
                                         </button>
                                         {breadcrumbFolders.map((bf, idx) => (
                                             <React.Fragment key={bf.id}>
@@ -1746,43 +1908,189 @@ export default function Index({
                                         </section>
                                     )}
 
-                                    {/* Folders Row (Google Drive style) */}
+                                    {/* Folders Section (List View by Default, Grid View Optional) */}
+                                    {activeSection === 'my_department' && !selectedFolderId && visibleSubFolders.length === 0 && (
+                                        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-200 dark:border-slate-800 py-10 px-6 text-center text-slate-500">
+                                            <Building2 className="h-8 w-8 text-indigo-400/70 mb-2" />
+                                            <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                                                {currentUserDepartment?.name
+                                                    ? `No accessible folders in ${currentUserDepartment.name}`
+                                                    : 'No department assigned to your profile'}
+                                            </p>
+                                            <p className="text-xs text-slate-400 mt-1 max-w-sm">
+                                                {currentUserDepartment?.name
+                                                    ? 'Folders owned by your department that include you in their permission scope will appear here.'
+                                                    : 'Ask an administrator to assign your user account to a department.'}
+                                            </p>
+                                        </div>
+                                    )}
+
                                     {visibleSubFolders.length > 0 && (
                                         <section>
                                             <h2 className="text-xs font-medium text-slate-500 mb-2.5">Folders</h2>
-                                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
-                                                {visibleSubFolders.map((folder) => (
-                                                    <div
-                                                        key={folder.id}
-                                                        data-drive-item="true"
-                                                        onClick={() => selectFolderWithPath(folder.id)}
-                                                        className="group flex items-center justify-between gap-2 rounded-xl bg-[#F0F4F9] dark:bg-slate-800/80 px-3.5 py-3 text-left hover:bg-[#E2E9F3] dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                                                    >
-                                                        <div className="flex items-center gap-2.5 min-w-0">
-                                                            <Folder className="h-5 w-5 shrink-0 text-slate-600 dark:text-slate-300 fill-slate-500/20" />
-                                                            <span className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">
-                                                                {folder.name}
-                                                            </span>
-                                                        </div>
-                                                        <div className="flex items-center gap-1 shrink-0">
-                                                            <SharedAvatarStack avatars={folder.shared_avatars} maxVisible={2} />
-                                                            {folder.can_rename && (
+                                            {viewMode === 'list' ? (
+                                                <div className="overflow-x-auto rounded-xl border border-stone-200/70 dark:border-slate-800">
+                                                    <table className="w-full text-xs text-left">
+                                                        <thead className="border-b border-stone-200 dark:border-slate-800 bg-stone-50/70 dark:bg-slate-950/50 text-[11px] font-medium text-slate-500">
+                                                            <tr>
+                                                                <th className="py-2.5 pl-3 pr-3">Name</th>
+                                                                <th className="py-2.5 px-2">Department / Owner</th>
+                                                                <th className="py-2.5 px-2">Access</th>
+                                                                <th className="py-2.5 px-2 text-right">Files</th>
+                                                                <th className="py-2.5 px-2">Last modified</th>
+                                                                <th className="py-2.5 pl-2 pr-3 text-right">Actions</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody className="divide-y divide-stone-100 dark:divide-slate-800/70">
+                                                            {visibleSubFolders.map((folder) => {
+                                                                const isInspected = inspectorType === 'folder' && Number(inspectedFolder?.id) === Number(folder.id) && showInspector;
+                                                                return (
+                                                                    <tr
+                                                                        key={folder.id}
+                                                                        data-drive-item="true"
+                                                                        onClick={() => selectFolderWithPath(folder.id)}
+                                                                        className={`group cursor-pointer transition-colors ${
+                                                                            isInspected
+                                                                                ? 'bg-blue-50/70 dark:bg-blue-500/15'
+                                                                                : 'hover:bg-stone-50 dark:hover:bg-slate-800/50'
+                                                                        }`}
+                                                                    >
+                                                                        <td className="py-2.5 pl-3 pr-3">
+                                                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                                                <Folder className="h-4 w-4 shrink-0 text-slate-600 dark:text-slate-300 fill-slate-500/20" />
+                                                                                <span className="truncate font-medium text-slate-800 dark:text-slate-100">
+                                                                                    {folder.name}
+                                                                                </span>
+                                                                                {folder.limited_access && (
+                                                                                    <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 px-1.5 py-0.5 text-[9px] font-semibold shrink-0">
+                                                                                        <Lock className="h-2.5 w-2.5" /> Limited
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
+                                                                        </td>
+                                                                        <td className="py-2.5 px-2 text-slate-500">
+                                                                            <div className="truncate">{folder.department?.name || 'Company'}</div>
+                                                                            {folder.creator?.name && (
+                                                                                <div className="text-[10px] text-slate-400 truncate">{folder.creator.name}</div>
+                                                                            )}
+                                                                        </td>
+                                                                        <td className="py-2.5 px-2">
+                                                                            <div className="flex items-center gap-2">
+                                                                                <SharedAvatarStack avatars={folder.shared_avatars} maxVisible={3} />
+                                                                                <span className="text-[10px] text-slate-500 capitalize">
+                                                                                    {(folder.general_access || folder.visibility || 'department').replace(/_/g, ' ')}
+                                                                                </span>
+                                                                            </div>
+                                                                        </td>
+                                                                        <td className="py-2.5 px-2 text-right tabular-nums text-slate-500">
+                                                                            {folder.documents_count ?? 0}
+                                                                        </td>
+                                                                        <td className="py-2.5 px-2 text-slate-500">{formatDate(folder.updated_at)}</td>
+                                                                        <td className="py-2.5 pl-2 pr-3 text-right">
+                                                                            <div className="inline-flex items-center gap-1">
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={(e) => {
+                                                                                        e.stopPropagation();
+                                                                                        openFolderInspector(folder, 'share');
+                                                                                    }}
+                                                                                    className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-slate-700"
+                                                                                    title="Share & permissions"
+                                                                                >
+                                                                                    <Share2 className="h-3.5 w-3.5" />
+                                                                                </button>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={(e) => {
+                                                                                        e.stopPropagation();
+                                                                                        openFolderInspector(folder, 'details');
+                                                                                    }}
+                                                                                    className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-slate-700"
+                                                                                    title="Folder details & comments"
+                                                                                >
+                                                                                    <Info className="h-3.5 w-3.5" />
+                                                                                </button>
+                                                                                {folder.can_rename && (
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        onClick={(e) => {
+                                                                                            e.stopPropagation();
+                                                                                            openRenameFolderModal(folder);
+                                                                                        }}
+                                                                                        className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-slate-700"
+                                                                                        title="Rename folder"
+                                                                                    >
+                                                                                        <Pencil className="h-3.5 w-3.5" />
+                                                                                    </button>
+                                                                                )}
+                                                                            </div>
+                                                                        </td>
+                                                                    </tr>
+                                                                );
+                                                            })}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            ) : (
+                                                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+                                                    {visibleSubFolders.map((folder) => (
+                                                        <div
+                                                            key={folder.id}
+                                                            data-drive-item="true"
+                                                            onClick={() => selectFolderWithPath(folder.id)}
+                                                            className="group flex items-center justify-between gap-2 rounded-xl bg-[#F0F4F9] dark:bg-slate-800/80 px-3.5 py-3 text-left hover:bg-[#E2E9F3] dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                                        >
+                                                            <div className="flex items-center gap-2 min-w-0">
+                                                                <Folder className="h-5 w-5 shrink-0 text-slate-600 dark:text-slate-300 fill-slate-500/20" />
+                                                                <span className="truncate text-xs font-medium text-slate-800 dark:text-slate-100">
+                                                                    {folder.name}
+                                                                </span>
+                                                                {folder.limited_access && (
+                                                                    <Lock className="h-3 w-3 shrink-0 text-amber-500" title="Limited access" />
+                                                                )}
+                                                            </div>
+                                                            <div className="flex items-center gap-0.5 shrink-0">
+                                                                <SharedAvatarStack avatars={folder.shared_avatars} maxVisible={2} />
                                                                 <button
                                                                     type="button"
                                                                     onClick={(e) => {
                                                                         e.stopPropagation();
-                                                                        openRenameFolderModal(folder);
+                                                                        openFolderInspector(folder, 'share');
                                                                     }}
                                                                     className="opacity-0 group-hover:opacity-100 rounded-full p-1 text-slate-500 hover:bg-white/80 hover:text-blue-600 dark:hover:bg-slate-700 transition-all"
-                                                                    title="Rename folder"
+                                                                    title="Share folder"
                                                                 >
-                                                                    <Pencil className="h-3.5 w-3.5" />
+                                                                    <Share2 className="h-3.5 w-3.5" />
                                                                 </button>
-                                                            )}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        openFolderInspector(folder, 'details');
+                                                                    }}
+                                                                    className="opacity-0 group-hover:opacity-100 rounded-full p-1 text-slate-500 hover:bg-white/80 hover:text-blue-600 dark:hover:bg-slate-700 transition-all"
+                                                                    title="Folder info"
+                                                                >
+                                                                    <Info className="h-3.5 w-3.5" />
+                                                                </button>
+                                                                {folder.can_rename && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            openRenameFolderModal(folder);
+                                                                        }}
+                                                                        className="opacity-0 group-hover:opacity-100 rounded-full p-1 text-slate-500 hover:bg-white/80 hover:text-blue-600 dark:hover:bg-slate-700 transition-all"
+                                                                        title="Rename folder"
+                                                                    >
+                                                                        <Pencil className="h-3.5 w-3.5" />
+                                                                    </button>
+                                                                )}
+                                                            </div>
                                                         </div>
-                                                    </div>
-                                                ))}
-                                            </div>
+                                                    ))}
+                                                </div>
+                                            )}
                                         </section>
                                     )}
 
@@ -2454,10 +2762,37 @@ export default function Index({
 
                     {/* Google Drive Right Details / Organize / Share / AI Index Drawer */}
                     {showInspector && activeSection !== 'qa' && activeSection !== 'bin' && (
-                        activeSection === 'drive' && currentFolder && !selectedDoc ? (
+                        inspectorType === 'folder' && (inspectedFolder || currentFolder) ? (
+                            <FolderInfoDrawer
+                                folder={inspectedFolder || currentFolder}
+                                departments={departments}
+                                branches={branches}
+                                users={users}
+                                roles={roles}
+                                initialTab={folderInspectorTab}
+                                onClose={() => {
+                                    setShowInspector(false);
+                                    setInspectedFolder(null);
+                                }}
+                                onFolderUpdated={(updated) => {
+                                    setFolders((prev) =>
+                                        prev
+                                            .map((folder) => (Number(folder.id) === Number(updated.id) ? { ...folder, ...updated } : folder))
+                                            .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+                                    );
+                                    if (inspectedFolder && Number(inspectedFolder.id) === Number(updated.id)) {
+                                        setInspectedFolder((prev) => ({ ...prev, ...updated }));
+                                    }
+                                }}
+                            />
+                        ) : (activeSection === 'drive' || activeSection === 'my_department') && currentFolder && !selectedDoc ? (
                             <FolderInfoDrawer
                                 folder={currentFolder}
                                 departments={departments}
+                                branches={branches}
+                                users={users}
+                                roles={roles}
+                                initialTab={folderInspectorTab}
                                 onClose={() => setShowInspector(false)}
                                 onFolderUpdated={(updated) => {
                                     setFolders((prev) =>
@@ -2472,6 +2807,7 @@ export default function Index({
                                 sheet={selectedDoc}
                                 folders={folders}
                                 departments={departments}
+                                branches={branches}
                                 users={users}
                                 roles={roles}
                                 showOpenButton={true}
@@ -2499,6 +2835,7 @@ export default function Index({
                                 wordDoc={selectedDoc}
                                 folders={folders}
                                 departments={departments}
+                                branches={branches}
                                 users={users}
                                 roles={roles}
                                 onClose={() => setShowInspector(false)}
@@ -2525,6 +2862,7 @@ export default function Index({
                                 doc={selectedDoc}
                                 folders={folders}
                                 departments={departments}
+                                branches={branches}
                                 users={users}
                                 roles={roles}
                                 onClose={() => setShowInspector(false)}
@@ -2767,17 +3105,39 @@ export default function Index({
                                     </select>
                                 </label>
                                 <label className="block">
-                                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Access</span>
-                                    <select
-                                        value={uploadForm.visibility}
-                                        disabled={uploading}
-                                        onChange={(event) => setUploadForm((prev) => ({ ...prev, visibility: event.target.value }))}
-                                        className="mt-1.5 w-full rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                                    >
-                                        <option value="restricted">Restricted</option>
-                                        <option value="department">Department</option>
-                                        <option value="company">Company-wide</option>
-                                    </select>
+                                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">General access</span>
+                                    <div className="mt-1.5 flex gap-1.5">
+                                        <select
+                                            value={uploadForm.general_access || uploadForm.visibility}
+                                            disabled={uploading}
+                                            onChange={(event) => {
+                                                const ga = event.target.value;
+                                                setUploadForm((prev) => ({
+                                                    ...prev,
+                                                    general_access: ga,
+                                                    visibility: ga === 'organization' ? 'company' : ga === 'department' ? 'department' : 'restricted',
+                                                }));
+                                            }}
+                                            className="flex-1 rounded-lg border border-stone-200 bg-white px-2.5 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-500/15 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                                        >
+                                            <option value="restricted">Restricted</option>
+                                            <option value="department">Department</option>
+                                            <option value="organization">Your Organization</option>
+                                            <option value="anyone_with_link">Anyone with the link</option>
+                                        </select>
+                                        {(uploadForm.general_access || uploadForm.visibility) !== 'restricted' && (
+                                            <select
+                                                value={uploadForm.general_access_role || 'viewer'}
+                                                disabled={uploading}
+                                                onChange={(event) => setUploadForm((prev) => ({ ...prev, general_access_role: event.target.value }))}
+                                                className="rounded-lg border border-stone-200 bg-white px-2 py-2.5 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                                            >
+                                                <option value="viewer">Viewer</option>
+                                                <option value="commenter">Commenter</option>
+                                                <option value="editor">Editor</option>
+                                            </select>
+                                        )}
+                                    </div>
                                 </label>
                             </div>
 
@@ -2823,7 +3183,7 @@ export default function Index({
                 <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/40 p-4">
                     <form
                         onSubmit={handleCreateWordDoc}
-                        className="w-full max-w-sm rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3 text-xs"
+                        className="w-full max-w-md rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3 text-xs"
                     >
                         <div className="flex items-center gap-2">
                             <FileText className="h-4 w-4 text-blue-600" />
@@ -2847,15 +3207,29 @@ export default function Index({
                             <option value="sop">Template: SOP / Company Policy</option>
                             <option value="proposal">Template: Project Proposal</option>
                         </select>
-                        <select
-                            value={wordVisibility}
-                            onChange={(e) => setWordVisibility(e.target.value)}
-                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
-                        >
-                            <option value="department">Department (Collaborative)</option>
-                            <option value="company">Company-wide</option>
-                            <option value="restricted">Restricted (Explicit ACLs)</option>
-                        </select>
+                        <div className="flex items-center gap-2">
+                            <select
+                                value={wordVisibility}
+                                onChange={(e) => setWordVisibility(e.target.value)}
+                                className="min-w-0 flex-1 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                            >
+                                <option value="restricted">Restricted (Invited only)</option>
+                                <option value="department">Department</option>
+                                <option value="organization">Your Organization</option>
+                                <option value="anyone_with_link">Anyone with the link</option>
+                            </select>
+                            {wordVisibility !== 'restricted' && (
+                                <select
+                                    value={wordGeneralAccessRole}
+                                    onChange={(e) => setWordGeneralAccessRole(e.target.value)}
+                                    className="shrink-0 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                                >
+                                    <option value="viewer">Viewer</option>
+                                    <option value="commenter">Commenter</option>
+                                    <option value="editor">Editor</option>
+                                </select>
+                            )}
+                        </div>
                         <div className="flex justify-end gap-2 pt-2">
                             <button type="button" onClick={() => setShowWordModal(false)} className="rounded-lg border px-3 py-1.5">
                                 Cancel
@@ -2877,7 +3251,7 @@ export default function Index({
                 <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/40 p-4">
                     <form
                         onSubmit={handleCreateSheet}
-                        className="w-full max-w-sm rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3 text-xs"
+                        className="w-full max-w-md rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3 text-xs"
                     >
                         <div className="flex items-center gap-2">
                             <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
@@ -2891,15 +3265,29 @@ export default function Index({
                             onChange={(e) => setSheetTitle(e.target.value)}
                             className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
                         />
-                        <select
-                            value={sheetVisibility}
-                            onChange={(e) => setSheetVisibility(e.target.value)}
-                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
-                        >
-                            <option value="department">Department (Collaborative)</option>
-                            <option value="company">Company-wide</option>
-                            <option value="restricted">Restricted (Explicit ACLs)</option>
-                        </select>
+                        <div className="flex items-center gap-2">
+                            <select
+                                value={sheetVisibility}
+                                onChange={(e) => setSheetVisibility(e.target.value)}
+                                className="min-w-0 flex-1 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                            >
+                                <option value="restricted">Restricted (Invited only)</option>
+                                <option value="department">Department</option>
+                                <option value="organization">Your Organization</option>
+                                <option value="anyone_with_link">Anyone with the link</option>
+                            </select>
+                            {sheetVisibility !== 'restricted' && (
+                                <select
+                                    value={sheetGeneralAccessRole}
+                                    onChange={(e) => setSheetGeneralAccessRole(e.target.value)}
+                                    className="shrink-0 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                                >
+                                    <option value="viewer">Viewer</option>
+                                    <option value="commenter">Commenter</option>
+                                    <option value="editor">Editor</option>
+                                </select>
+                            )}
+                        </div>
                         <div className="flex justify-end gap-2 pt-2">
                             <button type="button" onClick={() => setShowSheetModal(false)} className="rounded-lg border px-3 py-1.5">
                                 Cancel
@@ -2921,7 +3309,7 @@ export default function Index({
                 <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/40 p-4">
                     <form
                         onSubmit={handleCreateExtraFile}
-                        className="w-full max-w-sm rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3 text-xs"
+                        className="w-full max-w-md rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3 text-xs"
                     >
                         <div className="flex items-center gap-2">
                             {newFileModalType === 'pptx' ? (
@@ -2945,15 +3333,29 @@ export default function Index({
                             onChange={(e) => setNewFileTitle(e.target.value)}
                             className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
                         />
-                        <select
-                            value={newFileVisibility}
-                            onChange={(e) => setNewFileVisibility(e.target.value)}
-                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
-                        >
-                            <option value="department">Department (Collaborative)</option>
-                            <option value="company">Company-wide</option>
-                            <option value="restricted">Restricted (Explicit ACLs)</option>
-                        </select>
+                        <div className="flex items-center gap-2">
+                            <select
+                                value={newFileVisibility}
+                                onChange={(e) => setNewFileVisibility(e.target.value)}
+                                className="min-w-0 flex-1 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                            >
+                                <option value="restricted">Restricted (Invited only)</option>
+                                <option value="department">Department</option>
+                                <option value="organization">Your Organization</option>
+                                <option value="anyone_with_link">Anyone with the link</option>
+                            </select>
+                            {newFileVisibility !== 'restricted' && (
+                                <select
+                                    value={newFileGeneralAccessRole}
+                                    onChange={(e) => setNewFileGeneralAccessRole(e.target.value)}
+                                    className="shrink-0 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                                >
+                                    <option value="viewer">Viewer</option>
+                                    <option value="commenter">Commenter</option>
+                                    <option value="editor">Editor</option>
+                                </select>
+                            )}
+                        </div>
                         <div className="flex justify-end gap-2 pt-2">
                             <button
                                 type="button"
@@ -2994,15 +3396,29 @@ export default function Index({
                             onChange={(e) => setFolderName(e.target.value)}
                             className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
                         />
-                        <select
-                            value={folderVisibility}
-                            onChange={(e) => setFolderVisibility(e.target.value)}
-                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
-                        >
-                            <option value="company">Company-wide</option>
-                            <option value="department">Department</option>
-                            <option value="restricted">Restricted</option>
-                        </select>
+                        <div className="flex gap-1.5">
+                            <select
+                                value={folderVisibility}
+                                onChange={(e) => setFolderVisibility(e.target.value)}
+                                className="flex-1 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
+                            >
+                                <option value="restricted">Restricted (Invited only)</option>
+                                <option value="department">Department</option>
+                                <option value="organization">Your Organization</option>
+                                <option value="anyone_with_link">Anyone with the link</option>
+                            </select>
+                            {folderVisibility !== 'restricted' && (
+                                <select
+                                    value={folderGeneralAccessRole}
+                                    onChange={(e) => setFolderGeneralAccessRole(e.target.value)}
+                                    className="rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1.5"
+                                >
+                                    <option value="viewer">Viewer</option>
+                                    <option value="commenter">Commenter</option>
+                                    <option value="editor">Editor</option>
+                                </select>
+                            )}
+                        </div>
                         <div className="flex justify-end gap-2 pt-2">
                             <button type="button" onClick={() => setShowFolderModal(false)} className="rounded-lg border px-3 py-1.5">
                                 Cancel

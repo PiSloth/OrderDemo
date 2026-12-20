@@ -20,6 +20,15 @@ class CompanyWordDocument extends Model
 
     public const VISIBILITY_RESTRICTED = 'restricted';
 
+    public const GENERAL_ACCESS_RESTRICTED = 'restricted';
+    public const GENERAL_ACCESS_DEPARTMENT = 'department';
+    public const GENERAL_ACCESS_ORGANIZATION = 'organization';
+    public const GENERAL_ACCESS_ANYONE_WITH_LINK = 'anyone_with_link';
+
+    public const ROLE_VIEWER = 'viewer';
+    public const ROLE_COMMENTER = 'commenter';
+    public const ROLE_EDITOR = 'editor';
+
     protected $table = 'company_word_documents';
 
     protected $fillable = [
@@ -30,6 +39,27 @@ class CompanyWordDocument extends Model
         'department_id',
         'owner_id',
         'visibility',
+        'general_access',
+        'general_access_role',
+        'limited_access',
+        'security_controls',
+        'editors_can_share',
+        'share_link_expires_at',
+        'share_link_passcode_hash',
+        'share_link_max_views',
+        'share_link_views_count',
+        'share_link_max_downloads',
+        'share_link_downloads_count',
+        'allowed_branch_ids',
+        'allowed_ip_cidrs',
+        'sensitivity_label',
+        'watermark_enabled',
+        'require_reauth',
+        'is_locked',
+        'locked_by',
+        'locked_at',
+        'lock_reason',
+        'share_token',
         'status',
         'content_html',
         'content_text',
@@ -45,10 +75,29 @@ class CompanyWordDocument extends Model
         'updated_by',
     ];
 
+    protected $hidden = [
+        'share_link_passcode_hash',
+    ];
+
     protected $casts = [
         'word_count' => 'integer',
         'onlyoffice_revision' => 'integer',
         'is_encrypted' => 'boolean',
+        'limited_access' => 'boolean',
+        'security_controls' => 'array',
+        'editors_can_share' => 'boolean',
+        'share_link_expires_at' => 'datetime',
+        'share_link_max_views' => 'integer',
+        'share_link_views_count' => 'integer',
+        'share_link_max_downloads' => 'integer',
+        'share_link_downloads_count' => 'integer',
+        'allowed_branch_ids' => 'array',
+        'allowed_ip_cidrs' => 'array',
+        'watermark_enabled' => 'boolean',
+        'require_reauth' => 'boolean',
+        'is_locked' => 'boolean',
+        'locked_by' => 'integer',
+        'locked_at' => 'datetime',
         'encryption_metadata' => 'array',
         'ai_enabled' => 'boolean',
     ];
@@ -59,7 +108,45 @@ class CompanyWordDocument extends Model
             if (empty($doc->uuid)) {
                 $doc->uuid = (string) Str::uuid();
             }
+            if (empty($doc->share_token)) {
+                $doc->share_token = Str::random(40);
+            }
+            if (empty($doc->general_access)) {
+                $doc->general_access = self::visibilityToGeneralAccess((string) ($doc->visibility ?? self::VISIBILITY_DEPARTMENT));
+            }
+            if (empty($doc->general_access_role)) {
+                $doc->general_access_role = self::ROLE_VIEWER;
+            }
         });
+
+        static::saving(function (CompanyWordDocument $doc): void {
+            if ($doc->isDirty('general_access') && ! $doc->isDirty('visibility')) {
+                $doc->visibility = self::generalAccessToVisibility((string) $doc->general_access);
+            } elseif ($doc->isDirty('visibility') && ! $doc->isDirty('general_access')) {
+                $doc->general_access = self::visibilityToGeneralAccess((string) $doc->visibility);
+            }
+            if (empty($doc->general_access_role)) {
+                $doc->general_access_role = self::ROLE_VIEWER;
+            }
+        });
+    }
+
+    public static function visibilityToGeneralAccess(string $visibility): string
+    {
+        return match ($visibility) {
+            self::VISIBILITY_COMPANY => self::GENERAL_ACCESS_ORGANIZATION,
+            self::VISIBILITY_DEPARTMENT => self::GENERAL_ACCESS_DEPARTMENT,
+            default => self::GENERAL_ACCESS_RESTRICTED,
+        };
+    }
+
+    public static function generalAccessToVisibility(string $generalAccess): string
+    {
+        return match ($generalAccess) {
+            self::GENERAL_ACCESS_ORGANIZATION => self::VISIBILITY_COMPANY,
+            self::GENERAL_ACCESS_DEPARTMENT => self::VISIBILITY_DEPARTMENT,
+            default => self::VISIBILITY_RESTRICTED,
+        };
     }
 
     public function folder(): BelongsTo
@@ -90,5 +177,17 @@ class CompanyWordDocument extends Model
     public function questions(): HasMany
     {
         return $this->hasMany(\App\Models\Training\TestQuestion::class, 'word_document_id')->orderBy('sort_order');
+    }
+
+    public function accessRemovals(): HasMany
+    {
+        return $this->hasMany(CompanyDriveAccessRemoval::class, 'item_id')
+            ->where('item_type', 'word');
+    }
+
+    public function comments(): HasMany
+    {
+        return $this->hasMany(CompanyDriveComment::class, 'item_id')
+            ->where('item_type', 'word');
     }
 }

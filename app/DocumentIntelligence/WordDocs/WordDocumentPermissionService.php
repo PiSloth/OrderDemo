@@ -3,6 +3,8 @@
 namespace App\DocumentIntelligence\WordDocs;
 
 use App\DocumentIntelligence\Documents\DocumentPermissionService;
+use App\DocumentIntelligence\Governance\DrivePolicyService;
+use App\DocumentIntelligence\Permissions\DrivePermissionResolver;
 use App\Models\DocumentIntelligence\CompanyWordDocument;
 use App\Models\DocumentIntelligence\CompanyWordDocumentPermission;
 use App\Models\User;
@@ -13,6 +15,7 @@ class WordDocumentPermissionService
 {
     public function __construct(
         protected DocumentPermissionService $documentPermissionService,
+        protected DrivePermissionResolver $resolver,
     ) {}
 
     public function canCreate(User $user): bool
@@ -22,99 +25,85 @@ class WordDocumentPermissionService
 
     public function canView(User $user, CompanyWordDocument $doc): bool
     {
-        if ((bool) ($user->suspended ?? false)) {
-            return false;
-        }
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_view'];
+    }
 
-        if ($this->documentPermissionService->isGlobalManager($user) || $this->isOwner($user, $doc)) {
-            return true;
-        }
-
-        if ($doc->visibility === CompanyWordDocument::VISIBILITY_COMPANY) {
-            return true;
-        }
-
-        if (
-            $doc->visibility === CompanyWordDocument::VISIBILITY_DEPARTMENT
-            && $doc->department_id !== null
-            && (int) $user->department_id === (int) $doc->department_id
-        ) {
-            return true;
-        }
-
-        return $this->hasGrant($user, $doc, 'can_view')
-            || $this->hasGrant($user, $doc, 'can_edit')
-            || $this->hasGrant($user, $doc, 'can_manage');
+    public function canComment(User $user, CompanyWordDocument $doc): bool
+    {
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_comment'];
     }
 
     public function canEdit(User $user, CompanyWordDocument $doc): bool
     {
-        if ((bool) ($user->suspended ?? false)) {
-            return false;
-        }
-
-        if ($this->documentPermissionService->isGlobalManager($user) || $this->isOwner($user, $doc)) {
-            return true;
-        }
-
-        if ($this->hasGrant($user, $doc, 'can_edit') || $this->hasGrant($user, $doc, 'can_manage')) {
-            return true;
-        }
-
-        if ($this->matchingGrantsQuery($user, $doc)->exists()) {
-            return false;
-        }
-
-        return $doc->visibility === CompanyWordDocument::VISIBILITY_DEPARTMENT
-            && $doc->department_id !== null
-            && (int) $user->department_id === (int) $doc->department_id;
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_edit'];
     }
 
     public function canManage(User $user, CompanyWordDocument $doc): bool
     {
-        if ((bool) ($user->suspended ?? false)) {
-            return false;
-        }
-
-        return $this->documentPermissionService->isGlobalManager($user)
-            || $this->isOwner($user, $doc)
-            || $this->hasGrant($user, $doc, 'can_manage');
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_manage'];
     }
 
     public function canDownload(User $user, CompanyWordDocument $doc): bool
     {
-        if ((bool) ($user->suspended ?? false)) {
-            return false;
-        }
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_download'];
+    }
 
-        if ($this->documentPermissionService->isGlobalManager($user) || $this->isOwner($user, $doc)) {
-            return true;
-        }
+    public function canExport(User $user, CompanyWordDocument $doc): bool
+    {
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_export'];
+    }
 
-        return $this->hasGrant($user, $doc, 'can_download')
-            || $this->hasGrant($user, $doc, 'can_manage');
+    public function canPrint(User $user, CompanyWordDocument $doc): bool
+    {
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_print'];
+    }
+
+    public function canCopy(User $user, CompanyWordDocument $doc): bool
+    {
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_copy'];
+    }
+
+    public function canDuplicate(User $user, CompanyWordDocument $doc): bool
+    {
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_duplicate'];
+    }
+
+    public function canReview(User $user, CompanyWordDocument $doc): bool
+    {
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_review'];
+    }
+
+    public function canFillForms(User $user, CompanyWordDocument $doc): bool
+    {
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_fill_forms'];
+    }
+
+    public function canModifyFilter(User $user, CompanyWordDocument $doc): bool
+    {
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_modify_filter'];
+    }
+
+    public function canChat(User $user, CompanyWordDocument $doc): bool
+    {
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_chat'];
+    }
+
+    public function canSummarize(User $user, CompanyWordDocument $doc): bool
+    {
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_summarize'];
     }
 
     public function canDelete(User $user, CompanyWordDocument $doc): bool
     {
-        if ((bool) ($user->suspended ?? false)) {
-            return false;
-        }
-
-        return $this->documentPermissionService->isGlobalManager($user)
-            || $this->isOwner($user, $doc);
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_delete'];
     }
 
     public function canShare(User $user, CompanyWordDocument $doc): bool
     {
-        if ((bool) ($user->suspended ?? false)) {
-            return false;
-        }
-
-        return $this->isOwner($user, $doc) || $user->hasRole('super_admin');
+        return $this->resolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD)['can_share'];
     }
 
-    public function scopeByDriveSection(Builder $query, User $user, string $scope): Builder
+    public function scopeByDriveSection(Builder $query, User $user, string $scope, ?int $folderId = null): Builder
     {
         if ((bool) ($user->suspended ?? false)) {
             return $query->whereRaw('1 = 0');
@@ -125,37 +114,67 @@ class WordDocumentPermissionService
         $roleIds = $this->userRoleIds($user);
 
         if ($scope === 'shared') {
+            $sharedFolderIds = $this->resolver->sharedFolderIds($user);
+            $this->scopeViewable($query, $user);
+
             return $query
                 ->where('company_word_documents.owner_id', '!=', $userId)
                 ->where(function (Builder $c) use ($userId) {
                     $c->whereNull('company_word_documents.created_by')
                         ->orWhere('company_word_documents.created_by', '!=', $userId);
                 })
-                ->whereExists(function ($sub) use ($userId, $departmentId, $roleIds) {
-                    $sub->select(DB::raw(1))
-                        ->from('company_word_document_permissions as cwdp')
-                        ->whereColumn('cwdp.word_document_id', 'company_word_documents.id')
-                        ->where(function ($flags) {
-                            $flags->where('cwdp.can_view', true)
-                                ->orWhere('cwdp.can_edit', true)
-                                ->orWhere('cwdp.can_manage', true);
-                        })
-                        ->where(function ($g) use ($userId, $departmentId, $roleIds) {
-                            $g->where(function ($u) use ($userId) {
-                                $u->where('cwdp.grantee_type', 'user')->where('cwdp.grantee_id', $userId);
+                ->where(function (Builder $shared) use ($userId, $departmentId, $roleIds, $sharedFolderIds) {
+                    $shared->whereExists(function ($sub) use ($userId, $departmentId, $roleIds) {
+                        $sub->select(DB::raw(1))
+                            ->from('company_word_document_permissions as cwdp')
+                            ->whereColumn('cwdp.word_document_id', 'company_word_documents.id')
+                            ->where(function ($exp) {
+                                $exp->whereNull('cwdp.expires_at')->orWhere('cwdp.expires_at', '>', now());
+                            })
+                            ->where(function ($flags) {
+                                $flags->where('cwdp.can_view', true)
+                                    ->orWhere('cwdp.can_edit', true)
+                                    ->orWhere('cwdp.can_manage', true)
+                                    ->orWhereIn('cwdp.role', ['viewer', 'commenter', 'editor']);
+                            })
+                            ->where(function ($g) use ($userId, $departmentId, $roleIds) {
+                                $g->where(function ($u) use ($userId) {
+                                    $u->where('cwdp.grantee_type', 'user')->where('cwdp.grantee_id', $userId);
+                                });
+                                if ($departmentId !== null) {
+                                    $g->orWhere(function ($d) use ($departmentId) {
+                                        $d->where('cwdp.grantee_type', 'department')->where('cwdp.grantee_id', $departmentId);
+                                    });
+                                }
+                                if ($roleIds !== []) {
+                                    $g->orWhere(function ($r) use ($roleIds) {
+                                        $r->where('cwdp.grantee_type', 'role')->whereIn('cwdp.grantee_id', $roleIds);
+                                    });
+                                }
                             });
-                            if ($departmentId !== null) {
-                                $g->orWhere(function ($d) use ($departmentId) {
-                                    $d->where('cwdp.grantee_type', 'department')->where('cwdp.grantee_id', $departmentId);
-                                });
-                            }
-                            if ($roleIds !== []) {
-                                $g->orWhere(function ($r) use ($roleIds) {
-                                    $r->where('cwdp.grantee_type', 'role')->whereIn('cwdp.grantee_id', $roleIds);
-                                });
-                            }
-                        });
+                    });
+
+                    if ($sharedFolderIds !== []) {
+                        $shared->orWhereIn('company_word_documents.folder_id', $sharedFolderIds);
+                    }
                 });
+        }
+
+        if ($scope === 'my_department') {
+            if ($departmentId === null) {
+                return $query->whereRaw('1 = 0');
+            }
+
+            $this->scopeViewable($query, $user);
+
+            if ($folderId !== null) {
+                if (! in_array($folderId, $this->resolver->accessibleFolderIds($user), true)) {
+                    return $query->whereRaw('1 = 0');
+                }
+                return $query->where('company_word_documents.folder_id', $folderId);
+            }
+
+            return $query->where('company_word_documents.department_id', $departmentId);
         }
 
         if ($scope === 'drive') {
@@ -163,18 +182,33 @@ class WordDocumentPermissionService
                 return $query;
             }
 
-            return $query->where(function (Builder $q) use ($userId, $departmentId) {
+            if ($folderId !== null) {
+                return $this->scopeViewable($query, $user);
+            }
+
+            $partition = $this->resolver->partitionRemovalsForUser($user, DrivePermissionResolver::TYPE_WORD);
+
+            $query->where(function (Builder $q) use ($userId, $departmentId) {
                 $q->where('company_word_documents.owner_id', $userId)
                     ->orWhere('company_word_documents.created_by', $userId)
-                    ->orWhere('company_word_documents.visibility', CompanyWordDocument::VISIBILITY_COMPANY);
+                    ->orWhere('company_word_documents.visibility', CompanyWordDocument::VISIBILITY_COMPANY)
+                    ->orWhere('company_word_documents.general_access', CompanyWordDocument::GENERAL_ACCESS_ORGANIZATION);
 
                 if ($departmentId !== null) {
                     $q->orWhere(function (Builder $d) use ($departmentId) {
-                        $d->where('company_word_documents.visibility', CompanyWordDocument::VISIBILITY_DEPARTMENT)
-                            ->where('company_word_documents.department_id', $departmentId);
+                        $d->where(function (Builder $dv) {
+                            $dv->where('company_word_documents.visibility', CompanyWordDocument::VISIBILITY_DEPARTMENT)
+                                ->orWhere('company_word_documents.general_access', CompanyWordDocument::GENERAL_ACCESS_DEPARTMENT);
+                        })->where('company_word_documents.department_id', $departmentId);
                     });
                 }
             });
+
+            if ($partition['blocked_ids'] !== []) {
+                $query->whereNotIn('company_word_documents.id', $partition['blocked_ids']);
+            }
+
+            return $query;
         }
 
         return $this->scopeViewable($query, $user);
@@ -193,109 +227,148 @@ class WordDocumentPermissionService
         $userId = (int) $user->id;
         $departmentId = $user->department_id ? (int) $user->department_id : null;
         $roleIds = $this->userRoleIds($user);
+        $viewFolderIds = $this->resolver->accessibleFolderIds($user, DrivePermissionResolver::ROLE_VIEWER);
+        $partition = $this->resolver->partitionRemovalsForUser($user, DrivePermissionResolver::TYPE_WORD);
 
-        return $query->where(function (Builder $q) use ($userId, $departmentId, $roleIds) {
-            $q->where('company_word_documents.owner_id', $userId)
-                ->orWhere('company_word_documents.created_by', $userId)
-                ->orWhere('company_word_documents.visibility', CompanyWordDocument::VISIBILITY_COMPANY);
+        $query->where(function (Builder $wrapper) use ($userId, $departmentId, $roleIds, $viewFolderIds, $partition) {
+            $wrapper->where(function (Builder $q) use ($userId, $departmentId, $roleIds, $viewFolderIds) {
+                $q->where('company_word_documents.owner_id', $userId)
+                    ->orWhere('company_word_documents.created_by', $userId)
+                    ->orWhere('company_word_documents.visibility', CompanyWordDocument::VISIBILITY_COMPANY)
+                    ->orWhere('company_word_documents.general_access', CompanyWordDocument::GENERAL_ACCESS_ORGANIZATION)
+                    ->orWhere('company_word_documents.general_access', CompanyWordDocument::GENERAL_ACCESS_ANYONE_WITH_LINK);
 
-            if ($departmentId !== null) {
-                $q->orWhere(function (Builder $d) use ($departmentId) {
-                    $d->where('company_word_documents.visibility', CompanyWordDocument::VISIBILITY_DEPARTMENT)
-                        ->where('company_word_documents.department_id', $departmentId);
-                });
-            }
-
-            $q->orWhereExists(function ($sub) use ($userId, $departmentId, $roleIds) {
-                $sub->select(DB::raw(1))
-                    ->from('company_word_document_permissions as cwdp')
-                    ->whereColumn('cwdp.word_document_id', 'company_word_documents.id')
-                    ->where(function ($flags) {
-                        $flags->where('cwdp.can_view', true)
-                            ->orWhere('cwdp.can_edit', true)
-                            ->orWhere('cwdp.can_manage', true);
-                    })
-                    ->where(function ($g) use ($userId, $departmentId, $roleIds) {
-                        $g->where(function ($u) use ($userId) {
-                            $u->where('cwdp.grantee_type', 'user')->where('cwdp.grantee_id', $userId);
-                        });
-                        if ($departmentId !== null) {
-                            $g->orWhere(function ($d) use ($departmentId) {
-                                $d->where('cwdp.grantee_type', 'department')->where('cwdp.grantee_id', $departmentId);
-                            });
-                        }
-                        if ($roleIds !== []) {
-                            $g->orWhere(function ($r) use ($roleIds) {
-                                $r->where('cwdp.grantee_type', 'role')->whereIn('cwdp.grantee_id', $roleIds);
-                            });
-                        }
+                if ($departmentId !== null) {
+                    $q->orWhere(function (Builder $d) use ($departmentId) {
+                        $d->where(function (Builder $dv) {
+                            $dv->where('company_word_documents.visibility', CompanyWordDocument::VISIBILITY_DEPARTMENT)
+                                ->orWhere('company_word_documents.general_access', CompanyWordDocument::GENERAL_ACCESS_DEPARTMENT);
+                        })->where('company_word_documents.department_id', $departmentId);
                     });
+                }
+
+                $q->orWhereExists(function ($sub) use ($userId, $departmentId, $roleIds) {
+                    $sub->select(DB::raw(1))
+                        ->from('company_word_document_permissions as cwdp')
+                        ->whereColumn('cwdp.word_document_id', 'company_word_documents.id')
+                        ->where(function ($exp) {
+                            $exp->whereNull('cwdp.expires_at')->orWhere('cwdp.expires_at', '>', now());
+                        })
+                        ->where(function ($flags) {
+                            $flags->where('cwdp.can_view', true)
+                                ->orWhere('cwdp.can_edit', true)
+                                ->orWhere('cwdp.can_manage', true)
+                                ->orWhereIn('cwdp.role', ['viewer', 'commenter', 'editor']);
+                        })
+                        ->where(function ($g) use ($userId, $departmentId, $roleIds) {
+                            $g->where(function ($u) use ($userId) {
+                                $u->where('cwdp.grantee_type', 'user')->where('cwdp.grantee_id', $userId);
+                            });
+                            if ($departmentId !== null) {
+                                $g->orWhere(function ($d) use ($departmentId) {
+                                    $d->where('cwdp.grantee_type', 'department')->where('cwdp.grantee_id', $departmentId);
+                                });
+                            }
+                            if ($roleIds !== []) {
+                                $g->orWhere(function ($r) use ($roleIds) {
+                                    $r->where('cwdp.grantee_type', 'role')->whereIn('cwdp.grantee_id', $roleIds);
+                                });
+                            }
+                        });
+                });
+
+                if ($viewFolderIds !== []) {
+                    $q->orWhere(function (Builder $f) use ($viewFolderIds) {
+                        $f->whereIn('company_word_documents.folder_id', $viewFolderIds)
+                            ->where('company_word_documents.limited_access', false);
+                    });
+                }
             });
+
+            if ($partition['allowed_ids'] !== []) {
+                $wrapper->orWhereIn('company_word_documents.id', $partition['allowed_ids']);
+            }
         });
+
+        if ($partition['blocked_ids'] !== []) {
+            $query->whereNotIn('company_word_documents.id', $partition['blocked_ids']);
+        }
+
+        return $query;
     }
 
     /**
      * @param  array<int, array<string, mixed>>  $grants
      */
-    public function syncPermissions(CompanyWordDocument $doc, array $grants, User $actor): void
+    public function syncPermissions(CompanyWordDocument $doc, array $grants, User $actor, ?array $accessRemovals = null): void
     {
-        DB::transaction(function () use ($doc, $grants, $actor): void {
+        DB::transaction(function () use ($doc, $grants, $actor, $accessRemovals): void {
             CompanyWordDocumentPermission::where('word_document_id', $doc->id)->delete();
 
+            $seen = [];
             foreach ($grants as $grant) {
                 $type = (string) ($grant['grantee_type'] ?? '');
                 if (! in_array($type, ['user', 'department', 'role'], true)) {
                     continue;
                 }
+                $granteeId = (int) ($grant['grantee_id'] ?? 0);
+                if ($granteeId <= 0) {
+                    continue;
+                }
+                $key = "{$type}:{$granteeId}";
+                if (isset($seen[$key])) {
+                    continue;
+                }
+                $seen[$key] = true;
+
+                $hasExplicitRole = ! empty($grant['role']);
+                $role = $this->resolver->normalizeRoleFromGrant($grant);
+                $actionPerms = DrivePermissionResolver::sanitizeActionPermissions(
+                    is_array($grant['action_permissions'] ?? null) ? $grant['action_permissions'] : null
+                );
+
+                if ($hasExplicitRole) {
+                    $canView = true;
+                    $canEdit = $role === DrivePermissionResolver::ROLE_EDITOR;
+                    $canManage = $canEdit;
+                    $canDownload = array_key_exists('can_download', $actionPerms)
+                        ? (bool) $actionPerms['can_download']
+                        : (array_key_exists('can_download', $grant) ? (bool) $grant['can_download'] : $canEdit);
+                } else {
+                    $canView = (bool) ($grant['can_view'] ?? true);
+                    $canEdit = (bool) ($grant['can_edit'] ?? false);
+                    $canDownload = array_key_exists('can_download', $actionPerms)
+                        ? (bool) $actionPerms['can_download']
+                        : (bool) ($grant['can_download'] ?? false);
+                    $canManage = (bool) ($grant['can_manage'] ?? false);
+                }
 
                 CompanyWordDocumentPermission::create([
                     'word_document_id' => $doc->id,
                     'grantee_type' => $type,
-                    'grantee_id' => (int) $grant['grantee_id'],
-                    'can_view' => (bool) ($grant['can_view'] ?? true),
-                    'can_edit' => (bool) ($grant['can_edit'] ?? false),
-                    'can_download' => (bool) ($grant['can_download'] ?? false),
-                    'can_manage' => (bool) ($grant['can_manage'] ?? false),
+                    'grantee_id' => $granteeId,
+                    'role' => $role,
+                    'action_permissions' => $actionPerms !== [] ? $actionPerms : null,
+                    'expires_at' => DrivePolicyService::parseExpiresAt($grant['expires_at'] ?? null),
+                    'can_view' => $canView,
+                    'can_edit' => $canEdit,
+                    'can_download' => $canDownload,
+                    'can_manage' => $canManage,
                     'granted_by' => $actor->id,
                 ]);
             }
+
+            if ($accessRemovals !== null) {
+                $this->resolver->syncAccessRemovals(
+                    DrivePermissionResolver::TYPE_WORD,
+                    (int) $doc->id,
+                    $accessRemovals,
+                    $actor
+                );
+            }
         });
-    }
 
-    protected function isOwner(User $user, CompanyWordDocument $doc): bool
-    {
-        return (int) $doc->owner_id === (int) $user->id
-            || (int) $doc->created_by === (int) $user->id;
-    }
-
-    protected function hasGrant(User $user, CompanyWordDocument $doc, string $column): bool
-    {
-        return $this->matchingGrantsQuery($user, $doc)->where($column, true)->exists();
-    }
-
-    protected function matchingGrantsQuery(User $user, CompanyWordDocument $doc): Builder
-    {
-        $userId = (int) $user->id;
-        $departmentId = $user->department_id ? (int) $user->department_id : null;
-        $roleIds = $this->userRoleIds($user);
-
-        return CompanyWordDocumentPermission::query()
-            ->where('word_document_id', $doc->id)
-            ->where(function (Builder $q) use ($userId, $departmentId, $roleIds) {
-                $q->where(function (Builder $u) use ($userId) {
-                    $u->where('grantee_type', 'user')->where('grantee_id', $userId);
-                });
-                if ($departmentId !== null) {
-                    $q->orWhere(function (Builder $d) use ($departmentId) {
-                        $d->where('grantee_type', 'department')->where('grantee_id', $departmentId);
-                    });
-                }
-                if ($roleIds !== []) {
-                    $q->orWhere(function (Builder $r) use ($roleIds) {
-                        $r->where('grantee_type', 'role')->whereIn('grantee_id', $roleIds);
-                    });
-                }
-            });
+        $this->resolver->flushCache();
     }
 
     /**

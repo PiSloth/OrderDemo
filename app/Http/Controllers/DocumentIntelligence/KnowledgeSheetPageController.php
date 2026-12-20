@@ -7,6 +7,7 @@ use App\DocumentIntelligence\OnlyOffice\OnlyOfficeDocumentService;
 use App\DocumentIntelligence\Sheets\KnowledgeSheetService;
 use App\DocumentIntelligence\Sheets\SheetPermissionService;
 use App\Http\Controllers\Controller;
+use App\Models\Branch;
 use App\Models\Department;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -40,6 +41,7 @@ class KnowledgeSheetPageController extends Controller
             'onlyOfficeEnabled' => app(OnlyOfficeDocumentService::class)->canUseForSheet($sheet),
             'folders' => $this->folderService->listForUser($user),
             'departments' => Department::orderBy('name')->get(['id', 'name']),
+            'branches' => Branch::orderBy('name')->get(['id', 'name']),
             'users' => User::where(fn ($q) => $q->where('suspended', false)->orWhereNull('suspended'))->orderBy('name')->get(['id', 'name', 'email']),
             'roles' => Role::orderBy('name')->get(['id', 'name']),
         ]);

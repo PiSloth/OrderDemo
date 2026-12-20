@@ -183,11 +183,30 @@ Route::prefix('v1/di')
     ->group(function () {
         Route::get('/folders', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentFolderController::class, 'index'])
             ->name('folders.index');
+        Route::get('/folders/{folder}', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentFolderController::class, 'show'])
+            ->whereNumber('folder')
+            ->name('folders.show');
         Route::post('/folders', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentFolderController::class, 'store'])
             ->name('folders.store');
         Route::patch('/folders/{folder}', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentFolderController::class, 'update'])
             ->whereNumber('folder')
             ->name('folders.update');
+        Route::put('/folders/{folder}/permissions', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentFolderController::class, 'syncPermissions'])
+            ->whereNumber('folder')
+            ->name('folders.permissions.sync');
+
+        Route::get('/comments/{type}/{identifier}', [\App\Http\Controllers\Api\DocumentIntelligence\DriveCommentController::class, 'index'])
+            ->whereIn('type', ['folder', 'document', 'sheet', 'word'])
+            ->name('comments.index');
+        Route::post('/comments/{type}/{identifier}', [\App\Http\Controllers\Api\DocumentIntelligence\DriveCommentController::class, 'store'])
+            ->whereIn('type', ['folder', 'document', 'sheet', 'word'])
+            ->name('comments.store');
+        Route::patch('/comments/{comment}/resolve', [\App\Http\Controllers\Api\DocumentIntelligence\DriveCommentController::class, 'toggleResolve'])
+            ->whereNumber('comment')
+            ->name('comments.resolve');
+        Route::delete('/comments/{comment}', [\App\Http\Controllers\Api\DocumentIntelligence\DriveCommentController::class, 'destroy'])
+            ->whereNumber('comment')
+            ->name('comments.destroy');
 
         Route::get('/documents', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'index'])
             ->name('documents.index');
@@ -341,6 +360,52 @@ Route::prefix('v1/di')
             ->whereIn('type', ['file', 'word', 'sheet'])
             ->whereUuid('uuid')
             ->name('bin.force-delete');
+
+        // Enterprise Governance: Link Rotation, Lock/Freeze, Re-auth, Audit Trail
+        Route::post('/governance/{type}/{identifier}/rotate-link', [\App\Http\Controllers\Api\DocumentIntelligence\DriveGovernanceController::class, 'rotateLink'])
+            ->whereIn('type', ['folder', 'document', 'sheet', 'word'])
+            ->name('governance.rotate-link');
+        Route::post('/governance/{type}/{identifier}/lock', [\App\Http\Controllers\Api\DocumentIntelligence\DriveGovernanceController::class, 'toggleLock'])
+            ->whereIn('type', ['folder', 'document', 'sheet', 'word'])
+            ->name('governance.lock');
+        Route::post('/governance/reauth', [\App\Http\Controllers\Api\DocumentIntelligence\DriveGovernanceController::class, 'reauth'])
+            ->name('governance.reauth');
+        Route::get('/governance/reauth-status', [\App\Http\Controllers\Api\DocumentIntelligence\DriveGovernanceController::class, 'reauthStatus'])
+            ->name('governance.reauth-status');
+        Route::post('/audit/client-event', [\App\Http\Controllers\Api\DocumentIntelligence\DriveGovernanceController::class, 'clientEvent'])
+            ->name('audit.client-event');
+        Route::get('/audit/{type}/{identifier}', [\App\Http\Controllers\Api\DocumentIntelligence\DriveGovernanceController::class, 'itemAudit'])
+            ->whereIn('type', ['folder', 'document', 'sheet', 'word'])
+            ->name('audit.item');
+
+        // Access Requests Workflow
+        Route::get('/access-requests', [\App\Http\Controllers\Api\DocumentIntelligence\DriveAccessRequestController::class, 'index'])
+            ->name('access-requests.index');
+        Route::post('/access-requests', [\App\Http\Controllers\Api\DocumentIntelligence\DriveAccessRequestController::class, 'store'])
+            ->name('access-requests.store');
+        Route::post('/access-requests/{accessRequest}/approve', [\App\Http\Controllers\Api\DocumentIntelligence\DriveAccessRequestController::class, 'approve'])
+            ->whereNumber('accessRequest')
+            ->name('access-requests.approve');
+        Route::post('/access-requests/{accessRequest}/deny', [\App\Http\Controllers\Api\DocumentIntelligence\DriveAccessRequestController::class, 'deny'])
+            ->whereNumber('accessRequest')
+            ->name('access-requests.deny');
+
+        // Admin Governance Console (Audit Export, Policy Ceilings, Offboarding Ownership Transfer)
+        Route::get('/admin/audit', [\App\Http\Controllers\Api\DocumentIntelligence\DriveAdminGovernanceController::class, 'auditIndex'])
+            ->name('admin.audit.index');
+        Route::get('/admin/audit/export', [\App\Http\Controllers\Api\DocumentIntelligence\DriveAdminGovernanceController::class, 'auditExport'])
+            ->name('admin.audit.export');
+        Route::get('/admin/policies', [\App\Http\Controllers\Api\DocumentIntelligence\DriveAdminGovernanceController::class, 'policiesIndex'])
+            ->name('admin.policies.index');
+        Route::put('/admin/policies', [\App\Http\Controllers\Api\DocumentIntelligence\DriveAdminGovernanceController::class, 'policiesUpsert'])
+            ->name('admin.policies.upsert');
+        Route::delete('/admin/policies/{policy}', [\App\Http\Controllers\Api\DocumentIntelligence\DriveAdminGovernanceController::class, 'policiesDestroy'])
+            ->whereNumber('policy')
+            ->name('admin.policies.destroy');
+        Route::get('/admin/offboarding/flagged', [\App\Http\Controllers\Api\DocumentIntelligence\DriveAdminGovernanceController::class, 'flaggedOffboarding'])
+            ->name('admin.offboarding.flagged');
+        Route::post('/admin/offboarding/transfer', [\App\Http\Controllers\Api\DocumentIntelligence\DriveAdminGovernanceController::class, 'transferOwnership'])
+            ->name('admin.offboarding.transfer');
 
         Route::middleware('throttle:ai-messages')->group(function () {
             Route::post('/documents/{uuid}/summarize', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentAssistantController::class, 'summarize'])

@@ -36,6 +36,10 @@ import OnlyOfficeEditor from '../../components/documentIntelligence/OnlyOfficeEd
 import DrawioEditor from '../../components/documentIntelligence/DrawioEditor';
 import DocumentTestQuestionsPane from '../../components/documentIntelligence/DocumentTestQuestionsPane';
 import DriveFileDrawer from '../../components/documentIntelligence/DriveFileDrawer';
+import DriveSharePanel from '../../components/documentIntelligence/DriveSharePanel';
+import DriveWatermarkOverlay from '../../components/documentIntelligence/DriveWatermarkOverlay';
+import DriveReauthModal from '../../components/documentIntelligence/DriveReauthModal';
+import useDriveContentProtection from '../../Hooks/useDriveContentProtection';
 
 const ONLYOFFICE_EXTENSIONS = ['docx', 'doc', 'odt', 'rtf', 'txt', 'xlsx', 'xls', 'ods', 'csv', 'pptx', 'ppt', 'odp', 'pdf'];
 const ONLYOFFICE_EDITABLE_EXTENSIONS = ['docx', 'xlsx', 'pptx'];
@@ -56,6 +60,7 @@ export default function Show({
     questionPermissions = {},
     folders: initialFolders = [],
     departments = [],
+    branches = [],
     users = [],
     roles = [],
 }) {
@@ -97,6 +102,13 @@ export default function Show({
     const [visibility, setVisibility] = useState('restricted');
     const [newGrantType, setNewGrantType] = useState('department');
     const [newGrantId, setNewGrantId] = useState('');
+    const [reauthState, setReauthState] = useState(null);
+
+    useDriveContentProtection({
+        canPrint: doc?.can?.print !== false,
+        canCopy: doc?.can?.copy !== false,
+        auditContext: doc?.uuid ? { itemType: 'document', itemIdentifier: doc.uuid } : null,
+    });
 
     const loadDoc = useCallback(async () => {
         setLoading(true);
@@ -110,8 +122,15 @@ export default function Show({
             if (preferUniverViewer && canManage && data?.live_edit_enabled) {
                 setIsLiveEditing(true);
             }
-        } catch {
-            toast.error('Unable to load document details.');
+        } catch (err) {
+            if (err?.response?.status === 423 && err?.response?.data?.requires_reauth) {
+                setReauthState({
+                    title: err.response.data.title || 'Protected Document',
+                    sensitivityLabel: err.response.data.sensitivity_label || 'strictly_confidential',
+                });
+            } else {
+                toast.error('Unable to load document details.');
+            }
         } finally {
             setLoading(false);
         }
@@ -230,6 +249,24 @@ export default function Show({
     }
 
     if (!doc) {
+        if (reauthState) {
+            return (
+                <AppLayout title="Protected Document">
+                    <DriveReauthModal
+                        open={true}
+                        title={reauthState.title}
+                        sensitivityLabel={reauthState.sensitivityLabel}
+                        onVerified={() => {
+                            setReauthState(null);
+                            setOnlyOfficeReloadKey((k) => k + 1);
+                            loadDoc();
+                        }}
+                        onCancel={() => router.visit('/document-intelligence')}
+                    />
+                </AppLayout>
+            );
+        }
+
         return (
             <AppLayout title="Document Not Found">
                 <div className="py-20 text-center text-sm text-slate-500">Document not found.</div>
@@ -313,6 +350,7 @@ export default function Show({
             >
                 <Head title={`${doc.title} — STT Drive`} />
                 <Toaster position="top-right" />
+                <DriveWatermarkOverlay enabled={Boolean(doc?.watermark?.enabled)} text={doc?.watermark?.text || ''} />
                 {!isFullscreen && <AppAsideBar />}
 
                 <div className="flex flex-1 min-w-0 flex-col h-full">
@@ -525,7 +563,7 @@ export default function Show({
                                     </button>
                                 ))}
 
-                            {isExcel && canUpload && (
+                            {isExcel && canUpload && doc?.can?.duplicate !== false && (
                                 <button
                                     type="button"
                                     disabled={convertingLive}
@@ -636,6 +674,9 @@ export default function Show({
                                 documentUuid={doc.uuid}
                                 title={doc.title}
                                 fullPage={true}
+                                canPrint={doc?.can?.print !== false}
+                                canCopy={doc?.can?.copy !== false}
+                                watermarkText={doc?.watermark?.enabled ? doc?.watermark?.text : ''}
                             />
                         ) : isPresentation ? (
                             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center bg-stone-50 dark:bg-slate-950">
@@ -674,6 +715,8 @@ export default function Show({
                             <DocxOriginalViewer
                                 documentUuid={doc.uuid}
                                 version={rev?.version ?? 1}
+                                canCopy={doc?.can?.copy !== false}
+                                watermarkText={doc?.watermark?.enabled ? doc?.watermark?.text : ''}
                             />
                         ) : (
                             <UniverFileViewer
@@ -705,19 +748,24 @@ export default function Show({
                                 doc={doc}
                                 folders={folders}
                                 departments={departments}
+                                branches={branches}
                                 users={users}
                                 roles={roles}
                                 onClose={() => setShowInfoDrawer(false)}
                                 onDocUpdated={(updated) => {
                                     const prevLiveEdit = Boolean(doc?.live_edit_enabled);
                                     const prevVersion = doc?.current_version?.version;
+                                    const prevControls = JSON.stringify(doc?.security_controls || null);
+                                    const prevCan = JSON.stringify(doc?.can || null);
                                     setDoc(updated);
                                     if (!updated?.live_edit_enabled) {
                                         setIsLiveEditing(false);
                                     }
                                     if (
                                         Boolean(updated?.live_edit_enabled) !== prevLiveEdit ||
-                                        updated?.current_version?.version !== prevVersion
+                                        updated?.current_version?.version !== prevVersion ||
+                                        JSON.stringify(updated?.security_controls || null) !== prevControls ||
+                                        JSON.stringify(updated?.can || null) !== prevCan
                                     ) {
                                         setOnlyOfficeReloadKey((k) => k + 1);
                                     }
@@ -860,6 +908,7 @@ export default function Show({
             }
         >
             <Toaster position="top-right" />
+            <DriveWatermarkOverlay enabled={Boolean(doc?.watermark?.enabled)} text={doc?.watermark?.text || ''} />
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 {/* Left Column: AI Summary & Preview */}
@@ -914,7 +963,14 @@ export default function Show({
                     )}
 
                     {/* Inline Browser Document Preview & Live Editor (PDF.js / Univer Sheets / Univer Docs) */}
-                    {isPdf && <PdfJsViewer documentUuid={doc.uuid} title={doc.title} />}
+                    {isPdf && (
+                        <PdfJsViewer
+                            documentUuid={doc.uuid}
+                            title={doc.title}
+                            canPrint={doc?.can?.print !== false}
+                            canCopy={doc?.can?.copy !== false}
+                        />
+                    )}
                     {isExcel && (
                         <UniverFileViewer
                             documentUuid={doc.uuid}
@@ -1013,59 +1069,25 @@ export default function Show({
                         <div className="rounded-2xl border border-stone-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 text-xs space-y-3">
                             <div className="flex items-center gap-1.5">
                                 <Shield className="h-4 w-4 text-blue-600" />
-                                <h3 className="text-sm font-semibold">Access Permissions</h3>
+                                <h3 className="text-sm font-semibold">Share &amp; Access Permissions</h3>
                             </div>
-                            <select
-                                value={visibility}
-                                onChange={(e) => setVisibility(e.target.value)}
-                                className="w-full rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
-                            >
-                                <option value="restricted">Restricted (Explicit Grants Only)</option>
-                                <option value="department">Department Members</option>
-                                <option value="company">Company-wide</option>
-                            </select>
-
-                            <div className="flex gap-1.5">
-                                <select value={newGrantType} onChange={(e) => { setNewGrantType(e.target.value); setNewGrantId(''); }} className="rounded-lg border px-2 py-1">
-                                    <option value="department">Dept</option>
-                                    <option value="user">User</option>
-                                    <option value="role">Role</option>
-                                </select>
-                                <select value={newGrantId} onChange={(e) => setNewGrantId(e.target.value)} className="flex-1 rounded-lg border px-2 py-1">
-                                    <option value="">Select...</option>
-                                    {(newGrantType === 'department' ? departments : newGrantType === 'user' ? users : roles).map((item) => (
-                                        <option key={item.id} value={item.id}>{item.name}</option>
-                                    ))}
-                                </select>
-                                <button type="button" onClick={handleAddGrant} className="rounded-lg bg-stone-900 text-white px-2.5 py-1">Add</button>
-                            </div>
-
-                            <div className="space-y-1.5">
-                                {grants.map((g, idx) => (
-                                    <div key={`${g.grantee_type}-${g.grantee_id}`} className="rounded-lg border border-stone-200 dark:border-slate-800 p-2">
-                                        <div className="flex justify-between font-medium mb-1">
-                                            <span>{g.grantee_type} #{g.grantee_id}</span>
-                                            <button type="button" onClick={() => setGrants((p) => p.filter((_, i) => i !== idx))} className="text-rose-500">Remove</button>
-                                        </div>
-                                        <div className="flex flex-wrap gap-2.5 text-[11px]">
-                                            {['can_view', 'can_download', 'can_summarize', 'can_manage'].map((flag) => (
-                                                <label key={flag} className="inline-flex items-center gap-1">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={Boolean(g[flag])}
-                                                        onChange={(e) => setGrants((p) => p.map((row, i) => (i === idx ? { ...row, [flag]: e.target.checked } : row)))}
-                                                    />
-                                                    <span>{flag.replace('can_', '')}</span>
-                                                </label>
-                                            ))}
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-
-                            <button type="button" onClick={handleSavePermissions} className="w-full rounded-lg bg-blue-600 py-1.5 font-medium text-white hover:bg-blue-500">
-                                Save Permissions
-                            </button>
+                            <DriveSharePanel
+                                itemType="document"
+                                itemIdentifier={documentUuid}
+                                permissionState={doc.permission_state || null}
+                                canShare={Boolean(doc?.can?.share)}
+                                users={users}
+                                departments={departments}
+                                branches={branches}
+                                roles={roles}
+                                onSaved={(updated) => {
+                                    if (updated) {
+                                        setDoc(updated);
+                                        setVisibility(updated.visibility || 'department');
+                                        setGrants(updated.permissions || []);
+                                    }
+                                }}
+                            />
                         </div>
                     )}
                 </div>

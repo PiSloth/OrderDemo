@@ -7,11 +7,20 @@ import {
     Loader2,
     Maximize2,
     Minimize2,
+    Printer,
     ZoomIn,
     ZoomOut,
 } from 'lucide-react';
+import DriveWatermarkOverlay from './DriveWatermarkOverlay';
 
-export default function PdfJsViewer({ documentUuid, title = 'PDF Document', fullPage = false }) {
+export default function PdfJsViewer({
+    documentUuid,
+    title = 'PDF Document',
+    fullPage = false,
+    canPrint = true,
+    canCopy = true,
+    watermarkText = '',
+}) {
     const canvasRef = useRef(null);
     const pdfDocRef = useRef(null);
     const renderTaskRef = useRef(null);
@@ -113,6 +122,28 @@ export default function PdfJsViewer({ documentUuid, title = 'PDF Document', full
                 const task = page.render({ canvasContext: ctx, viewport });
                 renderTaskRef.current = task;
                 await task.promise;
+
+                // Burn diagonal watermark directly onto the PDF canvas so DOM removal cannot strip it
+                if (watermarkText) {
+                    ctx.save();
+                    ctx.globalAlpha = 0.14;
+                    ctx.fillStyle = '#0f172a';
+                    ctx.font = 'bold 16px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    const stepX = Math.max(260, viewport.width / 2);
+                    const stepY = Math.max(180, viewport.height / 4);
+                    for (let y = 80; y < viewport.height + 120; y += stepY) {
+                        for (let x = 60; x < viewport.width + 120; x += stepX) {
+                            ctx.save();
+                            ctx.translate(x, y);
+                            ctx.rotate(-0.42);
+                            ctx.fillText(watermarkText, 0, 0);
+                            ctx.restore();
+                        }
+                    }
+                    ctx.restore();
+                }
             } catch (err) {
                 if (err?.name !== 'RenderingCancelledException' && !cancelled) {
                     setError('Failed to render PDF page.');
@@ -125,7 +156,7 @@ export default function PdfJsViewer({ documentUuid, title = 'PDF Document', full
         return () => {
             cancelled = true;
         };
-    }, [pageNum, scale, numPages]);
+    }, [pageNum, scale, numPages, watermarkText]);
 
     return (
         <div
@@ -196,6 +227,17 @@ export default function PdfJsViewer({ documentUuid, title = 'PDF Document', full
                         </button>
                     </div>
 
+                    {canPrint && (
+                        <button
+                            type="button"
+                            onClick={() => window.print()}
+                            className="rounded-lg border border-stone-200 dark:border-slate-700 p-1.5 text-slate-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800"
+                            title="Print PDF"
+                        >
+                            <Printer className="h-3.5 w-3.5" />
+                        </button>
+                    )}
+
                     <button
                         type="button"
                         onClick={() => setFullscreen((v) => !v)}
@@ -209,7 +251,11 @@ export default function PdfJsViewer({ documentUuid, title = 'PDF Document', full
 
             {/* Canvas Viewport */}
             <div
+                onCopy={!canCopy ? (e) => e.preventDefault() : undefined}
+                onContextMenu={!canCopy ? (e) => e.preventDefault() : undefined}
                 className={`overflow-auto bg-slate-100 dark:bg-slate-950 flex justify-center p-4 ${
+                    !canCopy ? 'select-none ' : ''
+                }${
                     fullscreen ? 'flex-1 rounded-b-xl' : fullPage ? 'flex-1 min-h-0' : 'h-[620px]'
                 }`}
             >
@@ -226,6 +272,7 @@ export default function PdfJsViewer({ documentUuid, title = 'PDF Document', full
                     />
                 )}
             </div>
+            <DriveWatermarkOverlay enabled={Boolean(watermarkText)} text={watermarkText} />
         </div>
     );
 }

@@ -22,8 +22,12 @@ import {
 } from 'lucide-react';
 import AppAsideBar from '../../components/navigation/AppAsideBar';
 import SheetInfoDrawer from '../../components/documentIntelligence/SheetInfoDrawer';
+import DriveSharePanel from '../../components/documentIntelligence/DriveSharePanel';
 import DocumentUnlockScreen from '../../components/documentIntelligence/DocumentUnlockScreen';
 import OnlyOfficeEditor from '../../components/documentIntelligence/OnlyOfficeEditor';
+import DriveWatermarkOverlay from '../../components/documentIntelligence/DriveWatermarkOverlay';
+import DriveReauthModal from '../../components/documentIntelligence/DriveReauthModal';
+import useDriveContentProtection from '../../Hooks/useDriveContentProtection';
 import {
     decryptJsonWithDek,
     E2EE_MODE,
@@ -149,6 +153,7 @@ export default function SheetEditor({
     onlyOfficeEnabled = false,
     folders: initialFolders = [],
     departments = [],
+    branches = [],
     users = [],
     roles = [],
 }) {
@@ -174,6 +179,8 @@ export default function SheetEditor({
     const [conflictInfo, setConflictInfo] = useState(null);
     const [remoteUpdateNotice, setRemoteUpdateNotice] = useState(null);
     const [forceFallbackEditor, setForceFallbackEditor] = useState(false);
+    const [onlyOfficeReloadKey, setOnlyOfficeReloadKey] = useState(0);
+    const [reauthState, setReauthState] = useState(null);
 
     const containerRef = useRef(null);
     const univerRef = useRef(null);
@@ -190,8 +197,15 @@ export default function SheetEditor({
     const isE2ee = sheetData?.encryption_mode === E2EE_MODE;
     const isLocked = isE2ee && !unlockedDek;
     const canDownload = Boolean(sheetData?.can?.download);
+    const canExport = Boolean(sheetData?.can?.export ?? sheetData?.can?.download);
     const useOnlyOffice = Boolean(onlyOfficeEnabled && !forceFallbackEditor && sheetData && !isE2ee);
     useOnlyOfficeRef.current = useOnlyOffice;
+
+    useDriveContentProtection({
+        canPrint: useOnlyOffice || sheetData?.can?.print !== false,
+        canCopy: useOnlyOffice || sheetData?.can?.copy !== false,
+        auditContext: sheetUuid ? { itemType: 'sheet', itemIdentifier: sheetUuid } : null,
+    });
 
     useEffect(() => {
         titleRef.current = title;
@@ -231,8 +245,13 @@ export default function SheetEditor({
                     setDecryptedWorkbook(wb);
                 }
             }
-        } catch {
-            if (!silent) {
+        } catch (err) {
+            if (err?.response?.status === 423 && err?.response?.data?.requires_reauth) {
+                setReauthState({
+                    title: err.response.data.title || 'Protected Sheet',
+                    sensitivityLabel: err.response.data.sensitivity_label || 'strictly_confidential',
+                });
+            } else if (!silent) {
                 toast.error('Unable to load knowledge sheet.');
             }
         } finally {
@@ -593,8 +612,8 @@ export default function SheetEditor({
     };
 
     const handleExportCsv = () => {
-        if (!canDownload) {
-            toast.error('You do not have download permission for this sheet.');
+        if (!canExport) {
+            toast.error('You do not have export permission for this sheet.');
             return;
         }
         if (isE2ee) {
@@ -788,7 +807,7 @@ export default function SheetEditor({
                         </button>
                     )}
 
-                    {canDownload && !isLocked && (
+                    {canExport && !isLocked && (
                         <button
                             type="button"
                             onClick={handleExportCsv}
@@ -840,6 +859,7 @@ export default function SheetEditor({
                         <OnlyOfficeEditor
                             type="sheet"
                             uuid={sheetData.uuid}
+                            reloadKey={onlyOfficeReloadKey}
                             onStateChange={(st) => {
                                 if (st === 'saved' || st === 'dirty' || st === 'error') {
                                     setSaveState(st);
@@ -857,6 +877,7 @@ export default function SheetEditor({
                         sheet={sheetData}
                         folders={folders}
                         departments={departments}
+                        branches={branches}
                         users={users}
                         roles={roles}
                         activities={activities}
@@ -874,11 +895,19 @@ export default function SheetEditor({
                         }}
                         onClose={() => setShowInfoDrawer(false)}
                         onSheetUpdated={(updated) => {
+                            const prevControls = JSON.stringify(sheetData?.security_controls || null);
+                            const prevCan = JSON.stringify(sheetData?.can || null);
                             setSheetData(updated);
                             sheetModeRef.current = updated?.encryption_mode || 'none';
                             setActivities(updated.activities || []);
                             setVisibility(updated.visibility || 'department');
                             setGrants(updated.permissions || []);
+                            if (
+                                JSON.stringify(updated?.security_controls || null) !== prevControls ||
+                                JSON.stringify(updated?.can || null) !== prevCan
+                            ) {
+                                setOnlyOfficeReloadKey((k) => k + 1);
+                            }
                         }}
                         onSheetDeleted={() => router.visit('/document-intelligence')}
                         onFolderCreated={(created) => setFolders((prev) => [...prev, created])}
@@ -912,70 +941,37 @@ export default function SheetEditor({
             {/* Share / Permissions Modal */}
             {showPermissions && canManage && (
                 <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/40 p-4">
-                    <div className="w-full max-w-md rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3 text-xs">
+                    <div className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-3 text-xs">
                         <div className="flex items-center justify-between">
                             <h3 className="text-sm font-semibold">Share Knowledge Sheet</h3>
                             <button type="button" onClick={() => setShowPermissions(false)}><X className="h-4 w-4" /></button>
                         </div>
-                        <select
-                            value={visibility}
-                            onChange={(e) => setVisibility(e.target.value)}
-                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2"
-                        >
-                            <option value="restricted">Restricted (Explicit Grants Only)</option>
-                            <option value="department">Department Members</option>
-                            <option value="company">Company-wide (View)</option>
-                        </select>
-                        <div className="flex gap-1.5">
-                            <select value={newGrantType} onChange={(e) => { setNewGrantType(e.target.value); setNewGrantId(''); }} className="rounded-lg border px-2 py-1">
-                                <option value="department">Dept</option>
-                                <option value="user">User</option>
-                                <option value="role">Role</option>
-                            </select>
-                            <select value={newGrantId} onChange={(e) => setNewGrantId(e.target.value)} className="flex-1 rounded-lg border px-2 py-1">
-                                <option value="">Select...</option>
-                                {(newGrantType === 'department' ? departments : newGrantType === 'user' ? users : roles).map((item) => (
-                                    <option key={item.id} value={item.id}>{item.name}</option>
-                                ))}
-                            </select>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    if (!newGrantId) return;
-                                    setGrants((p) => [...p, { grantee_type: newGrantType, grantee_id: Number(newGrantId), can_view: true, can_edit: true, can_manage: false }]);
-                                    setNewGrantId('');
-                                }}
-                                className="rounded-lg bg-slate-900 text-white px-3 py-1"
-                            >
-                                Add
-                            </button>
-                        </div>
-                        <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                            {grants.map((g, idx) => (
-                                <div key={`${g.grantee_type}-${g.grantee_id}-${idx}`} className="rounded-lg border p-2 flex items-center justify-between gap-2">
-                                    <span className="font-medium">{g.grantee_type} #{g.grantee_id}</span>
-                                    <div className="flex items-center gap-2">
-                                        {['can_view', 'can_edit', 'can_manage'].map((flag) => (
-                                            <label key={flag} className="inline-flex items-center gap-1">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={Boolean(g[flag])}
-                                                    onChange={(e) => setGrants((p) => p.map((r, i) => (i === idx ? { ...r, [flag]: e.target.checked } : r)))}
-                                                />
-                                                <span>{flag.replace('can_', '')}</span>
-                                            </label>
-                                        ))}
-                                        <button type="button" onClick={() => setGrants((p) => p.filter((_, i) => i !== idx))} className="text-rose-500">
-                                            <X className="h-3.5 w-3.5" />
-                                        </button>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                        <div className="flex justify-end gap-2 pt-2">
-                            <button type="button" onClick={() => setShowPermissions(false)} className="rounded-lg border px-3 py-1.5">Cancel</button>
-                            <button type="button" onClick={handleSavePermissions} className="rounded-lg bg-blue-600 px-4 py-1.5 font-medium text-white">Save</button>
-                        </div>
+                        <DriveSharePanel
+                            itemType="sheet"
+                            itemIdentifier={sheetUuid}
+                            permissionState={sheetData?.permission_state || null}
+                            canShare={Boolean(sheetData?.can?.share)}
+                            users={users}
+                            departments={departments}
+                            branches={branches}
+                            roles={roles}
+                            onSaved={(updated) => {
+                                if (updated) {
+                                    const prevControls = JSON.stringify(sheetData?.security_controls || null);
+                                    const prevCan = JSON.stringify(sheetData?.can || null);
+                                    setSheetData(updated);
+                                    setVisibility(updated.visibility || 'department');
+                                    setGrants(updated.permissions || []);
+                                    if (
+                                        JSON.stringify(updated?.security_controls || null) !== prevControls ||
+                                        JSON.stringify(updated?.can || null) !== prevCan
+                                    ) {
+                                        setOnlyOfficeReloadKey((k) => k + 1);
+                                    }
+                                }
+                                setShowPermissions(false);
+                            }}
+                        />
                     </div>
                 </div>
             )}
@@ -1097,6 +1093,18 @@ export default function SheetEditor({
                     </div>
                 </div>
             )}
+            <DriveWatermarkOverlay enabled={Boolean(sheetData?.watermark?.enabled)} text={sheetData?.watermark?.text || ''} />
+            <DriveReauthModal
+                open={Boolean(reauthState)}
+                title={reauthState?.title || 'Protected Sheet'}
+                sensitivityLabel={reauthState?.sensitivityLabel}
+                onVerified={() => {
+                    setReauthState(null);
+                    setOnlyOfficeReloadKey((k) => k + 1);
+                    loadSheet();
+                }}
+                onCancel={() => router.visit('/document-intelligence')}
+            />
         </div>
     );
 }

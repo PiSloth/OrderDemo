@@ -796,6 +796,23 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAIAdmin::class])
     ->get('/ai/usage-dashboard', [\App\Http\Controllers\AI\AIUsageDashboardController::class, 'index'])
     ->name('ai.usage-dashboard');
 
+Route::prefix('drive/share')
+    ->name('di.share.')
+    ->group(function () {
+        Route::get('/{token}', [\App\Http\Controllers\DocumentIntelligence\DriveShareLinkController::class, 'show'])
+            ->where('token', '[A-Za-z0-9]+')
+            ->name('show');
+        Route::post('/{token}/unlock', [\App\Http\Controllers\DocumentIntelligence\DriveShareLinkController::class, 'unlock'])
+            ->where('token', '[A-Za-z0-9]+')
+            ->name('unlock');
+        Route::get('/{token}/preview', [\App\Http\Controllers\DocumentIntelligence\DriveShareLinkController::class, 'preview'])
+            ->where('token', '[A-Za-z0-9]+')
+            ->name('preview');
+        Route::get('/{token}/download', [\App\Http\Controllers\DocumentIntelligence\DriveShareLinkController::class, 'download'])
+            ->where('token', '[A-Za-z0-9]+')
+            ->name('download');
+    });
+
 Route::middleware(['auth'])
     ->prefix('document-intelligence')
     ->name('di.')

@@ -5,6 +5,7 @@ namespace App\Services\Notifications;
 use App\Models\User;
 use App\Services\Notifications\Contracts\NotificationSourceInterface;
 use App\Services\Notifications\DTOs\NotificationItem;
+use App\Services\Notifications\Sources\DriveAccessRequestNotificationSource;
 use App\Services\Notifications\Sources\OrderNotificationSource;
 
 class NotificationAggregatorService
@@ -14,8 +15,10 @@ class NotificationAggregatorService
 
     public function __construct(
         OrderNotificationSource $orderSource,
+        DriveAccessRequestNotificationSource $driveSource,
     ) {
         $this->registerSource($orderSource);
+        $this->registerSource($driveSource);
     }
 
     public function registerSource(NotificationSourceInterface $source): void

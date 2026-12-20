@@ -19,6 +19,9 @@ class CompanyDocumentPermission extends Model
         'company_document_id',
         'grantee_type',
         'grantee_id',
+        'role',
+        'action_permissions',
+        'expires_at',
         'can_view',
         'can_download',
         'can_summarize',
@@ -28,6 +31,8 @@ class CompanyDocumentPermission extends Model
 
     protected $casts = [
         'grantee_id' => 'integer',
+        'action_permissions' => 'array',
+        'expires_at' => 'datetime',
         'can_view' => 'boolean',
         'can_download' => 'boolean',
         'can_summarize' => 'boolean',

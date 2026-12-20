@@ -6,6 +6,8 @@ use App\DocumentIntelligence\Documents\DocumentPermissionService;
 use App\DocumentIntelligence\Documents\DocumentService;
 use App\DocumentIntelligence\OnlyOffice\OnlyOfficeDocumentService;
 use App\DocumentIntelligence\OnlyOffice\OnlyOfficeJwtService;
+use App\DocumentIntelligence\Governance\DrivePolicyService;
+use App\DocumentIntelligence\Permissions\DrivePermissionResolver;
 use App\DocumentIntelligence\Sheets\KnowledgeSheetService;
 use App\DocumentIntelligence\Sheets\SheetPermissionService;
 use App\DocumentIntelligence\WordDocs\WordDocumentPermissionService;
@@ -28,6 +30,7 @@ class OnlyOfficeController extends Controller
         protected SheetPermissionService $sheetPermissions,
         protected DocumentService $documentService,
         protected DocumentPermissionService $documentPermissions,
+        protected DrivePermissionResolver $permissionResolver,
     ) {}
 
     /**
@@ -59,9 +62,23 @@ class OnlyOfficeController extends Controller
                 ], 200);
             }
 
-            $canEdit = $this->wordPermissions->canManage($user, $doc);
-            $canDownload = $this->wordPermissions->canDownload($user, $doc);
-            $config = $this->onlyOfficeService->buildWordEditorConfig($doc, $user, $canEdit, $canDownload);
+            $access = $this->permissionResolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_WORD);
+            if (! empty($access['require_reauth']) && ! app(DrivePolicyService::class)->isReauthValid()) {
+                return response()->json(['message' => 'Password verification required.', 'requires_reauth' => true], 423);
+            }
+            $canEdit = (bool) $access['can_edit'];
+            $canComment = (bool) $access['can_comment'];
+            $canDownload = (bool) $access['can_download'];
+            $granular = [
+                'export' => (bool) $access['can_export'],
+                'print' => (bool) $access['can_print'],
+                'copy' => (bool) $access['can_copy'],
+                'chat' => (bool) $access['can_chat'],
+                'review' => (bool) $access['can_review'],
+                'fill_forms' => (bool) $access['can_fill_forms'],
+                'modify_filter' => (bool) $access['can_modify_filter'],
+            ];
+            $config = $this->onlyOfficeService->buildWordEditorConfig($doc, $user, $canEdit, $canDownload, $canComment, $granular);
 
             return response()->json([
                 'enabled' => true,
@@ -87,9 +104,23 @@ class OnlyOfficeController extends Controller
                 ], 200);
             }
 
-            $canEdit = $this->sheetPermissions->canEdit($user, $sheet);
-            $canDownload = $this->sheetPermissions->canDownload($user, $sheet);
-            $config = $this->onlyOfficeService->buildSheetEditorConfig($sheet, $user, $canEdit, $canDownload);
+            $access = $this->permissionResolver->resolveForUser($user, $sheet, DrivePermissionResolver::TYPE_SHEET);
+            if (! empty($access['require_reauth']) && ! app(DrivePolicyService::class)->isReauthValid()) {
+                return response()->json(['message' => 'Password verification required.', 'requires_reauth' => true], 423);
+            }
+            $canEdit = (bool) $access['can_edit'];
+            $canComment = (bool) $access['can_comment'];
+            $canDownload = (bool) $access['can_download'];
+            $granular = [
+                'export' => (bool) $access['can_export'],
+                'print' => (bool) $access['can_print'],
+                'copy' => (bool) $access['can_copy'],
+                'chat' => (bool) $access['can_chat'],
+                'review' => (bool) $access['can_review'],
+                'fill_forms' => (bool) $access['can_fill_forms'],
+                'modify_filter' => (bool) $access['can_modify_filter'],
+            ];
+            $config = $this->onlyOfficeService->buildSheetEditorConfig($sheet, $user, $canEdit, $canDownload, $canComment, $granular);
 
             return response()->json([
                 'enabled' => true,
@@ -116,11 +147,24 @@ class OnlyOfficeController extends Controller
             }
 
             $ext = strtolower((string) ($doc->currentRevision?->file_extension ?? ''));
-            $canEdit = $this->documentPermissions->canManage($user, $doc)
-                && (bool) $doc->live_edit_enabled
-                && $this->onlyOfficeService->canEditDocumentExtension($ext);
-            $canDownload = $this->documentPermissions->canDownload($user, $doc);
-            $config = $this->onlyOfficeService->buildUploadedDocumentEditorConfig($doc, $user, $canEdit, $canDownload);
+            $liveEditOn = (bool) $doc->live_edit_enabled && $this->onlyOfficeService->canEditDocumentExtension($ext);
+            $access = $this->permissionResolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_DOCUMENT);
+            if (! empty($access['require_reauth']) && ! app(DrivePolicyService::class)->isReauthValid()) {
+                return response()->json(['message' => 'Password verification required.', 'requires_reauth' => true], 423);
+            }
+            $canEdit = (bool) $access['can_manage'] && $liveEditOn;
+            $canComment = (bool) $access['can_comment'] && $liveEditOn;
+            $canDownload = (bool) $access['can_download'];
+            $granular = [
+                'export' => (bool) $access['can_export'],
+                'print' => (bool) $access['can_print'],
+                'copy' => (bool) $access['can_copy'],
+                'chat' => (bool) $access['can_chat'],
+                'review' => $liveEditOn && (bool) $access['can_review'],
+                'fill_forms' => $liveEditOn && (bool) $access['can_fill_forms'],
+                'modify_filter' => (bool) $access['can_modify_filter'],
+            ];
+            $config = $this->onlyOfficeService->buildUploadedDocumentEditorConfig($doc, $user, $canEdit, $canDownload, $canComment, $granular);
 
             $docVersion = max(1, (int) ($doc->currentRevision?->version ?? 1));
             $ooRevision = max(1, (int) ($doc->onlyoffice_revision ?? 1));

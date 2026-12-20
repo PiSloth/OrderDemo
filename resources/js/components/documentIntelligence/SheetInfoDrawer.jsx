@@ -9,6 +9,7 @@ import {
     History,
     Info,
     Loader2,
+    MessageSquare,
     Plus,
     Share2,
     Shield,
@@ -16,7 +17,9 @@ import {
     X,
 } from 'lucide-react';
 import DriveFolderTreeModal from './DriveFolderTreeModal';
-import SearchableGranteeSelect from './SearchableGranteeSelect';
+import DriveSharePanel from './DriveSharePanel';
+import DriveCommentsPanel from './DriveCommentsPanel';
+import DriveSecurityActivityPanel from './DriveSecurityActivityPanel';
 import DocumentPasswordModal from './DocumentPasswordModal';
 import E2eeCollaboratorKeyPanel from './E2eeCollaboratorKeyPanel';
 import {
@@ -36,6 +39,7 @@ export default function SheetInfoDrawer({
     sheet,
     folders = [],
     departments = [],
+    branches = [],
     users = [],
     roles = [],
     activities: initialActivities = [],
@@ -294,7 +298,7 @@ export default function SheetInfoDrawer({
                 </div>
 
                 {/* Tabs */}
-                <div className="grid grid-cols-3 border-b border-stone-100 dark:border-slate-800 px-2 pt-1.5 text-[11px] font-medium">
+                <div className="grid grid-cols-4 border-b border-stone-100 dark:border-slate-800 px-1 pt-1.5 text-[10px] font-medium">
                     <button
                         type="button"
                         onClick={() => setActiveTab('details')}
@@ -316,6 +320,17 @@ export default function SheetInfoDrawer({
                         }`}
                     >
                         <Share2 className="h-3.5 w-3.5" /> Share
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('comments')}
+                        className={`flex items-center justify-center gap-1 pb-2 border-b-2 transition-colors ${
+                            activeTab === 'comments'
+                                ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                                : 'border-transparent text-slate-500 hover:text-slate-800'
+                        }`}
+                    >
+                        <MessageSquare className="h-3.5 w-3.5" /> Chat
                     </button>
                     <button
                         type="button"
@@ -541,198 +556,38 @@ export default function SheetInfoDrawer({
                     )}
 
                     {activeTab === 'share' && activeSheet && (
-                        <>
-                            {canShare ? (
-                                <form onSubmit={handleSavePermissions} className="space-y-3">
-                                    <label className="block">
-                                        <span className="font-semibold text-slate-700 dark:text-slate-200">General Access</span>
-                                        <select
-                                            value={visibility}
-                                            onChange={(e) => setVisibility(e.target.value)}
-                                            className="mt-1 w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
-                                        >
-                                            <option value="department">Department (Collaborative)</option>
-                                            <option value="company">Company-wide</option>
-                                            <option value="restricted">Restricted (Explicit Grants Only)</option>
-                                        </select>
-                                    </label>
+                        <DriveSharePanel
+                            itemType="sheet"
+                            itemIdentifier={activeSheet.uuid}
+                            permissionState={activeSheet.permission_state || null}
+                            canShare={canShare}
+                            users={users}
+                            departments={departments}
+                            branches={branches}
+                            roles={roles}
+                            onSaved={(updated) => {
+                                if (updated) {
+                                    setDetail(updated);
+                                    setGrants(updated.permissions || []);
+                                    onSheetUpdated?.(updated);
+                                }
+                            }}
+                        />
+                    )}
 
-                                    <div className="space-y-2">
-                                        <div className="flex items-center justify-between gap-1">
-                                            <span className="font-semibold text-slate-700 dark:text-slate-200">People &amp; Departments</span>
-                                            <div className="flex items-center gap-1">
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        setGrants((prev) => [
-                                                            ...prev,
-                                                            { grantee_type: 'user', grantee_id: users[0]?.id || 1, can_view: true, can_edit: true, can_download: false, can_manage: false },
-                                                        ])
-                                                    }
-                                                    className="inline-flex items-center gap-1 rounded-md border border-blue-200 dark:border-blue-500/40 bg-blue-50/70 dark:bg-blue-950/30 px-2 py-1 text-[11px] font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-100"
-                                                >
-                                                    <Plus className="h-3 w-3" /> Person
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        setGrants((prev) => [
-                                                            ...prev,
-                                                            { grantee_type: 'department', grantee_id: departments[0]?.id || 1, can_view: true, can_edit: true, can_download: false, can_manage: false },
-                                                        ])
-                                                    }
-                                                    className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-slate-700 px-2 py-1 text-[11px] hover:bg-stone-50 dark:hover:bg-slate-800"
-                                                >
-                                                    <Plus className="h-3 w-3" /> Dept
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        {grants.map((g, idx) => (
-                                            <div key={idx} className="rounded-lg border border-stone-200 dark:border-slate-800 p-2 space-y-1.5 bg-stone-50/50 dark:bg-slate-950/40">
-                                                <div className="flex items-center gap-1.5">
-                                                    <select
-                                                        value={g.grantee_type}
-                                                        onChange={(e) =>
-                                                            setGrants((prev) =>
-                                                                prev.map((item, i) =>
-                                                                    i === idx
-                                                                        ? {
-                                                                              ...item,
-                                                                              grantee_type: e.target.value,
-                                                                              grantee_id:
-                                                                                  e.target.value === 'user'
-                                                                                      ? users[0]?.id || 1
-                                                                                      : e.target.value === 'role'
-                                                                                        ? roles[0]?.id || 1
-                                                                                        : departments[0]?.id || 1,
-                                                                          }
-                                                                        : item
-                                                                )
-                                                            )
-                                                        }
-                                                        className="rounded border px-1.5 py-1 bg-white dark:bg-slate-900 text-[11px]"
-                                                    >
-                                                        <option value="user">Person</option>
-                                                        <option value="department">Dept</option>
-                                                        <option value="role">Role</option>
-                                                    </select>
-                                                    <SearchableGranteeSelect
-                                                        options={
-                                                            g.grantee_type === 'user'
-                                                                ? users
-                                                                : g.grantee_type === 'role'
-                                                                  ? roles
-                                                                  : departments
-                                                        }
-                                                        value={g.grantee_id}
-                                                        onChange={(id) =>
-                                                            setGrants((prev) =>
-                                                                prev.map((item, i) => (i === idx ? { ...item, grantee_id: id } : item))
-                                                            )
-                                                        }
-                                                        placeholder={g.grantee_type === 'user' ? 'Select person...' : 'Select...'}
-                                                        searchPlaceholder={g.grantee_type === 'user' ? 'Search person by name or email...' : 'Search...'}
-                                                    />
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setGrants((prev) => prev.filter((_, i) => i !== idx))}
-                                                        className="text-rose-500 p-1"
-                                                    >
-                                                        <Trash2 className="h-3.5 w-3.5" />
-                                                    </button>
-                                                </div>
-                                                <div className="flex flex-wrap gap-3 text-[11px] text-slate-600 dark:text-slate-300">
-                                                    <label className="flex items-center gap-1">
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={Boolean(g.can_view)}
-                                                            onChange={(e) =>
-                                                                setGrants((prev) => prev.map((it, i) => (i === idx ? { ...it, can_view: e.target.checked } : it)))
-                                                            }
-                                                        /> View
-                                                    </label>
-                                                    <label className="flex items-center gap-1">
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={Boolean(g.can_edit)}
-                                                            onChange={(e) =>
-                                                                setGrants((prev) => prev.map((it, i) => (i === idx ? { ...it, can_edit: e.target.checked } : it)))
-                                                            }
-                                                        /> Edit
-                                                    </label>
-                                                    <label className="flex items-center gap-1">
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={Boolean(g.can_download)}
-                                                            onChange={(e) =>
-                                                                setGrants((prev) => prev.map((it, i) => (i === idx ? { ...it, can_download: e.target.checked } : it)))
-                                                            }
-                                                        /> Download
-                                                    </label>
-                                                    <label className="flex items-center gap-1">
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={Boolean(g.can_manage)}
-                                                            onChange={(e) =>
-                                                                setGrants((prev) => prev.map((it, i) => (i === idx ? { ...it, can_manage: e.target.checked } : it)))
-                                                            }
-                                                        /> Manage
-                                                    </label>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-
-                                    <button
-                                        type="submit"
-                                        disabled={savingShare}
-                                        className="w-full rounded-lg bg-blue-600 py-2 font-medium text-white hover:bg-blue-500 disabled:opacity-50"
-                                    >
-                                        {savingShare ? 'Saving Access...' : 'Save Sharing Settings'}
-                                    </button>
-                                </form>
-                            ) : (
-                                <div className="rounded-xl border border-stone-200 dark:border-slate-800 p-3 text-slate-500">
-                                    Visibility: <strong className="capitalize text-slate-800 dark:text-slate-100">{activeSheet.visibility}</strong>. Only the creator of this sheet can share or change access settings.
-                                </div>
-                            )}
-
-                            {/* Shared History */}
-                            <div className="pt-3 border-t border-stone-100 dark:border-slate-800 space-y-2">
-                                <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                                    Shared History
-                                </div>
-                                {grants.length === 0 ? (
-                                    <p className="text-[11px] text-slate-400">No explicit shares recorded yet.</p>
-                                ) : (
-                                    <div className="space-y-2">
-                                        {grants.map((g, idx) => (
-                                            <div key={g.id || idx} className="rounded-lg border border-stone-100 dark:border-slate-800 p-2.5 text-[11px]">
-                                                <div className="font-medium text-slate-800 dark:text-slate-100">
-                                                    {resolveGranteeName(g)}{' '}
-                                                    <span className="text-[10px] font-normal uppercase text-slate-400">({g.grantee_type})</span>
-                                                </div>
-                                                <div className="mt-0.5 text-slate-500">
-                                                    {[g.can_view && 'View', g.can_edit && 'Edit', g.can_download && 'Download', g.can_manage && 'Manage']
-                                                        .filter(Boolean)
-                                                        .join(' · ') || 'No access'}
-                                                </div>
-                                                <div className="mt-1 text-[10px] text-slate-400">
-                                                    Shared by {g.granted_by_name || 'Owner'} · {formatDateTime(g.updated_at || g.created_at)}
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        </>
+                    {activeTab === 'comments' && activeSheet && (
+                        <DriveCommentsPanel itemType="sheet" itemIdentifier={activeSheet.uuid} />
                     )}
 
                     {activeTab === 'activity' && (
-                        <div className="space-y-2">
+                        <div className="space-y-4">
+                            {activeSheet && (
+                                <DriveSecurityActivityPanel itemType="sheet" itemIdentifier={activeSheet.uuid} />
+                            )}
+                            <div className="space-y-2 pt-2 border-t border-stone-100 dark:border-slate-800">
+                                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Edit Activity</div>
                             {activities.length === 0 ? (
-                                <div className="text-slate-400 text-center py-8">No activity recorded yet.</div>
+                                <div className="text-slate-400 text-center py-4">No activity recorded yet.</div>
                             ) : (
                                 activities.map((act) => (
                                     <div key={act.id} className="rounded-lg border border-stone-100 dark:border-slate-800 p-2.5">
@@ -743,6 +598,7 @@ export default function SheetInfoDrawer({
                                     </div>
                                 ))
                             )}
+                            </div>
                         </div>
                     )}
                         </>

@@ -12,15 +12,21 @@ import {
     FolderInput,
     Info,
     Loader2,
+    Lock,
+    MessageSquare,
     Plus,
     RefreshCw,
     Share2,
+    Shield,
     Sparkles,
     Trash2,
+    Unlock,
     X,
 } from 'lucide-react';
 import DriveFolderTreeModal from './DriveFolderTreeModal';
-import SearchableGranteeSelect from './SearchableGranteeSelect';
+import DriveSharePanel from './DriveSharePanel';
+import DriveCommentsPanel from './DriveCommentsPanel';
+import DriveSecurityActivityPanel from './DriveSecurityActivityPanel';
 
 function formatBytes(bytes) {
     const n = Number(bytes || 0);
@@ -41,6 +47,7 @@ export default function DriveFileDrawer({
     doc,
     folders = [],
     departments = [],
+    branches = [],
     users = [],
     roles = [],
     onClose,
@@ -63,7 +70,32 @@ export default function DriveFileDrawer({
     // AI Indexing state
     const [runningIndex, setRunningIndex] = useState(false);
     const [togglingLiveEdit, setTogglingLiveEdit] = useState(false);
+    const [togglingLock, setTogglingLock] = useState(false);
     const [deleting, setDeleting] = useState(false);
+
+    const handleToggleLock = async () => {
+        if (!detail?.uuid || togglingLock) return;
+        const nextLocked = !Boolean(detail.is_locked);
+        const reason = nextLocked ? (window.prompt('Optional lock reason (e.g. "Signed SOP — frozen"):') || '') : '';
+        if (nextLocked && reason === null) return;
+        setTogglingLock(true);
+        try {
+            await axios.post(`/api/v1/di/governance/document/${detail.uuid}/lock`, {
+                is_locked: nextLocked,
+                lock_reason: reason || null,
+            });
+            const fresh = await axios.get(`/api/v1/di/documents/${detail.uuid}`);
+            if (fresh.data?.data) {
+                setDetail(fresh.data.data);
+                onDocUpdated?.(fresh.data.data);
+            }
+            toast.success(nextLocked ? 'Document locked.' : 'Document unlocked.');
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Failed to update lock status.');
+        } finally {
+            setTogglingLock(false);
+        }
+    };
 
     useEffect(() => {
         if (!doc?.uuid) {
@@ -246,7 +278,7 @@ export default function DriveFileDrawer({
                 ) : (
                     <>
                         {/* Tabs */}
-                        <div className="grid grid-cols-3 border-b border-stone-100 dark:border-slate-800 px-2 pt-1.5 text-[11px] font-medium">
+                        <div className="grid grid-cols-5 border-b border-stone-100 dark:border-slate-800 px-1 pt-1.5 text-[10px] font-medium">
                             <button
                                 type="button"
                                 onClick={() => setActiveTab('details')}
@@ -271,6 +303,17 @@ export default function DriveFileDrawer({
                             </button>
                             <button
                                 type="button"
+                                onClick={() => setActiveTab('comments')}
+                                className={`flex items-center justify-center gap-1 pb-2 border-b-2 transition-colors ${
+                                    activeTab === 'comments'
+                                        ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                                }`}
+                            >
+                                <MessageSquare className="h-3.5 w-3.5" /> Chat
+                            </button>
+                            <button
+                                type="button"
                                 onClick={() => setActiveTab('ai')}
                                 className={`flex items-center justify-center gap-1 pb-2 border-b-2 transition-colors ${
                                     activeTab === 'ai'
@@ -278,7 +321,18 @@ export default function DriveFileDrawer({
                                         : 'border-transparent text-slate-500 hover:text-slate-800'
                                 }`}
                             >
-                                <Sparkles className="h-3.5 w-3.5" /> AI Index
+                                <Sparkles className="h-3.5 w-3.5" /> AI
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('security')}
+                                className={`flex items-center justify-center gap-1 pb-2 border-b-2 transition-colors ${
+                                    activeTab === 'security'
+                                        ? 'border-rose-600 text-rose-600 dark:text-rose-400'
+                                        : 'border-transparent text-slate-500 hover:text-slate-800'
+                                }`}
+                            >
+                                <Shield className="h-3.5 w-3.5" /> Log
                             </button>
                         </div>
 
@@ -346,6 +400,46 @@ export default function DriveFileDrawer({
                                         </div>
                                     </div>
 
+                                    {/* Sensitivity Label & Lock Freeze Controls */}
+                                    {(detail?.sensitivity_label || detail?.is_locked || detail?.can?.lock) && (
+                                        <div className="rounded-xl border border-stone-200/80 dark:border-slate-800 bg-stone-50/70 dark:bg-slate-950/60 p-3 flex items-center justify-between gap-2">
+                                            <div className="min-w-0 space-y-0.5">
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    {detail?.sensitivity_label && (
+                                                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                                                            detail.sensitivity_label === 'strictly_confidential'
+                                                                ? 'bg-rose-100 text-rose-700'
+                                                                : detail.sensitivity_label === 'confidential'
+                                                                  ? 'bg-amber-100 text-amber-800'
+                                                                  : 'bg-blue-50 text-blue-700'
+                                                        }`}>
+                                                            {detail.sensitivity_label.replace(/_/g, ' ')}
+                                                        </span>
+                                                    )}
+                                                    {detail?.is_locked && (
+                                                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-900 text-white px-2 py-0.5 text-[10px] font-semibold">
+                                                            <Lock className="h-2.5 w-2.5" /> Locked
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {detail?.lock_reason && (
+                                                    <div className="text-[10px] text-slate-500 truncate">{detail.lock_reason}</div>
+                                                )}
+                                            </div>
+                                            {detail?.can?.lock && (
+                                                <button
+                                                    type="button"
+                                                    disabled={togglingLock}
+                                                    onClick={handleToggleLock}
+                                                    className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-[10px] font-semibold hover:bg-stone-100 disabled:opacity-50"
+                                                >
+                                                    {detail?.is_locked ? <Unlock className="h-3 w-3 text-emerald-600" /> : <Lock className="h-3 w-3 text-amber-600" />}
+                                                    <span>{detail?.is_locked ? 'Unlock' : 'Lock'}</span>
+                                                </button>
+                                            )}
+                                        </div>
+                                    )}
+
                                     {/* Live Edit Permission Switch (Excel / Word files) */}
                                     {supportsLiveEdit && (
                                         <div className="rounded-xl border border-stone-200/80 dark:border-slate-800 bg-stone-50/70 dark:bg-slate-950/60 p-3 flex items-center justify-between gap-3">
@@ -383,6 +477,35 @@ export default function DriveFileDrawer({
                                             )}
                                         </div>
                                     )}
+
+                                    {/* Active Action Restriction Pills */}
+                                    {(() => {
+                                        const sc = detail?.permission_state?.effective_security_controls || detail?.security_controls || {};
+                                        const pills = [];
+                                        if (detail?.can?.download === false || sc.allow_download === false) pills.push('No Download');
+                                        if (detail?.can?.export === false || sc.allow_export === false) pills.push('No Export');
+                                        if (detail?.can?.print === false || sc.allow_print === false) pills.push('No Print');
+                                        if (detail?.can?.copy === false || sc.allow_copy === false) pills.push('No Copy');
+                                        if (detail?.can?.duplicate === false || sc.allow_duplicate === false) pills.push('No Duplicate');
+                                        if (detail?.can?.summarize === false || sc.allow_ai_summarize === false) pills.push('AI Blocked');
+                                        if (pills.length === 0) return null;
+                                        return (
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {pills.map((label) => (
+                                                    <span
+                                                        key={label}
+                                                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                                            label === 'AI Blocked'
+                                                                ? 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                                                                : 'bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30'
+                                                        }`}
+                                                    >
+                                                        {label}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        );
+                                    })()}
 
                                     {/* Properties Grid */}
                                     <div className="space-y-2.5 pt-1 border-t border-stone-100 dark:border-slate-800">
@@ -439,215 +562,32 @@ export default function DriveFileDrawer({
                             )}
 
                             {activeTab === 'share' && (
-                                <>
-                                    {canShare ? (
-                                        <form onSubmit={handleSavePermissions} className="space-y-3">
-                                            <label className="block">
-                                                <span className="font-semibold text-slate-700 dark:text-slate-200">General Access</span>
-                                                <select
-                                                    value={visibility}
-                                                    onChange={(e) => setVisibility(e.target.value)}
-                                                    className="mt-1 w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5"
-                                                >
-                                                    <option value="restricted">Restricted (Explicit Grants Only)</option>
-                                                    <option value="department">Department Members</option>
-                                                    <option value="company">Company-wide</option>
-                                                </select>
-                                            </label>
+                                <DriveSharePanel
+                                    itemType="document"
+                                    itemIdentifier={detail.uuid}
+                                    permissionState={detail.permission_state || null}
+                                    canShare={canShare}
+                                    users={users}
+                                    departments={departments}
+                                    branches={branches}
+                                    roles={roles}
+                                    onSaved={(updated) => {
+                                        if (updated) {
+                                            setDetail(updated);
+                                            setVisibility(updated.visibility || 'department');
+                                            setGrants(updated.permissions || []);
+                                            onDocUpdated?.(updated);
+                                        }
+                                    }}
+                                />
+                            )}
 
-                                            <div className="space-y-2">
-                                                <div className="flex items-center justify-between gap-1">
-                                                    <span className="font-semibold text-slate-700 dark:text-slate-200">People &amp; Departments</span>
-                                                    <div className="flex items-center gap-1">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                                setGrants((prev) => [
-                                                                    ...prev,
-                                                                    {
-                                                                        grantee_type: 'user',
-                                                                        grantee_id: users[0]?.id || 1,
-                                                                        can_view: true,
-                                                                        can_download: false,
-                                                                        can_summarize: true,
-                                                                        can_manage: false,
-                                                                    },
-                                                                ])
-                                                            }
-                                                            className="inline-flex items-center gap-1 rounded-md border border-blue-200 dark:border-blue-500/40 bg-blue-50/70 dark:bg-blue-950/30 px-2 py-1 text-[11px] font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-100"
-                                                        >
-                                                            <Plus className="h-3 w-3" /> Person
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                                setGrants((prev) => [
-                                                                    ...prev,
-                                                                    {
-                                                                        grantee_type: 'department',
-                                                                        grantee_id: departments[0]?.id || 1,
-                                                                        can_view: true,
-                                                                        can_download: false,
-                                                                        can_summarize: true,
-                                                                        can_manage: false,
-                                                                    },
-                                                                ])
-                                                            }
-                                                            className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-slate-700 px-2 py-1 text-[11px] hover:bg-stone-50 dark:hover:bg-slate-800"
-                                                        >
-                                                            <Plus className="h-3 w-3" /> Dept
-                                                        </button>
-                                                    </div>
-                                                </div>
+                            {activeTab === 'comments' && (
+                                <DriveCommentsPanel itemType="document" itemIdentifier={detail.uuid} />
+                            )}
 
-                                                {grants.map((g, idx) => (
-                                                    <div key={idx} className="rounded-lg border border-stone-200 dark:border-slate-800 p-2 space-y-1.5 bg-stone-50/50 dark:bg-slate-950/40">
-                                                        <div className="flex items-center gap-1.5">
-                                                            <select
-                                                                value={g.grantee_type}
-                                                                onChange={(e) =>
-                                                                    setGrants((prev) =>
-                                                                        prev.map((item, i) =>
-                                                                            i === idx
-                                                                                ? {
-                                                                                      ...item,
-                                                                                      grantee_type: e.target.value,
-                                                                                      grantee_id:
-                                                                                          e.target.value === 'user'
-                                                                                              ? users[0]?.id || 1
-                                                                                              : e.target.value === 'role'
-                                                                                                ? roles[0]?.id || 1
-                                                                                                : departments[0]?.id || 1,
-                                                                                  }
-                                                                                : item
-                                                                        )
-                                                                    )
-                                                                }
-                                                                className="rounded border px-1.5 py-1 bg-white dark:bg-slate-900 text-[11px]"
-                                                            >
-                                                                <option value="user">Person</option>
-                                                                <option value="department">Dept</option>
-                                                                <option value="role">Role</option>
-                                                            </select>
-                                                            <SearchableGranteeSelect
-                                                                options={
-                                                                    g.grantee_type === 'user'
-                                                                        ? users
-                                                                        : g.grantee_type === 'role'
-                                                                          ? roles
-                                                                          : departments
-                                                                }
-                                                                value={g.grantee_id}
-                                                                onChange={(id) =>
-                                                                    setGrants((prev) =>
-                                                                        prev.map((item, i) => (i === idx ? { ...item, grantee_id: id } : item))
-                                                                    )
-                                                                }
-                                                                placeholder={g.grantee_type === 'user' ? 'Select person...' : 'Select...'}
-                                                                searchPlaceholder={g.grantee_type === 'user' ? 'Search person by name or email...' : 'Search...'}
-                                                            />
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setGrants((prev) => prev.filter((_, i) => i !== idx))}
-                                                                className="text-rose-500 p-1"
-                                                            >
-                                                                <Trash2 className="h-3.5 w-3.5" />
-                                                            </button>
-                                                        </div>
-                                                        <div className="flex flex-wrap gap-3 text-[11px] text-slate-600 dark:text-slate-300">
-                                                            <label className="flex items-center gap-1">
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={Boolean(g.can_view)}
-                                                                    onChange={(e) =>
-                                                                        setGrants((prev) => prev.map((it, i) => (i === idx ? { ...it, can_view: e.target.checked } : it)))
-                                                                    }
-                                                                /> View
-                                                            </label>
-                                                            <label className="flex items-center gap-1">
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={Boolean(g.can_download)}
-                                                                    onChange={(e) =>
-                                                                        setGrants((prev) => prev.map((it, i) => (i === idx ? { ...it, can_download: e.target.checked } : it)))
-                                                                    }
-                                                                /> Download
-                                                            </label>
-                                                            <label className="flex items-center gap-1">
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={Boolean(g.can_summarize)}
-                                                                    onChange={(e) =>
-                                                                        setGrants((prev) => prev.map((it, i) => (i === idx ? { ...it, can_summarize: e.target.checked } : it)))
-                                                                    }
-                                                                /> AI
-                                                            </label>
-                                                            <label className="flex items-center gap-1">
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={Boolean(g.can_manage)}
-                                                                    onChange={(e) =>
-                                                                        setGrants((prev) => prev.map((it, i) => (i === idx ? { ...it, can_manage: e.target.checked } : it)))
-                                                                    }
-                                                                /> Manage
-                                                            </label>
-                                                        </div>
-                                                    </div>
-                                                ))}
-                                            </div>
-
-                                            <button
-                                                type="submit"
-                                                disabled={savingShare}
-                                                className="w-full rounded-lg bg-blue-600 py-2 font-medium text-white hover:bg-blue-500 disabled:opacity-50"
-                                            >
-                                                {savingShare ? 'Saving Access...' : 'Save Sharing Settings'}
-                                            </button>
-                                        </form>
-                                    ) : (
-                                        <div className="rounded-xl border border-stone-200 dark:border-slate-800 p-3 text-slate-500">
-                                            Visibility: <strong className="capitalize text-slate-800 dark:text-slate-100">{detail.visibility}</strong>. Only the creator of this file can share or change access settings.
-                                        </div>
-                                    )}
-
-                                    {/* Shared History */}
-                                    <div className="pt-3 border-t border-stone-100 dark:border-slate-800 space-y-2">
-                                        <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                                            Shared History
-                                        </div>
-                                        {grants.length === 0 ? (
-                                            <p className="text-[11px] text-slate-400">
-                                                No explicit user/department shares recorded yet.
-                                            </p>
-                                        ) : (
-                                            <div className="space-y-2">
-                                                {grants.map((g, idx) => (
-                                                    <div key={g.id || idx} className="rounded-lg border border-stone-100 dark:border-slate-800 p-2.5 text-[11px]">
-                                                        <div className="font-medium text-slate-800 dark:text-slate-100">
-                                                            {resolveGranteeName(g)}{' '}
-                                                            <span className="text-[10px] font-normal uppercase text-slate-400">
-                                                                ({g.grantee_type})
-                                                            </span>
-                                                        </div>
-                                                        <div className="mt-0.5 text-slate-500">
-                                                            {[
-                                                                g.can_view && 'View',
-                                                                g.can_download && 'Download',
-                                                                g.can_summarize && 'AI',
-                                                                g.can_manage && 'Manage',
-                                                            ]
-                                                                .filter(Boolean)
-                                                                .join(' · ') || 'No access'}
-                                                        </div>
-                                                        <div className="mt-1 text-[10px] text-slate-400">
-                                                            Shared by {g.granted_by_name || 'Owner'} · {formatDateTime(g.updated_at || g.created_at)}
-                                                        </div>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-                                    </div>
-                                </>
+                            {activeTab === 'security' && (
+                                <DriveSecurityActivityPanel itemType="document" itemIdentifier={detail.uuid} />
                             )}
 
                             {activeTab === 'ai' && (

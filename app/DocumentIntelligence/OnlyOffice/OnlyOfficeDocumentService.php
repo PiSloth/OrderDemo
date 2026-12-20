@@ -250,10 +250,15 @@ class OnlyOfficeDocumentService
         User $user,
         bool $canEdit,
         bool $canDownload,
+        bool $canComment = false,
+        array $granularPermissions = [],
     ): array {
         $this->ensureWordFileExists($doc);
         $revision = max(1, (int) ($doc->onlyoffice_revision ?? 1));
-        $viewVersion = ! $canEdit ? (string) ($doc->updated_at?->timestamp ?? 0) : null;
+        $interactive = $canEdit || $canComment
+            || (bool) ($granularPermissions['review'] ?? false)
+            || (bool) ($granularPermissions['fill_forms'] ?? false);
+        $viewVersion = ! $interactive ? (string) ($doc->updated_at?->timestamp ?? 0) : null;
         $key = $this->buildDocumentKey(self::TYPE_WORD, $doc->uuid, $revision, $viewVersion);
 
         return $this->buildConfigPayload(
@@ -266,6 +271,8 @@ class OnlyOfficeDocumentService
             user: $user,
             canEdit: $canEdit,
             canDownload: $canDownload,
+            canComment: $canComment,
+            granularPermissions: $granularPermissions,
         );
     }
 
@@ -279,10 +286,15 @@ class OnlyOfficeDocumentService
         User $user,
         bool $canEdit,
         bool $canDownload,
+        bool $canComment = false,
+        array $granularPermissions = [],
     ): array {
         $this->ensureSheetFileExists($sheet);
         $revision = max(1, (int) ($sheet->onlyoffice_revision ?? 1));
-        $viewVersion = ! $canEdit ? (string) ($sheet->updated_at?->timestamp ?? 0) : null;
+        $interactive = $canEdit || $canComment
+            || (bool) ($granularPermissions['review'] ?? false)
+            || (bool) ($granularPermissions['fill_forms'] ?? false);
+        $viewVersion = ! $interactive ? (string) ($sheet->updated_at?->timestamp ?? 0) : null;
         $key = $this->buildDocumentKey(self::TYPE_SHEET, $sheet->uuid, $revision, $viewVersion);
 
         return $this->buildConfigPayload(
@@ -295,6 +307,8 @@ class OnlyOfficeDocumentService
             user: $user,
             canEdit: $canEdit,
             canDownload: $canDownload,
+            canComment: $canComment,
+            granularPermissions: $granularPermissions,
         );
     }
 
@@ -308,6 +322,8 @@ class OnlyOfficeDocumentService
         User $user,
         bool $canEdit,
         bool $canDownload,
+        bool $canComment = false,
+        array $granularPermissions = [],
     ): array {
         $rev = $doc->currentRevision;
         if (! $rev) {
@@ -321,9 +337,13 @@ class OnlyOfficeDocumentService
         }
 
         $effectiveCanEdit = $canEdit && $this->canEditDocumentExtension($ext);
+        $effectiveCanComment = $canComment && $this->canEditDocumentExtension($ext);
         $docVersion = max(1, (int) ($rev->version ?? 1));
         $ooRevision = max(1, (int) ($doc->onlyoffice_revision ?? 1));
-        $viewVersion = ! $effectiveCanEdit ? (string) ($doc->updated_at?->timestamp ?? 0) : null;
+        $interactive = $effectiveCanEdit || $effectiveCanComment
+            || (bool) ($granularPermissions['review'] ?? false)
+            || (bool) ($granularPermissions['fill_forms'] ?? false);
+        $viewVersion = ! $interactive ? (string) ($doc->updated_at?->timestamp ?? 0) : null;
         $key = $this->buildUploadedDocumentKey($doc->uuid, $docVersion, $ooRevision, $viewVersion);
 
         return $this->buildConfigPayload(
@@ -336,6 +356,8 @@ class OnlyOfficeDocumentService
             user: $user,
             canEdit: $effectiveCanEdit,
             canDownload: $canDownload,
+            canComment: $effectiveCanComment,
+            granularPermissions: $granularPermissions,
         );
     }
 
@@ -629,6 +651,8 @@ class OnlyOfficeDocumentService
         User $user,
         bool $canEdit,
         bool $canDownload,
+        bool $canComment = false,
+        array $granularPermissions = [],
     ): array {
         $ttlMinutes = max(15, (int) config('onlyoffice.signed_url_ttl_minutes', 120));
         $expiresAt = now()->addMinutes($ttlMinutes);
@@ -644,6 +668,16 @@ class OnlyOfficeDocumentService
             'uuid' => $uuid,
         ], $expiresAt);
 
+        $allowComment = $canEdit || $canComment;
+        $allowReview = $canEdit || (bool) ($granularPermissions['review'] ?? false);
+        $allowFillForms = $canEdit || (bool) ($granularPermissions['fill_forms'] ?? false);
+        $allowModifyFilter = $canEdit || (bool) ($granularPermissions['modify_filter'] ?? true);
+        $allowExport = (bool) ($granularPermissions['export'] ?? $canDownload);
+        $allowPrint = (bool) ($granularPermissions['print'] ?? $canDownload);
+        $allowCopy = (bool) ($granularPermissions['copy'] ?? true);
+        $allowChat = (bool) ($granularPermissions['chat'] ?? true);
+        $interactiveMode = $canEdit || $canComment || $allowReview || $allowFillForms;
+
         $config = [
             'type' => 'desktop',
             'documentType' => $documentType,
@@ -655,20 +689,20 @@ class OnlyOfficeDocumentService
                 'title' => $title,
                 'url' => $fileUrl,
                 'permissions' => [
-                    'chat' => true,
-                    'comment' => $canEdit,
-                    'copy' => true,
-                    'download' => $canDownload,
+                    'chat' => $allowChat,
+                    'comment' => $allowComment,
+                    'copy' => $allowCopy,
+                    'download' => $allowExport,
                     'edit' => $canEdit,
-                    'fillForms' => $canEdit,
+                    'fillForms' => $allowFillForms,
                     'modifyContentControl' => $canEdit,
-                    'modifyFilter' => $canEdit,
-                    'print' => $canDownload,
-                    'review' => $canEdit,
+                    'modifyFilter' => $allowModifyFilter,
+                    'print' => $allowPrint,
+                    'review' => $allowReview,
                 ],
             ],
             'editorConfig' => [
-                'mode' => $canEdit ? 'edit' : 'view',
+                'mode' => $interactiveMode ? 'edit' : 'view',
                 'lang' => 'en',
                 'callbackUrl' => $callbackUrl,
                 'user' => [

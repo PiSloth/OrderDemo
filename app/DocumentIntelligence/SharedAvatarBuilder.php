@@ -100,7 +100,12 @@ class SharedAvatarBuilder
 
         if (! empty($item->permissions)) {
             foreach ($item->permissions as $p) {
-                if (! ($p->can_view || ($p->can_edit ?? false) || ($p->can_manage ?? false))) {
+                $role = (string) ($p->role ?? '');
+                $hasAccess = in_array($role, ['viewer', 'commenter', 'editor'], true)
+                    || ($p->can_view ?? false)
+                    || ($p->can_edit ?? false)
+                    || ($p->can_manage ?? false);
+                if (! $hasAccess) {
                     continue;
                 }
                 if ($p->grantee_type === 'user') {
@@ -122,11 +127,17 @@ class SharedAvatarBuilder
             }
         }
 
-        // 3. General visibility scope badge
-        $visibility = (string) ($item->visibility ?? '');
-        if ($visibility === 'company') {
-            $addAvatar('company:all', 'company', 'Company-wide (All Staff)');
-        } elseif ($visibility === 'department' && ! empty($item->department?->name)) {
+        // 3. General access scope badge
+        $generalAccess = (string) ($item->general_access ?? '');
+        if ($generalAccess === '') {
+            $visibility = (string) ($item->visibility ?? '');
+            $generalAccess = $visibility === 'company' ? 'organization' : $visibility;
+        }
+        if ($generalAccess === 'anyone_with_link') {
+            $addAvatar('link:public', 'company', 'Anyone with the link');
+        } elseif ($generalAccess === 'organization') {
+            $addAvatar('company:all', 'company', 'Your Organization (All Staff)');
+        } elseif ($generalAccess === 'department' && ! empty($item->department?->name)) {
             $addAvatar('dept:' . $item->department->id, 'department', (string) $item->department->name . ' Dept');
         }
 

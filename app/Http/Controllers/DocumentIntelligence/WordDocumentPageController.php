@@ -7,6 +7,7 @@ use App\DocumentIntelligence\OnlyOffice\OnlyOfficeDocumentService;
 use App\DocumentIntelligence\WordDocs\WordDocumentPermissionService;
 use App\DocumentIntelligence\WordDocs\WordDocumentService;
 use App\Http\Controllers\Controller;
+use App\Models\Branch;
 use App\Models\Department;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -46,6 +47,7 @@ class WordDocumentPageController extends Controller
             ],
             'folders' => $this->folderService->listForUser($user),
             'departments' => Department::orderBy('name')->get(['id', 'name']),
+            'branches' => Branch::orderBy('name')->get(['id', 'name']),
             'users' => User::where(fn ($q) => $q->where('suspended', false)->orWhereNull('suspended'))->orderBy('name')->get(['id', 'name', 'email']),
             'roles' => Role::orderBy('name')->get(['id', 'name']),
         ]);

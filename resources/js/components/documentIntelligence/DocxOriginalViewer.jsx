@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Loader2, ZoomIn, ZoomOut } from 'lucide-react';
+import DriveWatermarkOverlay from './DriveWatermarkOverlay';
 
 /**
  * Renders an uploaded .docx file in the browser with original Microsoft Word formatting
  * (pages, margins, tables, borders, shading, fonts, colors, headers/footers, embedded images)
  * using docx-preview directly from the authenticated /preview?raw=1 endpoint.
  */
-export default function DocxOriginalViewer({ documentUuid, version = 1 }) {
+export default function DocxOriginalViewer({ documentUuid, version = 1, canCopy = true, watermarkText = '' }) {
     const containerRef = useRef(null);
     const styleHostRef = useRef(null);
     const [loading, setLoading] = useState(true);
@@ -121,7 +122,11 @@ export default function DocxOriginalViewer({ documentUuid, version = 1 }) {
             <div ref={styleHostRef} className="hidden" />
 
             {/* Full-Height Scrollable Word Pages Canvas */}
-            <div className="flex-1 min-h-0 overflow-auto p-4 sm:p-6">
+            <div
+                onCopy={!canCopy ? (e) => e.preventDefault() : undefined}
+                onContextMenu={!canCopy ? (e) => e.preventDefault() : undefined}
+                className={`flex-1 min-h-0 overflow-auto p-4 sm:p-6 ${!canCopy ? 'select-none' : ''}`}
+            >
                 <div
                     style={{
                         transform: zoom !== 1 ? `scale(${zoom})` : undefined,
@@ -135,6 +140,7 @@ export default function DocxOriginalViewer({ documentUuid, version = 1 }) {
                     />
                 </div>
             </div>
+            <DriveWatermarkOverlay enabled={Boolean(watermarkText)} text={watermarkText} />
         </div>
     );
 }

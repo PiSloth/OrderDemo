@@ -3,12 +3,16 @@
 namespace App\Http\Controllers\Api\DocumentIntelligence;
 
 use App\DocumentIntelligence\Conversion\HtmlToDocxConverter;
+use App\DocumentIntelligence\Documents\DocumentFolderService;
 use App\DocumentIntelligence\Documents\DocumentPermissionService;
 use App\DocumentIntelligence\Documents\DocumentService;
 use App\DocumentIntelligence\Documents\DocumentVersionService;
 use App\DocumentIntelligence\Jobs\ProcessDocumentVersionJob;
 use App\DocumentIntelligence\OnlyOffice\BlankPptxBuilder;
 use App\DocumentIntelligence\OnlyOffice\WorkbookToXlsxConverter;
+use App\DocumentIntelligence\Governance\DriveAuditService;
+use App\DocumentIntelligence\Governance\DrivePolicyService;
+use App\DocumentIntelligence\Permissions\DrivePermissionResolver;
 use App\DocumentIntelligence\Preview\DocumentPreviewDataService;
 use App\DocumentIntelligence\SharedAvatarBuilder;
 use App\DocumentIntelligence\Sheets\KnowledgeSheetService;
@@ -17,6 +21,7 @@ use App\DocumentIntelligence\WordDocs\WordDocumentService;
 use App\Http\Controllers\Controller;
 use App\Models\CompanyDocument;
 use App\Models\CompanyDocumentRevision;
+use App\Models\DocumentIntelligence\CompanyDocumentFolder;
 use App\Models\DocumentIntelligence\CompanyWordDocument;
 use App\Models\DocumentIntelligence\CompanyWordDocumentPermission;
 use App\Models\Training\TestOption;
@@ -42,6 +47,8 @@ class DocumentController extends Controller
         protected HtmlToDocxConverter $htmlToDocxConverter,
         protected WorkbookToXlsxConverter $xlsxConverter,
         protected BlankPptxBuilder $pptxBuilder,
+        protected DocumentFolderService $folderService,
+        protected DrivePermissionResolver $permissionResolver,
     ) {}
 
     public function aiIndexingStatus(Request $request): JsonResponse
@@ -196,11 +203,21 @@ class DocumentController extends Controller
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
             'status' => ['nullable', 'string', 'in:draft,review,approved'],
             'visibility' => ['nullable', 'string', 'in:company,department,restricted'],
+            'general_access' => ['nullable', 'string', 'in:restricted,department,organization,anyone_with_link'],
+            'general_access_role' => ['nullable', 'string', 'in:viewer,commenter,editor'],
+            'limited_access' => ['nullable', 'boolean'],
             'ai_enabled' => ['nullable', 'boolean'],
             'effective_date' => ['nullable', 'date'],
             'review_date' => ['nullable', 'date'],
             'change_notes' => ['nullable', 'string', 'max:500'],
         ]);
+
+        if (! empty($validated['folder_id'])) {
+            $targetFolder = CompanyDocumentFolder::find($validated['folder_id']);
+            if ($targetFolder && ! $this->folderService->canEdit($user, $targetFolder)) {
+                abort(403, 'You need Editor access to upload files into this folder.');
+            }
+        }
 
         // Only managers can publish directly as approved
         if (($validated['status'] ?? null) === CompanyDocument::STATUS_APPROVED && ! $this->permissionService->isGlobalManager($user)) {
@@ -239,9 +256,19 @@ class DocumentController extends Controller
             'folder_id' => ['nullable', 'integer', 'exists:company_document_folders,id'],
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
             'visibility' => ['nullable', 'string', 'in:company,department,restricted'],
+            'general_access' => ['nullable', 'string', 'in:restricted,department,organization,anyone_with_link'],
+            'general_access_role' => ['nullable', 'string', 'in:viewer,commenter,editor'],
+            'limited_access' => ['nullable', 'boolean'],
             'template' => ['nullable', 'string', 'in:blank,meeting,sop,proposal'],
             'ai_enabled' => ['nullable', 'boolean'],
         ]);
+
+        if (! empty($validated['folder_id'])) {
+            $targetFolder = CompanyDocumentFolder::find($validated['folder_id']);
+            if ($targetFolder && ! $this->folderService->canEdit($user, $targetFolder)) {
+                abort(403, 'You need Editor access to create files inside this folder.');
+            }
+        }
 
         $title = trim((string) $validated['title']);
         $type = (string) $validated['type'];
@@ -297,6 +324,9 @@ class DocumentController extends Controller
                     'folder_id' => $validated['folder_id'] ?? null,
                     'department_id' => $validated['department_id'] ?? $user->department_id,
                     'visibility' => $validated['visibility'] ?? CompanyDocument::VISIBILITY_DEPARTMENT,
+                    'general_access' => $validated['general_access'] ?? null,
+                    'general_access_role' => $validated['general_access_role'] ?? null,
+                    'limited_access' => (bool) ($validated['limited_access'] ?? false),
                     'status' => CompanyDocument::STATUS_APPROVED,
                     'ai_enabled' => $aiEnabled,
                     'live_edit_enabled' => true,
@@ -350,10 +380,23 @@ XML;
     {
         $user = $request->user();
         $doc = $this->documentService->findByUuidOrFail($uuid);
+        $access = $this->permissionResolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_DOCUMENT);
 
-        if (! $this->permissionService->canView($user, $doc)) {
+        if (! $access['can_view']) {
+            app(DriveAuditService::class)->log('access_denied', $doc, DrivePermissionResolver::TYPE_DOCUMENT, $user, ['reason' => $access['deny_reason'] ?? 'restricted'], 'denied');
             abort(403, 'You do not have permission to view this document.');
         }
+
+        if (! empty($access['require_reauth']) && ! app(DrivePolicyService::class)->isReauthValid()) {
+            return response()->json([
+                'message' => 'Password verification is required to open this protected document.',
+                'requires_reauth' => true,
+                'sensitivity_label' => $access['sensitivity_label'] ?? null,
+                'title' => $doc->title,
+            ], 423);
+        }
+
+        app(DriveAuditService::class)->log('view', $doc, DrivePermissionResolver::TYPE_DOCUMENT, $user);
 
         return response()->json([
             'data' => $this->serializeDocument($doc, $user, true),
@@ -377,11 +420,21 @@ XML;
             'company_document_type_id' => ['nullable', 'integer', 'exists:company_document_types,id'],
             'status' => ['sometimes', 'string', 'in:draft,review,approved,archived,superseded'],
             'visibility' => ['sometimes', 'string', 'in:company,department,restricted'],
+            'general_access' => ['sometimes', 'string', 'in:restricted,department,organization,anyone_with_link'],
+            'general_access_role' => ['sometimes', 'string', 'in:viewer,commenter,editor'],
+            'limited_access' => ['sometimes', 'boolean'],
             'ai_enabled' => ['sometimes', 'boolean'],
             'live_edit_enabled' => ['sometimes', 'boolean'],
             'effective_date' => ['nullable', 'date'],
             'review_date' => ['nullable', 'date'],
         ]);
+
+        if (array_key_exists('folder_id', $validated) && (int) ($validated['folder_id'] ?? 0) !== (int) ($doc->folder_id ?? 0) && ! empty($validated['folder_id'])) {
+            $targetFolder = CompanyDocumentFolder::find($validated['folder_id']);
+            if ($targetFolder && ! $this->folderService->canEdit($user, $targetFolder)) {
+                abort(403, 'You need Editor access to move files into that folder.');
+            }
+        }
 
         $newStatus = $validated['status'] ?? null;
         unset($validated['status']);
@@ -434,6 +487,10 @@ XML;
     {
         $user = $request->user();
         $doc = $this->documentService->findByUuidOrFail($uuid);
+
+        if ($this->permissionService->isLocked($user, $doc)) {
+            return response()->json(['message' => 'This document is locked and cannot be modified until unlocked.'], 423);
+        }
 
         if (! $this->permissionService->canManage($user, $doc)) {
             abort(403, 'You do not have permission to upload a new version.');
@@ -516,14 +573,22 @@ XML;
         ], $finalStatus === CompanyDocumentRevision::INDEXING_FAILED ? 422 : 200);
     }
 
-    public function preview(Request $request, string $uuid): StreamedResponse
+    public function preview(Request $request, string $uuid): StreamedResponse|JsonResponse
     {
         $user = $request->user();
         $doc = $this->documentService->findByUuidOrFail($uuid);
+        $access = $this->permissionResolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_DOCUMENT);
 
-        if (! $this->permissionService->canView($user, $doc)) {
+        if (! $access['can_view']) {
+            app(DriveAuditService::class)->log('access_denied', $doc, DrivePermissionResolver::TYPE_DOCUMENT, $user, ['action' => 'preview'], 'denied');
             abort(403, 'You do not have permission to preview this document.');
         }
+
+        if (! empty($access['require_reauth']) && ! app(DrivePolicyService::class)->isReauthValid()) {
+            return response()->json(['message' => 'Password verification required.', 'requires_reauth' => true], 423);
+        }
+
+        app(DriveAuditService::class)->log('preview', $doc, DrivePermissionResolver::TYPE_DOCUMENT, $user);
 
         $revision = $request->integer('version')
             ? $doc->revisions()->where('version', $request->integer('version'))->firstOrFail()
@@ -540,9 +605,14 @@ XML;
     {
         $user = $request->user();
         $doc = $this->documentService->findByUuidOrFail($uuid);
+        $access = $this->permissionResolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_DOCUMENT);
 
-        if (! $this->permissionService->canView($user, $doc)) {
+        if (! $access['can_view']) {
             abort(403, 'You do not have permission to preview this document.');
+        }
+
+        if (! empty($access['require_reauth']) && ! app(DrivePolicyService::class)->isReauthValid()) {
+            return response()->json(['message' => 'Password verification required.', 'requires_reauth' => true], 423);
         }
 
         $revision = $request->integer('version')
@@ -562,6 +632,10 @@ XML;
     {
         $user = $request->user();
         $doc = $this->documentService->findByUuidOrFail($uuid);
+
+        if ($this->permissionService->isLocked($user, $doc)) {
+            return response()->json(['message' => 'This document is locked and cannot be modified until unlocked.'], 423);
+        }
 
         if (! $this->permissionService->canManage($user, $doc)) {
             abort(403, 'You do not have permission to save a new version of this document.');
@@ -635,6 +709,10 @@ XML;
 
         if (! $this->permissionService->canView($user, $doc) || ! $this->permissionService->canUpload($user)) {
             abort(403, 'You do not have permission to create a live copy of this file.');
+        }
+
+        if (! $this->permissionService->canDuplicate($user, $doc)) {
+            abort(403, 'Duplicating or creating a live copy is disabled for this file.');
         }
 
         $rev = $doc->currentRevision;
@@ -740,14 +818,22 @@ XML;
         ], 422);
     }
 
-    public function download(Request $request, string $uuid): StreamedResponse
+    public function download(Request $request, string $uuid): StreamedResponse|JsonResponse
     {
         $user = $request->user();
         $doc = $this->documentService->findByUuidOrFail($uuid);
+        $access = $this->permissionResolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_DOCUMENT);
 
-        if (! $this->permissionService->canDownload($user, $doc)) {
+        if (! $access['can_download']) {
+            app(DriveAuditService::class)->log('access_denied', $doc, DrivePermissionResolver::TYPE_DOCUMENT, $user, ['action' => 'download'], 'denied');
             abort(403, 'You do not have download permission for this document.');
         }
+
+        if (! empty($access['require_reauth']) && ! app(DrivePolicyService::class)->isReauthValid()) {
+            return response()->json(['message' => 'Password verification required.', 'requires_reauth' => true], 423);
+        }
+
+        app(DriveAuditService::class)->log('download', $doc, DrivePermissionResolver::TYPE_DOCUMENT, $user);
 
         $revision = $request->integer('version')
             ? $doc->revisions()->where('version', $request->integer('version'))->firstOrFail()
@@ -771,25 +857,85 @@ XML;
 
         $validated = $request->validate([
             'visibility' => ['sometimes', 'string', 'in:company,department,restricted'],
+            'general_access' => ['sometimes', 'string', 'in:restricted,department,organization,anyone_with_link'],
+            'general_access_role' => ['sometimes', 'string', 'in:viewer,commenter,editor'],
+            'department_id' => ['sometimes', 'nullable', 'integer', 'exists:departments,id'],
+            'limited_access' => ['sometimes', 'boolean'],
+            'security_controls' => ['sometimes', 'nullable', 'array'],
             'grants' => ['present', 'array'],
             'grants.*.grantee_type' => ['required', 'string', 'in:user,department,role'],
             'grants.*.grantee_id' => ['required', 'integer', 'min:1'],
+            'grants.*.role' => ['sometimes', 'string', 'in:viewer,commenter,editor'],
+            'grants.*.action_permissions' => ['sometimes', 'nullable', 'array'],
+            'grants.*.expires_at' => ['sometimes', 'nullable', 'date'],
             'grants.*.can_view' => ['boolean'],
             'grants.*.can_download' => ['boolean'],
             'grants.*.can_summarize' => ['boolean'],
             'grants.*.can_manage' => ['boolean'],
+            'editors_can_share' => ['sometimes', 'boolean'],
+            'share_link_expires_at' => ['sometimes', 'nullable', 'date'],
+            'share_link_passcode' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'clear_share_link_passcode' => ['sometimes', 'boolean'],
+            'share_link_max_views' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'share_link_max_downloads' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'allowed_branch_ids' => ['sometimes', 'nullable', 'array'],
+            'allowed_branch_ids.*' => ['integer', 'min:1'],
+            'allowed_ip_cidrs' => ['sometimes', 'nullable'],
+            'sensitivity_label' => ['sometimes', 'nullable', 'string', 'in:public,internal,confidential,strictly_confidential'],
+            'watermark_enabled' => ['sometimes', 'nullable', 'boolean'],
+            'require_reauth' => ['sometimes', 'boolean'],
+            'access_removals' => ['sometimes', 'array'],
+            'access_removals.*.grantee_type' => ['required', 'string', 'in:user,department,role,general_access'],
+            'access_removals.*.grantee_id' => ['nullable', 'integer', 'min:0'],
         ]);
 
-        if (isset($validated['visibility'])) {
-            CompanyDocument::withoutSyncingToSearch(function () use ($doc, $validated, $user): void {
-                $doc->forceFill([
-                    'visibility' => $validated['visibility'],
-                    'updated_by' => $user->id,
-                ])->save();
+        $docUpdates = [];
+        if (isset($validated['general_access'])) {
+            $docUpdates['general_access'] = $validated['general_access'];
+            $docUpdates['visibility'] = CompanyDocument::generalAccessToVisibility($validated['general_access']);
+        } elseif (isset($validated['visibility'])) {
+            $docUpdates['visibility'] = $validated['visibility'];
+            $docUpdates['general_access'] = CompanyDocument::visibilityToGeneralAccess($validated['visibility']);
+        }
+        if (isset($validated['general_access_role'])) {
+            $docUpdates['general_access_role'] = $validated['general_access_role'];
+        }
+        if (array_key_exists('department_id', $validated)) {
+            $docUpdates['department_id'] = $validated['department_id'];
+        }
+        if (array_key_exists('limited_access', $validated)) {
+            $docUpdates['limited_access'] = (bool) $validated['limited_access'];
+        }
+        if (array_key_exists('security_controls', $validated)) {
+            $docUpdates['security_controls'] = is_array($validated['security_controls'])
+                ? DrivePermissionResolver::sanitizeSecurityControls($validated['security_controls'])
+                : null;
+        }
+        $effectiveGa = $docUpdates['general_access'] ?? $this->permissionResolver->effectiveGeneralAccess($doc);
+        $effectiveDeptId = array_key_exists('department_id', $docUpdates) ? ($docUpdates['department_id'] ? (int) $docUpdates['department_id'] : null) : ($doc->department_id ? (int) $doc->department_id : null);
+        $gov = app(DrivePolicyService::class)->extractGovernanceUpdates($validated, $doc, $effectiveGa, $effectiveDeptId);
+        if ($gov['errors'] !== []) {
+            return response()->json(['message' => implode(' ', $gov['errors'])], 422);
+        }
+        $docUpdates = array_merge($docUpdates, $gov['updates']);
+
+        if ($docUpdates !== []) {
+            CompanyDocument::withoutSyncingToSearch(function () use ($doc, $docUpdates, $user): void {
+                $docUpdates['updated_by'] = $user->id;
+                $doc->forceFill($docUpdates)->save();
             });
         }
 
-        $this->permissionService->syncPermissions($doc, $validated['grants'] ?? [], $user);
+        $this->permissionService->syncPermissions(
+            $doc,
+            $validated['grants'] ?? [],
+            $user,
+            array_key_exists('access_removals', $validated) ? $validated['access_removals'] : null,
+        );
+        app(DriveAuditService::class)->log('share_updated', $doc, DrivePermissionResolver::TYPE_DOCUMENT, $user, [
+            'general_access' => $doc->fresh()->general_access,
+            'sensitivity_label' => $doc->fresh()->sensitivity_label,
+        ]);
 
         return response()->json([
             'message' => 'Document permissions updated.',
@@ -929,6 +1075,8 @@ XML;
     {
         $rev = $doc->currentRevision;
 
+        $access = $this->permissionResolver->resolveForUser($user, $doc, DrivePermissionResolver::TYPE_DOCUMENT);
+
         $base = [
             'id' => $doc->id,
             'uuid' => $doc->uuid,
@@ -937,6 +1085,20 @@ XML;
             'source_type' => $doc->source_type,
             'status' => $doc->status,
             'visibility' => $doc->visibility,
+            'general_access' => $this->permissionResolver->effectiveGeneralAccess($doc),
+            'general_access_role' => (string) ($doc->general_access_role ?? 'viewer'),
+            'limited_access' => (bool) ($doc->limited_access ?? false),
+            'security_controls' => $access['security_controls'] ?? DrivePermissionResolver::DEFAULT_SECURITY_CONTROLS,
+            'sensitivity_label' => $access['sensitivity_label'] ?? null,
+            'is_locked' => (bool) ($access['is_locked'] ?? false),
+            'lock_reason' => $access['lock_reason'] ?? null,
+            'require_reauth' => (bool) ($access['require_reauth'] ?? false),
+            'watermark' => [
+                'enabled' => (bool) ($access['watermark_enabled'] ?? false),
+                'text' => ! empty($access['watermark_enabled']) ? app(DrivePolicyService::class)->buildWatermarkText($user) : '',
+            ],
+            'share_url' => $doc->share_token ? url("/drive/share/{$doc->share_token}") : null,
+            'effective_role' => $access['role'],
             'ai_enabled' => (bool) $doc->ai_enabled,
             'live_edit_enabled' => (bool) $doc->live_edit_enabled,
             'shared_avatars' => $this->avatarBuilder->buildForItem($doc, $lookups),
@@ -962,12 +1124,23 @@ XML;
                 'created_at' => $rev->created_at?->toISOString(),
             ] : null,
             'can' => [
-                'view' => $this->permissionService->canView($user, $doc),
-                'download' => $this->permissionService->canDownload($user, $doc),
-                'summarize' => $this->permissionService->canSummarize($user, $doc),
-                'manage' => $this->permissionService->canManage($user, $doc),
-                'share' => $this->permissionService->canShare($user, $doc),
-                'delete' => $this->permissionService->canDelete($user, $doc),
+                'view' => (bool) $access['can_view'],
+                'comment' => (bool) $access['can_comment'],
+                'edit' => (bool) $access['can_edit'],
+                'download' => (bool) $access['can_download'],
+                'export' => (bool) ($access['can_export'] ?? $access['can_download']),
+                'print' => (bool) ($access['can_print'] ?? true),
+                'copy' => (bool) ($access['can_copy'] ?? true),
+                'duplicate' => (bool) ($access['can_duplicate'] ?? true),
+                'review' => (bool) ($access['can_review'] ?? $access['can_edit']),
+                'fill_forms' => (bool) ($access['can_fill_forms'] ?? $access['can_edit']),
+                'modify_filter' => (bool) ($access['can_modify_filter'] ?? true),
+                'chat' => (bool) ($access['can_chat'] ?? true),
+                'summarize' => (bool) $access['can_summarize'],
+                'manage' => (bool) $access['can_manage'],
+                'share' => (bool) $access['can_share'],
+                'lock' => (bool) ($access['can_lock'] ?? false),
+                'delete' => (bool) $access['can_delete'],
             ],
             'created_at' => $doc->created_at?->toISOString(),
             'updated_at' => $doc->updated_at?->toISOString(),
@@ -991,11 +1164,13 @@ XML;
                 'created_at' => $r->created_at?->toISOString(),
             ])->values()->all();
 
-            if ($base['can']['manage']) {
+            if ($base['can']['manage'] || $base['can']['share']) {
                 $base['permissions'] = $doc->permissions->map(static fn ($p): array => [
                     'id' => $p->id,
                     'grantee_type' => $p->grantee_type,
                     'grantee_id' => $p->grantee_id,
+                    'role' => (string) ($p->role ?? ($p->can_manage ? 'editor' : 'viewer')),
+                    'action_permissions' => DrivePermissionResolver::sanitizeActionPermissions(is_array($p->action_permissions ?? null) ? $p->action_permissions : []),
                     'can_view' => (bool) $p->can_view,
                     'can_download' => (bool) $p->can_download,
                     'can_summarize' => (bool) $p->can_summarize,
@@ -1004,6 +1179,12 @@ XML;
                     'created_at' => $p->created_at?->toISOString(),
                     'updated_at' => $p->updated_at?->toISOString(),
                 ])->values()->all();
+
+                $base['permission_state'] = $this->permissionResolver->inspectPermissions(
+                    $doc,
+                    DrivePermissionResolver::TYPE_DOCUMENT,
+                    $user
+                );
             }
 
             if ($user->can('test-question.view') || $base['can']['manage']) {

@@ -71,9 +71,13 @@ import {
 } from 'lucide-react';
 import AppAsideBar from '../../components/navigation/AppAsideBar';
 import WordInfoDrawer from '../../components/documentIntelligence/WordInfoDrawer';
+import DriveSharePanel from '../../components/documentIntelligence/DriveSharePanel';
 import DocumentUnlockScreen from '../../components/documentIntelligence/DocumentUnlockScreen';
 import OnlyOfficeEditor from '../../components/documentIntelligence/OnlyOfficeEditor';
+import DriveWatermarkOverlay from '../../components/documentIntelligence/DriveWatermarkOverlay';
+import DriveReauthModal from '../../components/documentIntelligence/DriveReauthModal';
 import DocumentQuestionStudio from '../../components/Document/DocumentQuestionStudio';
+import useDriveContentProtection from '../../Hooks/useDriveContentProtection';
 import {
     decryptStringWithDek,
     E2EE_MODE,
@@ -113,6 +117,7 @@ export default function WordEditor({
     questionPermissions = {},
     folders: initialFolders = [],
     departments = [],
+    branches = [],
     users = [],
     roles = [],
 }) {
@@ -142,6 +147,8 @@ export default function WordEditor({
     const [questions, setQuestions] = useState([]);
     const [questionStudioOpen, setQuestionStudioOpen] = useState(false);
     const [forceFallbackEditor, setForceFallbackEditor] = useState(false);
+    const [onlyOfficeReloadKey, setOnlyOfficeReloadKey] = useState(0);
+    const [reauthState, setReauthState] = useState(null);
 
     const saveTimerRef = useRef(null);
     const titleRef = useRef('');
@@ -232,8 +239,16 @@ export default function WordEditor({
     const isE2ee = doc?.encryption_mode === E2EE_MODE;
     const isLocked = isE2ee && !unlockedDek;
     const canDownload = Boolean(doc?.can?.download);
+    const canExport = Boolean(doc?.can?.export ?? doc?.can?.download);
+    const canPrint = doc?.can?.print !== false;
     const useOnlyOffice = Boolean(onlyOfficeEnabled && !forceFallbackEditor && doc && !isE2ee);
     useOnlyOfficeRef.current = useOnlyOffice;
+
+    useDriveContentProtection({
+        canPrint: useOnlyOffice || canPrint,
+        canCopy: useOnlyOffice || doc?.can?.copy !== false,
+        auditContext: docUuid ? { itemType: 'word', itemIdentifier: docUuid } : null,
+    });
 
     const updateWordCountFromText = useCallback((text) => {
         const trimmed = (text || '').trim();
@@ -410,7 +425,14 @@ export default function WordEditor({
                 }, 50);
             }
         } catch (err) {
-            toast.error(err?.response?.data?.message || 'Failed to load document.');
+            if (err?.response?.status === 423 && err?.response?.data?.requires_reauth) {
+                setReauthState({
+                    title: err.response.data.title || 'Protected Document',
+                    sensitivityLabel: err.response.data.sensitivity_label || 'strictly_confidential',
+                });
+            } else {
+                toast.error(err?.response?.data?.message || 'Failed to load document.');
+            }
         } finally {
             setLoading(false);
         }
@@ -599,7 +621,7 @@ export default function WordEditor({
                                 </span>
                             </button>
                         )}
-                        {canDownload && !isE2ee && (
+                        {canExport && !isE2ee && (
                             <a
                                 href={`/api/v1/di/word-docs/${docUuid}/export-docx`}
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-slate-700 px-2.5 py-1.5 hover:bg-stone-100 dark:hover:bg-slate-800"
@@ -609,7 +631,7 @@ export default function WordEditor({
                                 <span>Export .docx</span>
                             </a>
                         )}
-                        {canDownload && !isLocked && (
+                        {canPrint && !isLocked && (
                             <button
                                 type="button"
                                 onClick={() => window.print()}
@@ -951,6 +973,7 @@ export default function WordEditor({
                             <OnlyOfficeEditor
                                 type="word"
                                 uuid={doc.uuid}
+                                reloadKey={onlyOfficeReloadKey}
                                 onStateChange={(st) => {
                                     if (st === 'saved' || st === 'dirty' || st === 'error') {
                                         setSaveState(st);
@@ -990,6 +1013,7 @@ export default function WordEditor({
                                 wordDoc={doc}
                                 folders={folders}
                                 departments={departments}
+                                branches={branches}
                                 users={users}
                                 roles={roles}
                                 showOpenButton={false}
@@ -1001,9 +1025,17 @@ export default function WordEditor({
                                 }}
                                 onClose={() => setShowInfoDrawer(false)}
                                 onWordUpdated={(updated) => {
+                                    const prevControls = JSON.stringify(doc?.security_controls || null);
+                                    const prevCan = JSON.stringify(doc?.can || null);
                                     setDoc(updated);
                                     docModeRef.current = updated?.encryption_mode || 'none';
                                     if (updated?.activities) setActivities(updated.activities);
+                                    if (
+                                        JSON.stringify(updated?.security_controls || null) !== prevControls ||
+                                        JSON.stringify(updated?.can || null) !== prevCan
+                                    ) {
+                                        setOnlyOfficeReloadKey((k) => k + 1);
+                                    }
                                 }}
                                 onWordDeleted={() => {
                                     window.location.href = '/document-intelligence';
@@ -1044,125 +1076,40 @@ export default function WordEditor({
             {/* Share / Permissions Modal */}
             {showShare && (
                 <div className="fixed inset-0 z-[260] flex items-center justify-center bg-slate-950/40 p-4 print:hidden">
-                    <form
-                        onSubmit={handleSavePermissions}
-                        className="w-full max-w-lg rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-4 text-xs"
-                    >
+                    <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-4 text-xs">
                         <div className="flex items-center justify-between">
-                            <h3 className="text-sm font-semibold">Share "{title}"</h3>
+                            <h3 className="text-sm font-semibold">Share &quot;{title}&quot;</h3>
                             <button type="button" onClick={() => setShowShare(false)} className="text-slate-400">
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
-
-                        <label className="block">
-                            <span className="font-medium">General Access</span>
-                            <select
-                                value={visibility}
-                                onChange={(e) => setVisibility(e.target.value)}
-                                className="mt-1 w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2"
-                            >
-                                <option value="department">Department (Members can view & edit)</option>
-                                <option value="company">Company-wide (All employees can view)</option>
-                                <option value="restricted">Restricted (Only explicitly granted users/departments)</option>
-                            </select>
-                        </label>
-
-                        <div className="space-y-2">
-                            <div className="flex items-center justify-between">
-                                <span className="font-medium">Specific Grants</span>
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        setGrants((prev) => [
-                                            ...prev,
-                                            { grantee_type: 'department', grantee_id: departments[0]?.id || 1, can_view: true, can_edit: true, can_manage: false },
-                                        ])
+                        <DriveSharePanel
+                            itemType="word"
+                            itemIdentifier={docUuid}
+                            permissionState={doc?.permission_state || null}
+                            canShare={Boolean(doc?.can?.share)}
+                            users={users}
+                            departments={departments}
+                            branches={branches}
+                            roles={roles}
+                            onSaved={(updated) => {
+                                if (updated) {
+                                    const prevControls = JSON.stringify(doc?.security_controls || null);
+                                    const prevCan = JSON.stringify(doc?.can || null);
+                                    setDoc(updated);
+                                    setVisibility(updated.visibility || 'department');
+                                    setGrants(updated.permissions || []);
+                                    if (
+                                        JSON.stringify(updated?.security_controls || null) !== prevControls ||
+                                        JSON.stringify(updated?.can || null) !== prevCan
+                                    ) {
+                                        setOnlyOfficeReloadKey((k) => k + 1);
                                     }
-                                    className="inline-flex items-center gap-1 rounded border px-2 py-1 hover:bg-stone-50 dark:hover:bg-slate-800"
-                                >
-                                    <Plus className="h-3 w-3" /> Add Grant
-                                </button>
-                            </div>
-                            {grants.map((g, idx) => (
-                                <div key={idx} className="grid grid-cols-12 gap-1.5 items-center rounded-lg border border-stone-200 dark:border-slate-800 p-2">
-                                    <select
-                                        value={g.grantee_type}
-                                        onChange={(e) =>
-                                            setGrants((prev) =>
-                                                prev.map((item, i) =>
-                                                    i === idx
-                                                        ? {
-                                                              ...item,
-                                                              grantee_type: e.target.value,
-                                                              grantee_id:
-                                                                  e.target.value === 'user'
-                                                                      ? users[0]?.id || 1
-                                                                      : e.target.value === 'role'
-                                                                        ? roles[0]?.id || 1
-                                                                        : departments[0]?.id || 1,
-                                                          }
-                                                        : item
-                                                )
-                                            )
-                                        }
-                                        className="col-span-3 rounded border px-1.5 py-1 bg-white dark:bg-slate-950"
-                                    >
-                                        <option value="department">Dept</option>
-                                        <option value="user">User</option>
-                                        <option value="role">Role</option>
-                                    </select>
-                                    <select
-                                        value={g.grantee_id}
-                                        onChange={(e) =>
-                                            setGrants((prev) => prev.map((item, i) => (i === idx ? { ...item, grantee_id: Number(e.target.value) } : item)))
-                                        }
-                                        className="col-span-4 rounded border px-1.5 py-1 bg-white dark:bg-slate-950"
-                                    >
-                                        {g.grantee_type === 'department' && departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                                        {g.grantee_type === 'user' && users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                                        {g.grantee_type === 'role' && roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                                    </select>
-                                    <label className="col-span-2 flex items-center gap-1">
-                                        <input
-                                            type="checkbox"
-                                            checked={Boolean(g.can_view)}
-                                            onChange={(e) =>
-                                                setGrants((prev) => prev.map((item, i) => (i === idx ? { ...item, can_view: e.target.checked } : item)))
-                                            }
-                                        />
-                                        View
-                                    </label>
-                                    <label className="col-span-2 flex items-center gap-1">
-                                        <input
-                                            type="checkbox"
-                                            checked={Boolean(g.can_edit)}
-                                            onChange={(e) =>
-                                                setGrants((prev) => prev.map((item, i) => (i === idx ? { ...item, can_edit: e.target.checked } : item)))
-                                            }
-                                        />
-                                        Edit
-                                    </label>
-                                    <button
-                                        type="button"
-                                        onClick={() => setGrants((prev) => prev.filter((_, i) => i !== idx))}
-                                        className="col-span-1 text-rose-500 flex justify-center"
-                                    >
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
-                                </div>
-                            ))}
-                        </div>
-
-                        <div className="flex justify-end gap-2 pt-2">
-                            <button type="button" onClick={() => setShowShare(false)} className="rounded-lg border px-3 py-1.5">
-                                Cancel
-                            </button>
-                            <button type="submit" disabled={savingShare} className="rounded-lg bg-blue-600 px-4 py-1.5 font-medium text-white">
-                                {savingShare ? 'Saving...' : 'Save Access'}
-                            </button>
-                        </div>
-                    </form>
+                                }
+                                setShowShare(false);
+                            }}
+                        />
+                    </div>
                 </div>
             )}
 
@@ -1187,6 +1134,20 @@ export default function WordEditor({
                     }}
                 />
             )}
+            <DriveWatermarkOverlay enabled={Boolean(doc?.watermark?.enabled)} text={doc?.watermark?.text || ''} />
+            <DriveReauthModal
+                open={Boolean(reauthState)}
+                title={reauthState?.title || 'Protected Document'}
+                sensitivityLabel={reauthState?.sensitivityLabel}
+                onVerified={() => {
+                    setReauthState(null);
+                    setOnlyOfficeReloadKey((k) => k + 1);
+                    loadDoc();
+                }}
+                onCancel={() => {
+                    window.location.href = '/document-intelligence';
+                }}
+            />
         </div>
     );
 }

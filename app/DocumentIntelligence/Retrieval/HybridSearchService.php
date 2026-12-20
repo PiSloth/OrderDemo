@@ -31,7 +31,20 @@ class HybridSearchService implements VectorSearchInterface
         }
 
         // 1. MANDATORY PRE-FILTER: Find ONLY authorized, approved, ai_enabled document IDs first.
-        $docQuery = CompanyDocument::query()->select(['company_documents.id', 'company_documents.current_revision_id']);
+        $docQuery = CompanyDocument::query()->select([
+            'company_documents.id',
+            'company_documents.folder_id',
+            'company_documents.department_id',
+            'company_documents.owner_id',
+            'company_documents.created_by',
+            'company_documents.status',
+            'company_documents.visibility',
+            'company_documents.general_access',
+            'company_documents.general_access_role',
+            'company_documents.limited_access',
+            'company_documents.security_controls',
+            'company_documents.current_revision_id',
+        ]);
         $this->permissionService->scopeViewable($docQuery, $user, true);
 
         if (! empty($filters['document_uuid'])) {
@@ -44,13 +57,24 @@ class HybridSearchService implements VectorSearchInterface
             $docQuery->where('company_documents.company_document_type_id', (int) $filters['category_id']);
         }
 
-        $authorizedRevisionIds = CompanyDocumentRevision::query()
-            ->whereIn('company_document_id', (clone $docQuery)->pluck('id'))
-            ->where('is_current', true)
-            ->where('status', CompanyDocument::STATUS_APPROVED)
-            ->where('indexing_status', CompanyDocumentRevision::INDEXING_COMPLETED)
+        $candidateDocs = (clone $docQuery)
+            ->with(['permissions', 'accessRemovals'])
+            ->get();
+
+        $authorizedDocIds = $candidateDocs
+            ->filter(fn (CompanyDocument $d): bool => $this->permissionService->canSummarize($user, $d))
             ->pluck('id')
             ->all();
+
+        $authorizedRevisionIds = $authorizedDocIds === []
+            ? []
+            : CompanyDocumentRevision::query()
+                ->whereIn('company_document_id', $authorizedDocIds)
+                ->where('is_current', true)
+                ->where('status', CompanyDocument::STATUS_APPROVED)
+                ->where('indexing_status', CompanyDocumentRevision::INDEXING_COMPLETED)
+                ->pluck('id')
+                ->all();
 
         $keywords = $this->extractKeywords($cleanQuery);
         $minScore = (float) config('document_intelligence.retrieval.min_score_threshold', 0.18);
@@ -146,7 +170,23 @@ class HybridSearchService implements VectorSearchInterface
         }
 
         $wordQuery = CompanyWordDocument::query()
-            ->select(['id', 'uuid', 'title', 'department_id', 'visibility', 'status', 'content_text', 'ai_enabled', 'is_encrypted'])
+            ->select([
+                'id',
+                'uuid',
+                'title',
+                'folder_id',
+                'owner_id',
+                'department_id',
+                'visibility',
+                'general_access',
+                'general_access_role',
+                'limited_access',
+                'security_controls',
+                'status',
+                'content_text',
+                'ai_enabled',
+                'is_encrypted',
+            ])
             ->where('status', '!=', 'archived')
             ->where('ai_enabled', true)
             ->where('is_encrypted', false)
@@ -162,7 +202,9 @@ class HybridSearchService implements VectorSearchInterface
             $wordQuery->where('department_id', (int) $filters['department_id']);
         }
 
-        $wordDocs = $wordQuery->orderByDesc('updated_at')->limit(200)->get();
+        $wordDocs = $wordQuery->with(['permissions', 'accessRemovals'])->orderByDesc('updated_at')->limit(200)->get()
+            ->filter(fn (CompanyWordDocument $wd): bool => $this->wordPermissionService->canSummarize($user, $wd))
+            ->values();
         if ($wordDocs->isEmpty()) {
             return [];
         }
