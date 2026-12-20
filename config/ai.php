@@ -78,6 +78,26 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Content Creator Dedicated Model & Generation Defaults
+    |--------------------------------------------------------------------------
+    */
+    'content_creator' => [
+        'model' => [
+            'openai' => env('AI_CONTENT_CREATOR_OPENAI_MODEL', 'gpt-4.1'),
+            'gemini' => env('AI_CONTENT_CREATOR_GEMINI_MODEL', 'gemini-3.5-flash'),
+        ],
+        'max_output_tokens' => [
+            'generate' => (int) env('AI_CONTENT_CREATOR_MAX_OUTPUT_TOKENS', 6500),
+            'refine' => (int) env('AI_CONTENT_CREATOR_REFINE_MAX_OUTPUT_TOKENS', 3000),
+        ],
+        'temperature' => [
+            'generate' => (float) env('AI_CONTENT_CREATOR_GENERATE_TEMPERATURE', 0.85),
+            'refine' => (float) env('AI_CONTENT_CREATOR_REFINE_TEMPERATURE', 0.5),
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Brick 2: Business SQL Intelligence Configuration
     |--------------------------------------------------------------------------
     | Uses the existing single-user MySQL connection wrapped in MySQL READ ONLY

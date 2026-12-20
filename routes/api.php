@@ -126,6 +126,35 @@ Route::prefix('v1/ai')
         Route::get('/usage', [\App\Http\Controllers\Api\AI\AIUsageController::class, 'index'])
             ->name('usage.index');
 
+        Route::prefix('content-creator')->name('content-creator.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\Api\AI\ContentCreatorController::class, 'catalog']);
+            Route::post('/generations', [\App\Http\Controllers\Api\AI\ContentCreatorController::class, 'generate'])->middleware('throttle:ai-messages');
+            Route::get('/generations', [\App\Http\Controllers\Api\AI\ContentCreatorController::class, 'history']);
+            Route::get('/generations/{uuid}', [\App\Http\Controllers\Api\AI\ContentCreatorController::class, 'show'])->whereUuid('uuid');
+            Route::put('/variations/{variation}', [\App\Http\Controllers\Api\AI\ContentCreatorController::class, 'updateVariation']);
+            Route::post('/variations/{variation}/refine', [\App\Http\Controllers\Api\AI\ContentCreatorController::class, 'refine'])->middleware('throttle:ai-messages');
+        });
+
+        Route::prefix('content-creator/admin')->middleware(\App\Http\Middleware\EnsureContentCreatorManager::class)->name('content-creator.admin.')->group(function () {
+            Route::get('/brand', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'showBrand']);
+            Route::put('/brand/draft', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'saveBrand']);
+            Route::post('/brand/publish', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'publishBrand']);
+            Route::post('/brand/versions/{version}/restore', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'restoreBrandVersion'])->whereNumber('version');
+            Route::get('/prompts', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'showPrompts']);
+            Route::put('/prompts/draft', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'savePrompts']);
+            Route::post('/prompts/publish', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'publishPrompts']);
+            Route::post('/prompts/versions/{version}/restore', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'restorePromptVersion'])->whereNumber('version');
+            Route::post('/prompts/preview', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'previewPrompt']);
+            Route::post('/prompts/test', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'testPrompt'])->middleware('throttle:ai-messages');
+            Route::get('/references', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'references']);
+            Route::post('/references', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'storeReference']);
+            Route::post('/references/{reference}/approve', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'approveReference']);
+            Route::post('/references/{reference}/unapprove', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'unapproveReference']);
+            Route::delete('/references/{reference}', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'deleteReference']);
+            Route::post('/variations/{variation}/promote', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'promoteVariation']);
+            Route::get('/generations/{uuid}/prompt', [\App\Http\Controllers\Api\AI\ContentCreatorAdminController::class, 'generationPrompt'])->whereUuid('uuid');
+        });
+
         Route::prefix('admin')
             ->middleware(\App\Http\Middleware\EnsureAIAdmin::class)
             ->name('admin.')

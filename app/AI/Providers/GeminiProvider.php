@@ -213,11 +213,24 @@ class GeminiProvider implements AIProviderInterface
             ];
         }
 
+        $generationConfig = [
+            'maxOutputTokens' => $request->maxOutputTokens ?? (int) ($config['max_output_tokens'] ?? 2048),
+        ];
+
+        if ($request->temperature !== null) {
+            $generationConfig['temperature'] = $request->temperature;
+        }
+
+        if ($request->responseFormat === 'json_schema' || $request->responseFormat === 'json_object') {
+            $generationConfig['responseMimeType'] = 'application/json';
+            if ($request->responseFormat === 'json_schema' && is_array($request->responseSchema)) {
+                $generationConfig['responseSchema'] = self::normalizeGeminiSchema($request->responseSchema);
+            }
+        }
+
         $payload = [
             'contents' => $contents,
-            'generationConfig' => [
-                'maxOutputTokens' => $request->maxOutputTokens ?? (int) ($config['max_output_tokens'] ?? 2048),
-            ],
+            'generationConfig' => $generationConfig,
         ];
 
         if ($request->systemPrompt !== null && trim($request->systemPrompt) !== '') {
@@ -229,6 +242,53 @@ class GeminiProvider implements AIProviderInterface
         }
 
         return $payload;
+    }
+
+    /**
+     * Normalize standard JSON Schema (OpenAI strict subset) to Gemini v1beta
+     * responseSchema format (converts nullable type arrays and strips additionalProperties).
+     *
+     * @param  array<string, mixed>  $schema
+     * @return array<string, mixed>
+     */
+    public static function normalizeGeminiSchema(array $schema): array
+    {
+        $normalized = [];
+
+        foreach ($schema as $key => $value) {
+            if ($key === 'additionalProperties') {
+                continue;
+            }
+
+            if ($key === 'type' && is_array($value)) {
+                $nonNull = array_values(array_filter($value, static fn ($t) => $t !== 'null'));
+                $normalized['type'] = $nonNull[0] ?? 'string';
+                if (in_array('null', $value, true)) {
+                    $normalized['nullable'] = true;
+                }
+                continue;
+            }
+
+            if ($key === 'properties' && is_array($value)) {
+                $props = [];
+                foreach ($value as $propName => $propSchema) {
+                    $props[$propName] = is_array($propSchema)
+                        ? self::normalizeGeminiSchema($propSchema)
+                        : $propSchema;
+                }
+                $normalized['properties'] = $props;
+                continue;
+            }
+
+            if ($key === 'items' && is_array($value)) {
+                $normalized['items'] = self::normalizeGeminiSchema($value);
+                continue;
+            }
+
+            $normalized[$key] = $value;
+        }
+
+        return $normalized;
     }
 
     /**

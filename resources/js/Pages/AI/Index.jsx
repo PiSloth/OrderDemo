@@ -2,19 +2,22 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import toast, { Toaster } from 'react-hot-toast';
-import { BarChart3, BookOpen, Menu, PanelLeft, Sparkles } from 'lucide-react';
+import { BarChart3, BookOpen, Loader2, Menu, PanelLeft, Sparkles, WandSparkles } from 'lucide-react';
 import AppAsideBar from '../../components/navigation/AppAsideBar';
 import ConversationSidebar from '../../components/AI/ConversationSidebar';
 import MessageList from '../../components/AI/MessageList';
 import ChatComposer from '../../components/AI/ChatComposer';
 import UsageBar from '../../components/AI/UsageBar';
 import useAIStream from '../../Hooks/useAIStream';
+import RightDrawer from '../../components/UI/RightDrawer';
+import ProviderPromptViewer from '../../components/AI/ProviderPromptViewer';
 
 export default function Index({
     models = [],
     defaultModel = 'gpt-4.1-mini',
     maxMessageLength = 12000,
     initialUsage = null,
+    canManageContentCreator = false,
 }) {
     const { auth = {} } = usePage().props;
     const isAdmin = Boolean(auth?.can?.aiDashboardView);
@@ -37,23 +40,58 @@ export default function Index({
 
     const [mode, setMode] = useState(() => {
         if (typeof window === 'undefined') return 'assistant';
-        return new URLSearchParams(window.location.search).get('mode') === 'documents'
-            ? 'documents'
-            : 'assistant';
+        const requested = new URLSearchParams(window.location.search).get('mode');
+        return ['documents', 'content_creator'].includes(requested) ? requested : 'assistant';
     });
     const [docConversationUuid, setDocConversationUuid] = useState(null);
-    const [docMessages, setDocMessages] = useState([]);
     const [isAskingDocs, setIsAskingDocs] = useState(false);
 
+    // Content Creator unified chat state
+    const [creatorCatalog, setCreatorCatalog] = useState(null);
+    const [creatorContentType, setCreatorContentType] = useState('brand_storytelling');
+    const [creatorPlatform, setCreatorPlatform] = useState('facebook');
+    const [creatorAdditionalContext, setCreatorAdditionalContext] = useState('');
+    const [isCreatingContent, setIsCreatingContent] = useState(false);
+
+    // Per-variation saving/refining/promoting states (inline on each variation line)
+    const [savingVariationId, setSavingVariationId] = useState(null);
+    const [refiningVariationId, setRefiningVariationId] = useState(null);
+    const [promotingVariationId, setPromotingVariationId] = useState(null);
+
+    // Manager-only API prompt inspection drawer
+    const [promptDrawerOpen, setPromptDrawerOpen] = useState(false);
+    const [promptLoading, setPromptLoading] = useState(false);
+    const [inspectedPrompt, setInspectedPrompt] = useState(null);
+
     const { isStreaming, startStream, stopStream } = useAIStream();
-    const isBusy = mode === 'documents' ? isAskingDocs : isStreaming;
+    const isBusy =
+        mode === 'documents'
+            ? isAskingDocs
+            : mode === 'content_creator'
+                ? isCreatingContent
+                : isStreaming;
+
+    useEffect(() => {
+        if (mode !== 'content_creator' || creatorCatalog) return;
+        axios
+            .get('/api/v1/ai/content-creator')
+            .then((res) => {
+                setCreatorCatalog(res.data);
+                if (res.data?.platforms?.length) {
+                    setCreatorPlatform(res.data.platforms[0]);
+                }
+            })
+            .catch(() => {
+                // Fallback defaults remain active in ChatComposer
+            });
+    }, [creatorCatalog, mode]);
 
     const handleModeChange = useCallback((nextMode) => {
         setMode(nextMode);
         if (typeof window !== 'undefined') {
             const url = new URL(window.location.href);
-            if (nextMode === 'documents') {
-                url.searchParams.set('mode', 'documents');
+            if (nextMode === 'documents' || nextMode === 'content_creator') {
+                url.searchParams.set('mode', nextMode);
             } else {
                 url.searchParams.delete('mode');
             }
@@ -107,17 +145,14 @@ export default function Index({
                 stopStream();
             }
 
-            if (mode !== 'assistant') {
-                handleModeChange('assistant');
-            }
-
             setLoadingConversation(true);
             try {
                 const res = await axios.get(`/api/v1/ai/conversations/${uuid}`);
                 const data = res.data?.data;
                 if (data) {
+                    const loadedMessages = data.messages ?? [];
                     setActiveConversation(data);
-                    setMessages(data.messages ?? []);
+                    setMessages(loadedMessages);
                     setConversationUsage(data.usage ?? null);
                     if (data.model) {
                         setSelectedModel(data.model);
@@ -129,23 +164,120 @@ export default function Index({
                 setLoadingConversation(false);
             }
         },
-        [handleModeChange, isStreaming, mode, stopStream]
+        [isStreaming, stopStream]
     );
 
     const handleNewConversation = useCallback(() => {
-        if (mode === 'documents') {
-            setDocConversationUuid(null);
-            setDocMessages([]);
-            return;
-        }
         if (isStreaming) {
             stopStream();
         }
+        setDocConversationUuid(null);
         setActiveConversation(null);
         setMessages([]);
         setConversationUsage(null);
         setSelectedModel(defaultModel);
-    }, [defaultModel, isStreaming, mode, stopStream]);
+    }, [defaultModel, isStreaming, stopStream]);
+
+    const syncVariationInMessages = useCallback((updatedVariation) => {
+        setMessages((prev) =>
+            prev.map((m) => {
+                if (m.metadata?.mode !== 'content_creator' || !Array.isArray(m.metadata?.variations)) {
+                    return m;
+                }
+                const hasMatch = m.metadata.variations.some((v) => v.id === updatedVariation.id);
+                if (!hasMatch) return m;
+                return {
+                    ...m,
+                    metadata: {
+                        ...m.metadata,
+                        variations: m.metadata.variations.map((v) =>
+                            v.id === updatedVariation.id ? { ...v, ...updatedVariation } : v
+                        ),
+                    },
+                };
+            })
+        );
+    }, []);
+
+    const handleSaveVariation = useCallback(
+        async (edited) => {
+            setSavingVariationId(edited.id);
+            try {
+                const res = await axios.put(`/api/v1/ai/content-creator/variations/${edited.id}`, {
+                    headline: edited.headline,
+                    body: edited.body,
+                });
+                syncVariationInMessages(res.data);
+                toast.success(`Variation ${edited.ordinal} saved.`);
+                return res.data;
+            } catch (err) {
+                toast.error(err?.response?.data?.message || 'Unable to save variation.');
+                return null;
+            } finally {
+                setSavingVariationId(null);
+            }
+        },
+        [syncVariationInMessages]
+    );
+
+    const handleRefineVariation = useCallback(
+        async (variation, instruction) => {
+            if (!instruction?.trim()) return null;
+            setRefiningVariationId(variation.id);
+            try {
+                const res = await axios.post(`/api/v1/ai/content-creator/variations/${variation.id}/refine`, {
+                    instruction: instruction.trim(),
+                });
+                syncVariationInMessages(res.data);
+                refreshUserUsage();
+                toast.success(`Variation ${variation.ordinal} refined.`);
+                return res.data;
+            } catch (err) {
+                toast.error(err?.response?.data?.message || 'Unable to refine variation.');
+                return null;
+            } finally {
+                setRefiningVariationId(null);
+            }
+        },
+        [refreshUserUsage, syncVariationInMessages]
+    );
+
+    const handlePromoteVariation = useCallback(
+        async (variation, contentTypeKey) => {
+            if (!canManageContentCreator || promotingVariationId !== null) return;
+            setPromotingVariationId(variation.id);
+            try {
+                await axios.post(`/api/v1/ai/content-creator/admin/variations/${variation.id}/promote`, {
+                    category: contentTypeKey === 'brand_storytelling' ? 'brand_story' : 'brand_message',
+                });
+                toast.success('Added to Reference Examples as draft for review.');
+            } catch (err) {
+                toast.error(err?.response?.data?.message || 'Unable to suggest as reference.');
+            } finally {
+                setPromotingVariationId(null);
+            }
+        },
+        [canManageContentCreator, promotingVariationId]
+    );
+
+    const handleInspectGenerationPrompt = useCallback(
+        async (generationUuid) => {
+            if (!canManageContentCreator || !generationUuid) return;
+            setPromptDrawerOpen(true);
+            setPromptLoading(true);
+            setInspectedPrompt(null);
+            try {
+                const res = await axios.get(`/api/v1/ai/content-creator/admin/generations/${generationUuid}/prompt`);
+                setInspectedPrompt(res.data);
+            } catch (err) {
+                toast.error(err?.response?.data?.message || 'Unable to load API prompt payload.');
+                setPromptDrawerOpen(false);
+            } finally {
+                setPromptLoading(false);
+            }
+        },
+        [canManageContentCreator]
+    );
 
     const handleDeleteConversation = useCallback(
         async (conv) => {
@@ -286,7 +418,7 @@ export default function Index({
             if (mode === 'documents') {
                 const tempId = `doc-stream-${Date.now()}`;
                 setIsAskingDocs(true);
-                setDocMessages((prev) => [
+                setMessages((prev) => [
                     ...prev,
                     { id: `doc-user-${Date.now()}`, role: 'user', content: text, status: 'completed' },
                     { id: tempId, role: 'assistant', content: '', status: 'streaming' },
@@ -301,7 +433,7 @@ export default function Index({
                     if (data?.conversation_uuid) {
                         setDocConversationUuid(data.conversation_uuid);
                     }
-                    setDocMessages((prev) =>
+                    setMessages((prev) =>
                         prev.map((m) =>
                             m.id === tempId
                                 ? {
@@ -318,7 +450,7 @@ export default function Index({
                 } catch (err) {
                     const msg = err?.response?.data?.message || 'Unable to answer right now.';
                     toast.error(msg);
-                    setDocMessages((prev) =>
+                    setMessages((prev) =>
                         prev.map((m) =>
                             m.id === tempId
                                 ? { ...m, status: 'failed', errorMessage: msg }
@@ -327,6 +459,83 @@ export default function Index({
                     );
                 } finally {
                     setIsAskingDocs(false);
+                }
+                return;
+            }
+
+            if (mode === 'content_creator') {
+                const tempUserId = `cc-user-${Date.now()}`;
+                const tempAssistantId = `cc-stream-${Date.now()}`;
+                setIsCreatingContent(true);
+                setMessages((prev) => [
+                    ...prev,
+                    {
+                        id: tempUserId,
+                        role: 'user',
+                        content: text,
+                        status: 'completed',
+                        metadata: {
+                            mode: 'content_creator',
+                            content_type: creatorContentType,
+                            platform: creatorPlatform,
+                        },
+                    },
+                    {
+                        id: tempAssistantId,
+                        role: 'assistant',
+                        content: '',
+                        status: 'streaming',
+                        metadata: { mode: 'content_creator' },
+                    },
+                ]);
+
+                try {
+                    const res = await axios.post('/api/v1/ai/content-creator/generations', {
+                        content_type: creatorContentType,
+                        platform: creatorPlatform,
+                        brief: text,
+                        additional_context: creatorAdditionalContext.trim() || null,
+                        conversation_uuid: activeConversation?.uuid || undefined,
+                    });
+                    const conv = res.data?.conversation;
+                    const savedUserMsg = res.data?.user_message;
+                    const savedAssistantMsg = res.data?.assistant_message;
+
+                    if (conv) {
+                        setActiveConversation(conv);
+                        setConversations((prev) => {
+                            const exists = prev.some((c) => c.uuid === conv.uuid);
+                            if (exists) {
+                                return [conv, ...prev.filter((c) => c.uuid !== conv.uuid)];
+                            }
+                            return [conv, ...prev];
+                        });
+                    }
+
+                    setMessages((prev) =>
+                        prev.map((m) => {
+                            if (m.id === tempUserId && savedUserMsg) return savedUserMsg;
+                            if (m.id === tempAssistantId && savedAssistantMsg) return savedAssistantMsg;
+                            return m;
+                        })
+                    );
+                    setCreatorAdditionalContext('');
+                    refreshUserUsage();
+                } catch (err) {
+                    const msg = err?.response?.data?.message || 'Content generation failed.';
+                    toast.error(msg);
+                    setMessages((prev) =>
+                        prev.map((m) =>
+                            m.id === tempAssistantId
+                                ? { ...m, status: 'failed', errorMessage: msg }
+                                : m
+                        )
+                    );
+                    if (overridePrompt === null) {
+                        setComposerText(text);
+                    }
+                } finally {
+                    setIsCreatingContent(false);
                 }
                 return;
             }
@@ -356,7 +565,19 @@ export default function Index({
 
             await streamTurn({ conversation: targetConv, promptText: text, regenerate: false });
         },
-        [activeConversation, composerText, docConversationUuid, isBusy, mode, selectedModel, streamTurn]
+        [
+            activeConversation,
+            composerText,
+            creatorAdditionalContext,
+            creatorContentType,
+            creatorPlatform,
+            docConversationUuid,
+            isBusy,
+            mode,
+            refreshUserUsage,
+            selectedModel,
+            streamTurn,
+        ]
     );
 
     const handleRegenerate = useCallback(async () => {
@@ -414,13 +635,15 @@ export default function Index({
                         <div className="min-w-0 flex items-center gap-2">
                             {mode === 'documents' ? (
                                 <BookOpen className="hidden sm:block h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                            ) : mode === 'content_creator' ? (
+                                <WandSparkles className="hidden sm:block h-4 w-4 shrink-0 text-violet-600 dark:text-violet-400" />
                             ) : (
                                 <Sparkles className="hidden sm:block h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
                             )}
                             <h1 className="truncate text-sm font-semibold text-slate-900 dark:text-white">
                                 {mode === 'documents'
                                     ? 'Ask Documents (Grounded RAG Q&A)'
-                                    : activeConversation?.title || 'New Conversation'}
+                                    : mode === 'content_creator' ? 'Content Creator' : activeConversation?.title || 'New Conversation'}
                             </h1>
                         </div>
                     </div>
@@ -458,18 +681,31 @@ export default function Index({
                                 <span className="hidden lg:inline">Admin</span>
                             </Link>
                         )}
+                        {canManageContentCreator && (
+                            <Link href="/ai/content-creator/manage" title="Content Creator management" className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 transition-colors">
+                                <WandSparkles className="h-3.5 w-3.5 text-violet-600"/><span className="hidden lg:inline">Content Admin</span>
+                            </Link>
+                        )}
                     </div>
                 </header>
 
                 {/* Messages */}
                 <MessageList
-                    messages={mode === 'documents' ? docMessages : messages}
-                    loadingConversation={mode === 'assistant' ? loadingConversation : false}
+                    messages={messages}
+                    loadingConversation={loadingConversation}
                     isStreaming={isBusy}
                     mode={mode}
                     onSelectStarter={(prompt) => handleSend(prompt)}
                     onRegenerate={mode === 'assistant' ? handleRegenerate : undefined}
                     onRetry={mode === 'assistant' ? handleRegenerate : undefined}
+                    onSaveVariation={handleSaveVariation}
+                    onRefineVariation={handleRefineVariation}
+                    savingVariationId={savingVariationId}
+                    refiningVariationId={refiningVariationId}
+                    canManageContentCreator={canManageContentCreator}
+                    onPromoteVariation={handlePromoteVariation}
+                    promotingVariationId={promotingVariationId}
+                    onInspectGenerationPrompt={handleInspectGenerationPrompt}
                 />
 
                 {/* Composer */}
@@ -479,12 +715,50 @@ export default function Index({
                     onSubmit={() => handleSend()}
                     onStop={stopStream}
                     isStreaming={isBusy}
-                    disabled={mode === 'assistant' ? loadingConversation : false}
+                    disabled={loadingConversation}
                     maxLength={maxMessageLength}
                     mode={mode}
                     onModeChange={handleModeChange}
+                    creatorCatalog={creatorCatalog}
+                    creatorContentType={creatorContentType}
+                    onCreatorContentTypeChange={setCreatorContentType}
+                    creatorPlatform={creatorPlatform}
+                    onCreatorPlatformChange={setCreatorPlatform}
+                    creatorAdditionalContext={creatorAdditionalContext}
+                    onCreatorAdditionalContextChange={setCreatorAdditionalContext}
+                    canManageContentCreator={canManageContentCreator}
                 />
             </div>
+
+            <RightDrawer
+                open={promptDrawerOpen}
+                onClose={() => setPromptDrawerOpen(false)}
+                title="API Prompt Request Inspector"
+                description="Compare how the exact prompt is structured for OpenAI (instructions) and Gemini (systemInstruction)."
+                maxWidth="max-w-3xl"
+            >
+                {promptLoading ? (
+                    <div className="flex items-center gap-2 py-10 text-sm text-slate-500">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Loading API prompt payloads...
+                    </div>
+                ) : inspectedPrompt ? (
+                    <ProviderPromptViewer
+                        system={inspectedPrompt.system}
+                        user={inspectedPrompt.user}
+                        provider={inspectedPrompt.provider}
+                        model={inspectedPrompt.model}
+                        providerPayloads={inspectedPrompt.provider_payloads}
+                        meta={{
+                            brand_knowledge_version: inspectedPrompt.brand_knowledge_version,
+                            prompt_version: inspectedPrompt.prompt_version,
+                        }}
+                        providerBadgeLabel="Used"
+                    />
+                ) : (
+                    <p className="text-sm text-slate-500">No prompt snapshot available for this generation.</p>
+                )}
+            </RightDrawer>
         </div>
     );
 }

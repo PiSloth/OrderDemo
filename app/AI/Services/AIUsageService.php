@@ -7,6 +7,7 @@ use App\AI\Exceptions\AIProviderException;
 use App\Models\AI\AIConversation;
 use App\Models\AI\AIMessage;
 use App\Models\AI\AIUsageLog;
+use App\Models\AI\ContentCreatorGeneration;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
@@ -97,7 +98,8 @@ class AIUsageService
         ?AIConversation $conversation,
         ?AIMessage $message,
         AIResponse $response,
-        string $status = AIUsageLog::STATUS_SUCCEEDED
+        string $status = AIUsageLog::STATUS_SUCCEEDED,
+        ?ContentCreatorGeneration $contentCreatorGeneration = null
     ): AIUsageLog {
         $cost = $this->estimateCost(
             $response->model,
@@ -110,6 +112,7 @@ class AIUsageService
             'user_id' => $user->id,
             'conversation_id' => $conversation?->id,
             'message_id' => $message?->id,
+            'content_creator_generation_id' => $contentCreatorGeneration?->id,
             'request_id' => $response->requestId,
             'provider' => $response->provider,
             'model' => $response->model,
@@ -134,7 +137,8 @@ class AIUsageService
         string $errorCode,
         string $status = AIUsageLog::STATUS_FAILED,
         ?string $requestId = null,
-        ?int $latencyMs = null
+        ?int $latencyMs = null,
+        ?ContentCreatorGeneration $contentCreatorGeneration = null
     ): AIUsageLog {
         $modelConfig = $this->resolveModelPricing($model);
 
@@ -142,6 +146,7 @@ class AIUsageService
             'user_id' => $user->id,
             'conversation_id' => $conversation?->id,
             'message_id' => $message?->id,
+            'content_creator_generation_id' => $contentCreatorGeneration?->id,
             'request_id' => $requestId,
             'provider' => $provider,
             'model' => $model,

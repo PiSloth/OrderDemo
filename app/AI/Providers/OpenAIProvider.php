@@ -238,6 +238,27 @@ class OpenAIProvider implements AIProviderInterface
             $payload['instructions'] = $request->systemPrompt;
         }
 
+        if ($request->temperature !== null) {
+            $payload['temperature'] = $request->temperature;
+        }
+
+        if ($request->responseFormat === 'json_schema' && is_array($request->responseSchema)) {
+            $payload['text'] = [
+                'format' => [
+                    'type' => 'json_schema',
+                    'name' => $request->responseSchemaName ?: 'structured_output',
+                    'strict' => true,
+                    'schema' => $request->responseSchema,
+                ],
+            ];
+        } elseif ($request->responseFormat === 'json_object') {
+            $payload['text'] = [
+                'format' => [
+                    'type' => 'json_object',
+                ],
+            ];
+        }
+
         if ($stream) {
             $payload['stream'] = true;
         }

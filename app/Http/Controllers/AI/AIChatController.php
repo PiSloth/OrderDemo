@@ -23,6 +23,9 @@ class AIChatController extends Controller
             'defaultModel' => $this->aiService->defaultModel(),
             'maxMessageLength' => (int) config('ai.max_message_length', 12000),
             'initialUsage' => $this->usageService->summaryForUser($request->user(), 30),
+            'canManageContentCreator' => $request->user()->hasRole('super_admin')
+                || $request->user()->hasRole('studio_manager')
+                || $request->user()->can('ai.content_creator.manage'),
         ]);
     }
 }

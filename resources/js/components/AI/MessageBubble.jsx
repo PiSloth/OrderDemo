@@ -3,13 +3,29 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
     AlertCircle,
+    AlertTriangle,
+    BookmarkPlus,
     Check,
+    Code2,
     Copy,
+    Loader2,
+    Pencil,
     RefreshCw,
+    Save,
     Sparkles,
     User as UserIcon,
+    WandSparkles,
+    X,
 } from 'lucide-react';
 import AnalysisReportCard from './AnalysisReportCard';
+
+const QUICK_REFINEMENTS = [
+    { label: 'Shorter', instruction: 'Make this more concise while preserving the core brand message.' },
+    { label: 'Warmer tone', instruction: 'Make the tone warmer, friendlier, and more human.' },
+    { label: 'More formal', instruction: 'Make the tone more professional and formal.' },
+    { label: 'Stronger hook', instruction: 'Strengthen the opening hook and headline to grab attention.' },
+    { label: 'Natural Burmese', instruction: 'Make the Burmese phrasing flow even more naturally for local readers.' },
+];
 
 function CodeBlock({ inline, className, children, ...props }) {
     const [copied, setCopied] = useState(false);
@@ -76,12 +92,74 @@ export default function MessageBubble({
     isStreaming,
     onRegenerate,
     onRetry,
+    onSaveVariation,
+    onRefineVariation,
+    savingVariationId = null,
+    refiningVariationId = null,
+    canManageContentCreator = false,
+    onPromoteVariation,
+    promotingVariationId = null,
+    onInspectGenerationPrompt,
 }) {
     const [copied, setCopied] = useState(false);
+    const [copiedVarId, setCopiedVarId] = useState(null);
+    const [editingVarId, setEditingVarId] = useState(null);
+    const [editHeadline, setEditHeadline] = useState('');
+    const [editBody, setEditBody] = useState('');
+    const [refineText, setRefineText] = useState('');
+
     const isUser = message.role === 'user';
     const isFailed = message.status === 'failed';
     const isCancelled = message.status === 'cancelled';
     const isMessageStreaming = message.status === 'streaming';
+    const isCreatorMessage = message.metadata?.mode === 'content_creator';
+    const creatorVariations = Array.isArray(message.metadata?.variations) ? message.metadata.variations : null;
+
+    const startEditingVariation = (variation) => {
+        if (editingVarId === variation.id) {
+            setEditingVarId(null);
+            return;
+        }
+        setEditingVarId(variation.id);
+        setEditHeadline(variation.headline || '');
+        setEditBody(variation.body || '');
+        setRefineText('');
+    };
+
+    const handleInlineSave = async (variation) => {
+        if (!onSaveVariation || !editBody.trim()) return;
+        const updated = await onSaveVariation({
+            ...variation,
+            headline: editHeadline,
+            body: editBody,
+        });
+        if (updated) {
+            setEditHeadline(updated.headline || '');
+            setEditBody(updated.body || '');
+            setEditingVarId(null);
+        }
+    };
+
+    const handleInlineRefine = async (variation, instruction) => {
+        if (!onRefineVariation || !instruction?.trim()) return;
+        const updated = await onRefineVariation(variation, instruction.trim());
+        if (updated) {
+            setEditHeadline(updated.headline || '');
+            setEditBody(updated.body || '');
+            setRefineText('');
+        }
+    };
+
+    const handleCopyVariation = async (variation) => {
+        try {
+            const text = [variation.headline, variation.body].filter(Boolean).join('\n\n');
+            await navigator.clipboard.writeText(text);
+            setCopiedVarId(variation.id);
+            setTimeout(() => setCopiedVarId(null), 1600);
+        } catch {
+            // Ignore clipboard errors
+        }
+    };
 
     const handleCopyResponse = async () => {
         if (!message.content) return;
@@ -97,11 +175,312 @@ export default function MessageBubble({
     if (isUser) {
         return (
             <div className="flex justify-end gap-3">
-                <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-tr-sm bg-slate-900 dark:bg-blue-600 px-4 py-3 text-sm leading-relaxed text-white whitespace-pre-wrap break-words">
+                <div
+                    className={`max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-tr-sm px-4 py-3 text-sm leading-relaxed text-white whitespace-pre-wrap break-words ${
+                        isCreatorMessage
+                            ? 'bg-violet-700 dark:bg-violet-600'
+                            : 'bg-slate-900 dark:bg-blue-600'
+                    }`}
+                >
+                    {isCreatorMessage && (message.metadata?.content_type || message.metadata?.platform) && (
+                        <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-violet-200">
+                            {message.metadata.content_type && (
+                                <span>{String(message.metadata.content_type).replaceAll('_', ' ')}</span>
+                            )}
+                            {message.metadata.platform && (
+                                <>
+                                    <span>·</span>
+                                    <span>{message.metadata.platform}</span>
+                                </>
+                            )}
+                        </div>
+                    )}
                     {message.content}
                 </div>
                 <div className="hidden sm:flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-stone-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                     <UserIcon className="h-4 w-4" />
+                </div>
+            </div>
+        );
+    }
+
+    if (isCreatorMessage && creatorVariations && creatorVariations.length > 0 && !isFailed) {
+        const contentTypeLabel = message.metadata?.content_type
+            ? String(message.metadata.content_type).replaceAll('_', ' ')
+            : 'Brand Content';
+        const platformLabel = message.metadata?.platform
+            ? String(message.metadata.platform).charAt(0).toUpperCase() + String(message.metadata.platform).slice(1)
+            : '';
+
+        return (
+            <div className="flex items-start gap-3">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-violet-600/10 dark:bg-violet-500/20 text-violet-600 dark:text-violet-400 border border-violet-200/70 dark:border-violet-500/30">
+                    <WandSparkles className="h-4 w-4" />
+                </div>
+
+                <div className="min-w-0 flex-1 max-w-[92%] sm:max-w-[86%]">
+                    <div className="overflow-hidden rounded-2xl rounded-tl-sm border border-violet-200/80 dark:border-violet-900/60 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-100 shadow-xs">
+                        {/* Unified Box Header */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-violet-100 dark:border-slate-800 bg-violet-50/50 dark:bg-violet-950/20 px-4 py-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold capitalize text-violet-800 dark:text-violet-300">
+                                    {contentTypeLabel}
+                                </span>
+                                {platformLabel && (
+                                    <>
+                                        <span className="text-violet-300 dark:text-slate-600">·</span>
+                                        <span className="rounded bg-white/80 dark:bg-slate-800 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                                            {platformLabel}
+                                        </span>
+                                    </>
+                                )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <span className="text-[11px] text-slate-400">
+                                    {creatorVariations.length} variations
+                                </span>
+                                {canManageContentCreator && onInspectGenerationPrompt && message.metadata?.generation_uuid && (
+                                    <button
+                                        type="button"
+                                        onClick={() => onInspectGenerationPrompt(message.metadata.generation_uuid)}
+                                        className="inline-flex items-center gap-1 rounded-md border border-violet-200/80 dark:border-violet-800 bg-white/80 dark:bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950/50 transition-colors"
+                                        title="Inspect API request payload in OpenAI and Gemini styles"
+                                    >
+                                        <Code2 className="h-3 w-3" />
+                                        API Prompt
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* 3 Variations inside One Box */}
+                        <div className="divide-y divide-stone-100 dark:divide-slate-800">
+                            {creatorVariations.map((variation) => {
+                                const isEditingThis = editingVarId === variation.id;
+                                const isSavingThis = savingVariationId === variation.id;
+                                const isRefiningThis = refiningVariationId === variation.id;
+                                const flags = Array.isArray(variation.validation_flags)
+                                    ? variation.validation_flags
+                                    : [];
+
+                                return (
+                                    <div
+                                        key={variation.id ?? variation.ordinal}
+                                        className={`px-4 py-3.5 transition-colors ${
+                                            isEditingThis
+                                                ? 'bg-violet-50/50 dark:bg-violet-950/25'
+                                                : 'hover:bg-stone-50/50 dark:hover:bg-slate-800/30'
+                                        }`}
+                                    >
+                                        {/* Variation Line Header + Edit / Copy Buttons */}
+                                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                                                <span className="inline-flex h-5 items-center rounded-md bg-violet-100/80 dark:bg-violet-950/70 px-1.5 text-[11px] font-semibold text-violet-800 dark:text-violet-300">
+                                                    Variation {variation.ordinal}
+                                                </span>
+                                                {variation.saved && (
+                                                    <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                                                        <Check className="h-2.5 w-2.5" />
+                                                        Saved
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            <div className="flex items-center gap-1.5 text-[11px]">
+                                                {(onSaveVariation || onRefineVariation) && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => startEditingVariation(variation)}
+                                                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium transition-colors ${
+                                                            isEditingThis
+                                                                ? 'bg-violet-700 text-white'
+                                                                : 'border border-violet-200/80 dark:border-violet-800 bg-violet-50/70 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/50'
+                                                        }`}
+                                                    >
+                                                        {isEditingThis ? (
+                                                            <>
+                                                                <X className="h-3 w-3" />
+                                                                Close
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <Pencil className="h-3 w-3" />
+                                                                Edit
+                                                            </>
+                                                        )}
+                                                    </button>
+                                                )}
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleCopyVariation(variation)}
+                                                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-slate-500 hover:bg-stone-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-colors"
+                                                >
+                                                    {copiedVarId === variation.id ? (
+                                                        <>
+                                                            <Check className="h-3 w-3 text-emerald-500" />
+                                                            <span className="text-emerald-600 dark:text-emerald-400">
+                                                                Copied
+                                                            </span>
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <Copy className="h-3 w-3" />
+                                                            <span>Copy</span>
+                                                        </>
+                                                    )}
+                                                </button>
+
+                                                {canManageContentCreator && onPromoteVariation && (
+                                                    <button
+                                                        type="button"
+                                                        disabled={promotingVariationId === variation.id}
+                                                        onClick={() =>
+                                                            onPromoteVariation(variation, message.metadata?.content_type)
+                                                        }
+                                                        title="Suggest as Reference Example"
+                                                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-slate-500 hover:bg-violet-50 hover:text-violet-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-violet-300 disabled:opacity-50 transition-colors"
+                                                    >
+                                                        {promotingVariationId === variation.id ? (
+                                                            <Loader2 className="h-3 w-3 animate-spin" />
+                                                        ) : (
+                                                            <BookmarkPlus className="h-3 w-3" />
+                                                        )}
+                                                        <span className="hidden sm:inline">Reference</span>
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {/* Validation Flag Chips */}
+                                        {flags.length > 0 && (
+                                            <div className="mb-2 flex flex-wrap gap-1.5 text-[11px]">
+                                                {flags.map((flag, idx) => {
+                                                    const style =
+                                                        flag.type === 'restricted_term'
+                                                            ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900/60'
+                                                            : flag.type === 'sensitive_topic'
+                                                                ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900/60'
+                                                                : 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-900/60';
+                                                    const label =
+                                                        flag.type === 'restricted_term'
+                                                            ? `Restricted: ${flag.term}`
+                                                            : flag.type === 'sensitive_topic'
+                                                                ? `Sensitive: ${flag.term}`
+                                                                : `Brand name missing (${flag.term})`;
+
+                                                    return (
+                                                        <span
+                                                            key={`${flag.type}-${flag.term}-${idx}`}
+                                                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium ${style}`}
+                                                        >
+                                                            <AlertTriangle className="h-3 w-3 shrink-0" />
+                                                            {label}
+                                                        </span>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+
+                                        {/* Inline Editor right on this variation line OR read view */}
+                                        {isEditingThis ? (
+                                            <div className="mt-2 space-y-2 rounded-xl border border-violet-200 dark:border-violet-800/80 bg-white dark:bg-slate-950 p-3 shadow-xs">
+                                                <input
+                                                    type="text"
+                                                    maxLength={255}
+                                                    value={editHeadline}
+                                                    onChange={(e) => setEditHeadline(e.target.value)}
+                                                    placeholder="Headline"
+                                                    className="w-full rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50/50 dark:bg-slate-900 px-2.5 py-1.5 text-sm font-medium text-slate-900 dark:text-slate-100 focus:border-violet-500 focus:outline-none focus:ring-0"
+                                                />
+                                                <textarea
+                                                    rows={4}
+                                                    value={editBody}
+                                                    onChange={(e) => setEditBody(e.target.value)}
+                                                    placeholder="Variation text..."
+                                                    className="w-full resize-y rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50/50 dark:bg-slate-900 p-2.5 text-sm leading-relaxed text-slate-800 dark:text-slate-100 focus:border-violet-500 focus:outline-none focus:ring-0"
+                                                />
+
+                                                {/* Quick AI Refine Chips */}
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <span className="text-[11px] font-medium text-slate-400">
+                                                        Quick refine:
+                                                    </span>
+                                                    {QUICK_REFINEMENTS.map((chip) => (
+                                                        <button
+                                                            key={chip.label}
+                                                            type="button"
+                                                            disabled={isRefiningThis || isSavingThis}
+                                                            onClick={() => handleInlineRefine(variation, chip.instruction)}
+                                                            className="rounded-full border border-stone-200 dark:border-slate-700 bg-stone-50 dark:bg-slate-800/80 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:border-violet-300 hover:bg-violet-50 hover:text-violet-700 dark:hover:border-violet-600 dark:hover:text-violet-300 disabled:opacity-50 transition-colors"
+                                                        >
+                                                            {chip.label}
+                                                        </button>
+                                                    ))}
+                                                </div>
+
+                                                {/* Inline Save + Custom Refine Controls */}
+                                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                                    <button
+                                                        type="button"
+                                                        disabled={isSavingThis || isRefiningThis || !editBody.trim()}
+                                                        onClick={() => handleInlineSave(variation)}
+                                                        className="inline-flex items-center gap-1 rounded-lg bg-slate-900 dark:bg-slate-100 px-3 py-1.5 text-xs font-medium text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white disabled:opacity-50"
+                                                    >
+                                                        {isSavingThis ? (
+                                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                                        ) : (
+                                                            <Save className="h-3.5 w-3.5" />
+                                                        )}
+                                                        Save edits
+                                                    </button>
+
+                                                    <input
+                                                        type="text"
+                                                        value={refineText}
+                                                        onChange={(e) => setRefineText(e.target.value)}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter' && refineText.trim() && !isRefiningThis) {
+                                                                e.preventDefault();
+                                                                handleInlineRefine(variation, refineText);
+                                                            }
+                                                        }}
+                                                        placeholder="Ask AI to refine this variation..."
+                                                        className="min-w-40 flex-1 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:border-violet-500 focus:outline-none focus:ring-0"
+                                                    />
+
+                                                    <button
+                                                        type="button"
+                                                        disabled={isRefiningThis || isSavingThis || !refineText.trim()}
+                                                        onClick={() => handleInlineRefine(variation, refineText)}
+                                                        className="inline-flex items-center gap-1 rounded-lg bg-violet-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-800 disabled:opacity-50"
+                                                    >
+                                                        {isRefiningThis ? (
+                                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                                        ) : (
+                                                            <WandSparkles className="h-3.5 w-3.5" />
+                                                        )}
+                                                        {isRefiningThis ? 'Refining...' : 'Refine'}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <>
+                                                {variation.headline && (
+                                                    <div className="mb-1 text-sm font-semibold text-slate-900 dark:text-white">
+                                                        {variation.headline}
+                                                    </div>
+                                                )}
+                                                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700 dark:text-slate-200">
+                                                    {variation.body}
+                                                </p>
+                                            </>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
                 </div>
             </div>
         );

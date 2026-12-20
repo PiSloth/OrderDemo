@@ -21,6 +21,7 @@ class AIUsageLog extends Model
         'user_id',
         'conversation_id',
         'message_id',
+        'content_creator_generation_id',
         'request_id',
         'provider',
         'model',

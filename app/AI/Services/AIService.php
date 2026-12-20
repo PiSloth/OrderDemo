@@ -150,6 +150,10 @@ class AIService
             requestId: Str::uuid()->toString(),
             tools: $request->tools,
             inputItems: $request->inputItems,
+            temperature: $request->temperature,
+            responseFormat: $request->responseFormat,
+            responseSchema: $request->responseSchema,
+            responseSchemaName: $request->responseSchemaName,
         );
     }
 

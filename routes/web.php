@@ -121,6 +121,9 @@ Route::get('/', fn() => inertia('Welcome', [
 Route::middleware(['auth'])->group(function () {
     Route::get('/dologout', [CustomLogout::class, 'doLogout'])->name('doLogout');
     Route::get('/help', Help::class)->name('help');
+    Route::get('/ai/content-creator/manage', fn () => \Inertia\Inertia::render('AI/ContentCreator/Manager'))
+        ->middleware([\App\Http\Middleware\EnsureAIAccess::class, \App\Http\Middleware\EnsureContentCreatorManager::class])
+        ->name('ai.content-creator.manage');
 });
 
 Route::middleware(['auth'])->prefix('document')->name('document.')->group(function () {
