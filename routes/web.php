@@ -50,9 +50,8 @@ use App\Livewire\Orders\PerOrder;
 use App\Livewire\Orders\PoolChat;
 use App\Livewire\Orders\Supplier;
 use App\Livewire\SupplierDashboard;
-use App\Livewire\Jewelry\Purchasing\Dashboard as JewelryPurchasingDashboard;
-use App\Livewire\Jewelry\Purchasing\Groups\Index as JewelryGroupsIndex;
-use App\Livewire\Jewelry\Purchasing\Groups\Show as JewelryGroupsShow;
+use App\Http\Controllers\Jewelry\JewelryGroupController;
+use App\Http\Controllers\Jewelry\JewelryPurchasingDashboardController;
 use App\Http\Controllers\Jewelry\JewelryTemplateController;
 use App\Http\Controllers\JewelrySales\JewelrySalesCustomerController;
 use App\Http\Controllers\JewelrySales\JewelrySalesDashboardController;
@@ -525,14 +524,33 @@ Route::middleware(['auth'])->group(function () {
 });
 
 Route::middleware(['auth'])->prefix('jewelry')->name('jewelry.')->group(function () {
-    Route::get('/dashboard', JewelryPurchasingDashboard::class)->name('dashboard');
+    Route::get('/dashboard', [JewelryPurchasingDashboardController::class, 'index'])->name('dashboard');
 
     Route::get('/template', [JewelryTemplateController::class, 'download'])->name('template');
     Route::get('/template-external-mapping', [JewelryTemplateController::class, 'downloadExternalMappingTemplate'])->name('template_external_mapping');
 
+    Route::post('/categories', [JewelryGroupController::class, 'storeCategory'])->name('categories.store');
+    Route::put('/categories/{category}', [JewelryGroupController::class, 'updateCategory'])->name('categories.update');
+    Route::delete('/categories/{category}', [JewelryGroupController::class, 'destroyCategory'])->name('categories.destroy');
+    Route::get('/categories/mapping-lookup', [JewelryGroupController::class, 'lookupProductCategory'])->name('categories.mapping_lookup');
+    Route::post('/categories/mapping', [JewelryGroupController::class, 'saveProductCategoryMapping'])->name('categories.mapping.save');
+
     Route::prefix('groups')->name('groups.')->group(function () {
-        Route::get('/', JewelryGroupsIndex::class)->name('index');
-        Route::get('/{group}', JewelryGroupsShow::class)->name('show');
+        Route::get('/', [JewelryGroupController::class, 'index'])->name('index');
+        Route::post('/import', [JewelryGroupController::class, 'importNewGroup'])->name('import');
+        Route::post('/update-by-barcode', [JewelryGroupController::class, 'updateExistingByBarcode'])->name('update_by_barcode');
+        Route::post('/update-external', [JewelryGroupController::class, 'updateExternalByMatch'])->name('update_external');
+        Route::get('/export-options', [JewelryGroupController::class, 'exportOptions'])->name('export_options');
+        Route::post('/export', [JewelryGroupController::class, 'exportFilteredItems'])->name('export');
+
+        Route::get('/{group}', [JewelryGroupController::class, 'show'])->whereNumber('group')->name('show');
+        Route::post('/{group}/po-reference', [JewelryGroupController::class, 'savePoReference'])->whereNumber('group')->name('po_reference');
+        Route::post('/{group}/start', [JewelryGroupController::class, 'start'])->whereNumber('group')->name('start');
+        Route::post('/{group}/finish', [JewelryGroupController::class, 'finish'])->whereNumber('group')->name('finish');
+        Route::post('/{group}/batches/{batchId}/post', [JewelryGroupController::class, 'toggleBatchPost'])->whereNumber(['group', 'batchId'])->name('batches.post');
+        Route::post('/{group}/items/{item}/toggle-register', [JewelryGroupController::class, 'toggleItemRegister'])->whereNumber(['group', 'item'])->name('items.toggle_register');
+        Route::post('/{group}/items/{item}/register', [JewelryGroupController::class, 'registerItem'])->whereNumber(['group', 'item'])->name('items.register');
+        Route::post('/{group}/comments', [JewelryGroupController::class, 'addComment'])->whereNumber('group')->name('comments.store');
     });
 
     Route::prefix('sales')->name('sales.')->group(function () {

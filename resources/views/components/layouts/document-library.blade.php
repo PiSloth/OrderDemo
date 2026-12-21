@@ -40,7 +40,7 @@
                                     class="w-6 h-6 mr-2 hover:text-gray-700 dark:hover:text-gray-300 hover:cursor-pointer" />
                             </a>
                         @else
-                            <a href="{{ route('order-dashboard') }}">
+                            <a href="{{ \Illuminate\Support\Facades\Route::has('order-dashboard') ? route('order-dashboard') : route('orders.list') }}">
                                 <x-icon black name="home"
                                     class="w-6 h-6 mr-2 hover:text-gray-700 dark:hover:text-gray-300 hover:cursor-pointer" />
                             </a>

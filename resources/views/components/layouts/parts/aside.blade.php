@@ -121,7 +121,7 @@
 
             <!-- Brand Header -->
             <div class="mb-3">
-                <a href="{{ route('order-dashboard') }}"
+                <a href="{{ \Illuminate\Support\Facades\Route::has('order-dashboard') ? route('order-dashboard') : route('orders.list') }}"
                     class="flex items-center p-1.5 text-slate-900 rounded-lg dark:text-white">
                     <img src="{{ url('images/logo.png') }}" alt="STT Logo" class="h-8 w-auto object-contain mr-3 bg-white rounded">
                     <div>
@@ -219,21 +219,25 @@
                             </li>
                         @endcan
 
-                        @php $active = request()->routeIs('order-dashboard'); @endphp
-                        <li>
-                            <a wire:navigate href="{{ route('order-dashboard') }}"
-                                class="{{ $linkBase }} {{ $active ? $linkActive : $linkInactive }}">
-                                <span class="ml-1">Summary</span>
-                            </a>
-                        </li>
+                        @if (\Illuminate\Support\Facades\Route::has('order-dashboard'))
+                            @php $active = request()->routeIs('order-dashboard'); @endphp
+                            <li>
+                                <a wire:navigate href="{{ route('order-dashboard') }}"
+                                    class="{{ $linkBase }} {{ $active ? $linkActive : $linkInactive }}">
+                                    <span class="ml-1">Summary</span>
+                                </a>
+                            </li>
+                        @endif
 
-                        @php $active = request()->routeIs('order-report'); @endphp
-                        <li>
-                            <a wire:navigate href="{{ route('order-report') }}"
-                                class="{{ $linkBase }} {{ $active ? $linkActive : $linkInactive }}">
-                                <span class="ml-1">Dashboard</span>
-                            </a>
-                        </li>
+                        @if (\Illuminate\Support\Facades\Route::has('order-report'))
+                            @php $active = request()->routeIs('order-report'); @endphp
+                            <li>
+                                <a wire:navigate href="{{ route('order-report') }}"
+                                    class="{{ $linkBase }} {{ $active ? $linkActive : $linkInactive }}">
+                                    <span class="ml-1">Dashboard</span>
+                                </a>
+                            </li>
+                        @endif
 
                         @php $active = request()->routeIs('order-export'); @endphp
                         <li>
