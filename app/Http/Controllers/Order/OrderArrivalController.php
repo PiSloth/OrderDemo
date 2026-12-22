@@ -18,6 +18,7 @@ use App\Models\Supplier;
 use App\Models\SupplierPurchaseOrder;
 use App\Services\Todo\TodoModuleContextService;
 use App\Services\Todo\TodoRuleEngineService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -128,7 +129,86 @@ class OrderArrivalController extends Controller
             })
             ->values();
 
-        $tab = $request->query('tab') === 'form' ? 'form' : 'list';
+        $issuedSpos = SupplierPurchaseOrder::query()
+            ->with([
+                'supplier:id,name',
+                'createdBy:id,name',
+                'lines.approvedOrder.supplierProduct:id,lead_time_days',
+            ])
+            ->withCount('lines')
+            ->when($search !== '', function ($q) use ($search) {
+                $q->where(function ($sub) use ($search) {
+                    $sub->where('spo_number', 'like', "%{$search}%")
+                        ->orWhereHas('supplier', fn ($s) => $s->where('name', 'like', "%{$search}%"));
+                });
+            })
+            ->latest('ordered_at')
+            ->limit(100)
+            ->get();
+
+        $orderedTotalGrams = 0.0;
+        $orderedTotalQty = 0;
+        $arrivalsByDate = [];
+
+        foreach ($issuedSpos as $spo) {
+            $spoGrams = (float) ($spo->total_grams ?? 0);
+            $spoQty = (int) ($spo->total_qty ?? 0);
+            $orderedTotalGrams = round($orderedTotalGrams + $spoGrams, 3);
+            $orderedTotalQty += $spoQty;
+
+            $etaDate = $spo->expected_arrival_date
+                ? Carbon::parse($spo->expected_arrival_date)->toDateString()
+                : null;
+
+            if (!$etaDate && $spo->lines->isNotEmpty()) {
+                $maxLineEta = null;
+                foreach ($spo->lines as $line) {
+                    $lineEta = $line->approvedOrder?->expected_arrival_date
+                        ? Carbon::parse($line->approvedOrder->expected_arrival_date)
+                        : null;
+                    if (!$lineEta && $spo->ordered_at && $line->approvedOrder?->supplierProduct?->lead_time_days !== null) {
+                        $lineEta = Carbon::parse($spo->ordered_at)
+                            ->startOfDay()
+                            ->addDays(max(0, (int) $line->approvedOrder->supplierProduct->lead_time_days));
+                    }
+                    if ($lineEta && (!$maxLineEta || $lineEta->gt($maxLineEta))) {
+                        $maxLineEta = $lineEta;
+                    }
+                }
+                $etaDate = $maxLineEta?->toDateString();
+            }
+
+            $spo->setAttribute('resolved_eta_date', $etaDate);
+
+            if ($spo->status !== 'arrived') {
+                $dateKey = $etaDate ?: 'unscheduled';
+                if (!isset($arrivalsByDate[$dateKey])) {
+                    $arrivalsByDate[$dateKey] = [
+                        'date' => $etaDate,
+                        'date_key' => $dateKey,
+                        'spo_count' => 0,
+                        'line_count' => 0,
+                        'total_qty' => 0,
+                        'total_grams' => 0.0,
+                        'suppliers' => [],
+                    ];
+                }
+                $arrivalsByDate[$dateKey]['spo_count']++;
+                $arrivalsByDate[$dateKey]['line_count'] += (int) ($spo->lines_count ?? 0);
+                $arrivalsByDate[$dateKey]['total_qty'] += $spoQty;
+                $arrivalsByDate[$dateKey]['total_grams'] = round($arrivalsByDate[$dateKey]['total_grams'] + $spoGrams, 3);
+                if ($spo->supplier?->name && !in_array($spo->supplier->name, $arrivalsByDate[$dateKey]['suppliers'], true)) {
+                    $arrivalsByDate[$dateKey]['suppliers'][] = $spo->supplier->name;
+                }
+            }
+        }
+
+        $estimatedArrivalsByDate = collect($arrivalsByDate)
+            ->sortBy(fn ($item) => $item['date'] ? "0_{$item['date']}" : '1_unscheduled')
+            ->values();
+
+        $rawTab = (string) $request->query('tab', 'issued');
+        $tab = in_array($rawTab, ['issued', 'list', 'form'], true) ? $rawTab : 'issued';
         $prefillSupplierId = $request->query('supplier_id') ? (string) ((int) $request->query('supplier_id')) : '';
         $prefillSpo = trim((string) $request->query('spo', ''));
         $prefillSpoId = $request->query('spo_id') ? (int) $request->query('spo_id') : null;
@@ -194,6 +274,13 @@ class OrderArrivalController extends Controller
         }
 
         return Inertia::render('Orders/ArrivalList', [
+            'issuedSpos' => $issuedSpos,
+            'estimatedArrivalsByDate' => $estimatedArrivalsByDate,
+            'orderedSummary' => [
+                'spo_count' => $issuedSpos->count(),
+                'total_qty' => $orderedTotalQty,
+                'total_grams' => $orderedTotalGrams,
+            ],
             'arrivalLines' => $arrivalLines,
             'suppliers' => Supplier::orderBy('name')->get(['id', 'name']),
             'branches' => Branch::orderBy('name')->get(['id', 'name']),
@@ -213,6 +300,95 @@ class OrderArrivalController extends Controller
                 'search' => $search,
                 'tab' => $tab,
             ],
+        ]);
+    }
+
+    /**
+     * A4 Order Slip template page for an Issued Supplier Purchase Order.
+     */
+    public function showSpoSlip(Request $request, SupplierPurchaseOrder $spo): Response
+    {
+        $spo->load([
+            'supplier:id,name',
+            'createdBy:id,name',
+            'lines.order.branch:id,name',
+            'lines.product:id,odoo_reference,product_name,item_name,gold_type,category,length,image_path',
+            'lines.approvedOrder.supplierProduct:id,detail,lead_time_days,youktwat,laukkha',
+        ]);
+
+        $resolvedEta = $spo->expected_arrival_date
+            ? Carbon::parse($spo->expected_arrival_date)->toDateString()
+            : null;
+
+        if (!$resolvedEta && $spo->lines->isNotEmpty()) {
+            $maxLineEta = null;
+            foreach ($spo->lines as $line) {
+                $lineEta = $line->approvedOrder?->expected_arrival_date
+                    ? Carbon::parse($line->approvedOrder->expected_arrival_date)
+                    : null;
+                if (!$lineEta && $spo->ordered_at && $line->approvedOrder?->supplierProduct?->lead_time_days !== null) {
+                    $lineEta = Carbon::parse($spo->ordered_at)
+                        ->startOfDay()
+                        ->addDays(max(0, (int) $line->approvedOrder->supplierProduct->lead_time_days));
+                }
+                if ($lineEta && (!$maxLineEta || $lineEta->gt($maxLineEta))) {
+                    $maxLineEta = $lineEta;
+                }
+            }
+            $resolvedEta = $maxLineEta?->toDateString();
+        }
+
+        $lines = $spo->lines->map(function (OrderLine $line) {
+            $orderedQty = (int) ($line->ordered_qty ?? $line->effectiveQty());
+            $wMin = $line->weight_min !== null ? (float) $line->weight_min : null;
+            $wMax = $line->weight_max !== null ? (float) $line->weight_max : null;
+            $avgWeight = (($wMin ?? 0.0) + ($wMax ?? $wMin ?? 0.0)) / 2.0;
+
+            return [
+                'id' => $line->id,
+                'order_id' => $line->order_id,
+                'order_number' => $line->order?->order_number ?: "Order #{$line->order_id}",
+                'branch_name' => $line->order?->branch?->name ?? '-',
+                'product_id' => $line->product_id,
+                'odoo_reference' => $line->odoo_reference_snapshot ?? $line->product?->odoo_reference,
+                'product_name' => $line->product_name_snapshot ?? $line->product?->product_name ?? 'Product',
+                'item_name' => $line->product?->item_name,
+                'gold_type' => $line->product?->gold_type,
+                'category' => $line->product?->category,
+                'length' => $line->product?->length,
+                'product_detail' => $line->product_detail,
+                'supplier_detail' => $line->approvedOrder?->supplierProduct?->detail,
+                'weight_min' => $wMin,
+                'weight_max' => $wMax,
+                'size_min' => $line->size_min,
+                'size_max' => $line->size_max,
+                'ordered_qty' => $orderedQty,
+                'arrived_qty' => (int) ($line->arrived_qty ?? 0),
+                'return_qty' => (int) ($line->return_qty ?? 0),
+                'est_grams' => round($avgWeight * $orderedQty, 3),
+                'expected_arrival_date' => $line->approvedOrder?->expected_arrival_date
+                    ? Carbon::parse($line->approvedOrder->expected_arrival_date)->toDateString()
+                    : null,
+                'note' => $line->note,
+                'line_status' => $line->line_status ?? 'ordered',
+            ];
+        })->values();
+
+        return Inertia::render('Orders/SupplierOrderSlip', [
+            'spo' => [
+                'id' => $spo->id,
+                'spo_number' => $spo->spo_number,
+                'status' => $spo->status,
+                'ordered_at' => $spo->ordered_at?->toIso8601String(),
+                'ordered_date' => $spo->ordered_at?->format('Y-m-d'),
+                'expected_arrival_date' => $resolvedEta,
+                'total_qty' => (int) ($spo->total_qty ?? $lines->sum('ordered_qty')),
+                'total_grams' => (float) ($spo->total_grams ?? $lines->sum('est_grams')),
+                'note' => $spo->note,
+                'supplier' => $spo->supplier?->only(['id', 'name']),
+                'created_by' => $spo->createdBy?->only(['id', 'name']),
+            ],
+            'lines' => $lines,
         ]);
     }
 

@@ -9,6 +9,7 @@ import {
     ArrowLeft,
     CheckCircle2,
     FileCheck2,
+    FileText,
     Package,
     RotateCcw,
     ShieldCheck,
@@ -203,12 +204,12 @@ export default function PurchaseSpoDetail({
                         variant="outline"
                         size="sm"
                         iconOnlyOnMobile
-                        title="Back to Purchases"
-                        aria-label="Back to Purchases"
+                        title="Back to Arrivals"
+                        aria-label="Back to Arrivals"
                         leftIcon={<ArrowLeft className="w-3.5 h-3.5" />}
-                        onClick={() => router.visit('/order/purchases')}
+                        onClick={() => router.visit('/order/arrivals?tab=issued')}
                     >
-                        Purchases
+                        Arrivals
                     </AppButton>
                     <div className="min-w-0">
                         <div className="flex items-center gap-2">
@@ -251,6 +252,17 @@ export default function PurchaseSpoDetail({
                             Todo #{activeTodo.id}
                         </AppButton>
                     )}
+                    <AppButton
+                        variant="outline"
+                        size="sm"
+                        iconOnlyOnMobile
+                        title="View A4 Order Slip"
+                        aria-label="View A4 Order Slip"
+                        leftIcon={<FileText className="w-3.5 h-3.5" />}
+                        onClick={() => router.visit(`/order/arrivals/spo/${spo.id}/slip`)}
+                    >
+                        Order Slip
+                    </AppButton>
                     <AppButton
                         variant="outline"
                         size="sm"

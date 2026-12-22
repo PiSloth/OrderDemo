@@ -22,6 +22,7 @@ use App\Services\Todo\TodoModuleContextService;
 use App\Services\Todo\TodoRuleEngineService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -37,11 +38,23 @@ class PurchaseOrderController extends Controller
 
     /**
      * Purchase List page:
-     * - Tab 1: Suppliers with pending Approved order lines (sum of total grams & qty)
-     * - Tab 2: Issued Supplier Purchase Orders (SPO/...)
+     * - Tab 1: Pending Supplier Attachment (Status #2 Confirmed lines)
+     * - Tab 2: Pending by Supplier (Status #4 Approved lines ready to order)
+     * Note: Issued Supplier POs tab has moved to the Order Arrivals page.
      */
-    public function index(Request $request): Response
+    public function index(Request $request): Response|RedirectResponse
     {
+        if ($request->query('tab') === 'issued') {
+            $redirectParams = ['tab' => 'issued'];
+            if ($request->filled('search')) {
+                $redirectParams['search'] = $request->query('search');
+            }
+            if ($request->filled('todo_id')) {
+                $redirectParams['todo_id'] = $request->query('todo_id');
+            }
+            return redirect()->route('orders.arrivals.index', $redirectParams);
+        }
+
         $search = trim((string) $request->query('search', ''));
 
         // All Approved (status_id = 4) order lines that have an approved supplier and are not yet ordered/pending_approval
@@ -99,88 +112,12 @@ class PurchaseOrderController extends Controller
             ->sortByDesc('total_grams')
             ->values();
 
-        $issuedSpos = SupplierPurchaseOrder::query()
-            ->with([
-                'supplier:id,name',
-                'createdBy:id,name',
-                'lines.approvedOrder.supplierProduct:id,lead_time_days',
-            ])
-            ->withCount('lines')
-            ->when($search !== '', function ($q) use ($search) {
-                $q->where(function ($sub) use ($search) {
-                    $sub->where('spo_number', 'like', "%{$search}%")
-                        ->orWhereHas('supplier', fn ($s) => $s->where('name', 'like', "%{$search}%"));
-                });
-            })
-            ->latest('ordered_at')
-            ->limit(100)
-            ->get();
-
-        // Compute ordered total grams & estimated arrival breakdown by date across issued SPOs
-        $orderedTotalGrams = 0.0;
-        $orderedTotalQty = 0;
-        $arrivalsByDate = [];
-
-        foreach ($issuedSpos as $spo) {
-            $spoGrams = (float) ($spo->total_grams ?? 0);
-            $spoQty = (int) ($spo->total_qty ?? 0);
-            $orderedTotalGrams = round($orderedTotalGrams + $spoGrams, 3);
-            $orderedTotalQty += $spoQty;
-
-            // Resolve ETA date: SPO expected_arrival_date -> max line approvedOrder expected_arrival_date -> ordered_at + max lead_time_days
-            $etaDate = $spo->expected_arrival_date
-                ? Carbon::parse($spo->expected_arrival_date)->toDateString()
-                : null;
-
-            if (!$etaDate && $spo->lines->isNotEmpty()) {
-                $maxLineEta = null;
-                foreach ($spo->lines as $line) {
-                    $lineEta = $line->approvedOrder?->expected_arrival_date
-                        ? Carbon::parse($line->approvedOrder->expected_arrival_date)
-                        : null;
-                    if (!$lineEta && $spo->ordered_at && $line->approvedOrder?->supplierProduct?->lead_time_days !== null) {
-                        $lineEta = Carbon::parse($spo->ordered_at)
-                            ->startOfDay()
-                            ->addDays(max(0, (int) $line->approvedOrder->supplierProduct->lead_time_days));
-                    }
-                    if ($lineEta && (!$maxLineEta || $lineEta->gt($maxLineEta))) {
-                        $maxLineEta = $lineEta;
-                    }
-                }
-                $etaDate = $maxLineEta?->toDateString();
-            }
-
-            // Attach resolved ETA onto the SPO payload for table display
-            $spo->setAttribute('resolved_eta_date', $etaDate);
-
-            // Include non-arrived (in-transit) SPOs in estimated arrival schedule
-            if ($spo->status !== 'arrived') {
-                $dateKey = $etaDate ?: 'unscheduled';
-                if (!isset($arrivalsByDate[$dateKey])) {
-                    $arrivalsByDate[$dateKey] = [
-                        'date' => $etaDate,
-                        'date_key' => $dateKey,
-                        'spo_count' => 0,
-                        'line_count' => 0,
-                        'total_qty' => 0,
-                        'total_grams' => 0.0,
-                        'suppliers' => [],
-                    ];
-                }
-                $arrivalsByDate[$dateKey]['spo_count']++;
-                $arrivalsByDate[$dateKey]['line_count'] += (int) ($spo->lines_count ?? 0);
-                $arrivalsByDate[$dateKey]['total_qty'] += $spoQty;
-                $arrivalsByDate[$dateKey]['total_grams'] = round($arrivalsByDate[$dateKey]['total_grams'] + $spoGrams, 3);
-                if ($spo->supplier?->name && !in_array($spo->supplier->name, $arrivalsByDate[$dateKey]['suppliers'], true)) {
-                    $arrivalsByDate[$dateKey]['suppliers'][] = $spo->supplier->name;
-                }
-            }
-        }
-
-        // Sort scheduled dates ascending, keeping 'unscheduled' at the end
-        $estimatedArrivalsByDate = collect($arrivalsByDate)
-            ->sortBy(fn ($item) => $item['date'] ? "0_{$item['date']}" : '1_unscheduled')
-            ->values();
+        $orderedAgg = SupplierPurchaseOrder::query()
+            ->selectRaw('COUNT(*) as spo_count, COALESCE(SUM(total_qty), 0) as total_qty, COALESCE(SUM(total_grams), 0) as total_grams')
+            ->first();
+        $orderedTotalGrams = round((float) ($orderedAgg->total_grams ?? 0), 3);
+        $orderedTotalQty = (int) ($orderedAgg->total_qty ?? 0);
+        $orderedSpoCount = (int) ($orderedAgg->spo_count ?? 0);
 
         // Tab: Pending Supplier Attachment (status_id = 2, Confirmed orders waiting for supplier quotes)
         $user = $request->user();
@@ -305,7 +242,6 @@ class PurchaseOrderController extends Controller
 
         return Inertia::render('Orders/PurchaseList', [
             'supplierQueue' => $supplierQueue,
-            'issuedSpos' => $issuedSpos,
             'pendingAttachmentLines' => $pendingAttachmentLines,
             'suppliers' => $suppliers,
             'qualities' => $qualities,
@@ -313,11 +249,10 @@ class PurchaseOrderController extends Controller
             'supplierProducts' => $supplierProducts,
             'todoStatuses' => $todoStatuses,
             'orderedSummary' => [
-                'spo_count' => $issuedSpos->count(),
+                'spo_count' => $orderedSpoCount,
                 'total_qty' => $orderedTotalQty,
                 'total_grams' => $orderedTotalGrams,
             ],
-            'estimatedArrivalsByDate' => $estimatedArrivalsByDate,
             'filters' => [
                 'search' => $search,
                 'tab' => $request->query('tab', 'attachment'),

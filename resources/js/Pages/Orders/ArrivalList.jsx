@@ -7,11 +7,15 @@ import { AppLayout } from '../../Layouts/AppLayout';
 import { AppButton } from '../../Components/UI/AppButton';
 import { ProductSelect } from '../../Components/UI/ProductSelect';
 import {
+    ArrowRight,
     ArrowRightLeft,
     Building2,
     Calendar,
+    CalendarClock,
     CheckCircle2,
     Copy,
+    FileCheck2,
+    FileText,
     Link2,
     Loader2,
     MapPin,
@@ -49,6 +53,9 @@ function formatGramRange(minW, maxW) {
 }
 
 export default function ArrivalList({
+    issuedSpos = [],
+    estimatedArrivalsByDate = [],
+    orderedSummary = { spo_count: 0, total_qty: 0, total_grams: 0 },
     arrivalLines = [],
     suppliers = [],
     branches = [],
@@ -58,8 +65,23 @@ export default function ArrivalList({
     defaults = {},
     filters = {},
 }) {
-    const [activeTab, setActiveTab] = useState(filters.tab === 'form' ? 'form' : 'list'); // 'list' | 'form'
+    const initialTab =
+        filters.tab === 'form' ? 'form' : filters.tab === 'list' ? 'list' : 'issued';
+    const [activeTab, setActiveTab] = useState(initialTab); // 'issued' | 'list' | 'form'
     const [search, setSearch] = useState(filters.search || '');
+    const [selectedEtaDateKey, setSelectedEtaDateKey] = useState(null);
+
+    const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+
+    const filteredIssuedSpos = useMemo(() => {
+        if (!selectedEtaDateKey) return issuedSpos;
+        return issuedSpos.filter((spo) => {
+            const key =
+                spo.resolved_eta_date ||
+                (spo.expected_arrival_date ? String(spo.expected_arrival_date).slice(0, 10) : 'unscheduled');
+            return key === selectedEtaDateKey;
+        });
+    }, [issuedSpos, selectedEtaDateKey]);
 
     // New Arrival Form state
     const [supplierId, setSupplierId] = useState(defaults.supplier_id || '');
@@ -100,16 +122,43 @@ export default function ArrivalList({
     );
 
     useEffect(() => {
+        const nextTab =
+            filters.tab === 'form' ? 'form' : filters.tab === 'list' ? 'list' : 'issued';
+        setActiveTab(nextTab);
+    }, [filters.tab]);
+
+    useEffect(() => {
+        if (!defaults?.spo_number && (!Array.isArray(defaults?.lines) || defaults.lines.length === 0)) {
+            return;
+        }
+        if (defaults.supplier_id) setSupplierId(defaults.supplier_id);
+        if (defaults.remark) setRemark(defaults.remark);
+        if (Array.isArray(defaults.lines) && defaults.lines.length > 0) {
+            setFormLines(
+                defaults.lines.map((l, idx) => ({
+                    key: `prefill-${idx}-${Date.now()}`,
+                    product_id: l.product_id || '',
+                    product: l.product || null,
+                    weight_min: l.weight_min ?? '',
+                    weight_max: l.weight_max ?? '',
+                    arrived_qty: l.arrived_qty ?? 1,
+                    return_qty: l.return_qty ?? 0,
+                    note: l.note || '',
+                }))
+            );
+        }
+    }, [defaults?.spo_number, defaults?.supplier_id, defaults?.remark, defaults?.lines]);
+
+    useEffect(() => {
         if (search === (filters.search || '')) return;
         const timer = setTimeout(() => {
-            router.get(
-                '/order/arrivals',
-                search ? { search } : {},
-                { preserveState: true, replace: true }
-            );
+            const params = {};
+            if (search) params.search = search;
+            if (activeTab !== 'issued') params.tab = activeTab;
+            router.get('/order/arrivals', params, { preserveState: true, replace: true });
         }, 300);
         return () => clearTimeout(timer);
-    }, [search, filters.search]);
+    }, [search, filters.search, activeTab]);
 
     const loadEligibleOrders = useCallback(async (arrivalLineId, remainingOverride = null) => {
         if (!arrivalLineId) return;
@@ -320,7 +369,7 @@ export default function ArrivalList({
                             type="text"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            placeholder="Search arrival, supplier, product..."
+                            placeholder="Search SPO, arrival, supplier, product..."
                             className="w-full h-9 pl-8 pr-7 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
                         />
                         {search && (
@@ -407,6 +456,17 @@ export default function ArrivalList({
                 <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 dark:border-slate-800">
                     <button
                         type="button"
+                        onClick={() => setActiveTab('issued')}
+                        className={`px-4 py-2.5 text-xs font-bold border-b-2 transition ${
+                            activeTab === 'issued'
+                                ? 'border-indigo-600 text-indigo-700 dark:text-indigo-300'
+                                : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                        }`}
+                    >
+                        Issued Supplier POs ({issuedSpos.length})
+                    </button>
+                    <button
+                        type="button"
                         onClick={() => setActiveTab('list')}
                         className={`px-4 py-2.5 text-xs font-bold border-b-2 transition ${
                             activeTab === 'list'
@@ -429,7 +489,197 @@ export default function ArrivalList({
                     </button>
                 </div>
 
-                {activeTab === 'form' ? (
+                {activeTab === 'issued' ? (
+                    <div className="space-y-4">
+                        {/* Estimated Arrival Schedule by Date */}
+                        {estimatedArrivalsByDate.length > 0 && (
+                            <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                                        <CalendarClock className="w-4 h-4 text-indigo-500" />
+                                        <span>Estimated Arrival Dates &amp; Total Grams</span>
+                                    </div>
+                                    <div className="flex items-center gap-3 text-xs">
+                                        <span className="text-[11px] font-medium text-slate-400">
+                                            {orderedSummary.spo_count} SPO · {orderedSummary.total_qty} pcs ·{' '}
+                                            {Number(orderedSummary.total_grams || 0).toLocaleString()} g
+                                        </span>
+                                        {selectedEtaDateKey && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setSelectedEtaDateKey(null)}
+                                                className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                                            >
+                                                Show All Dates ({issuedSpos.length})
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+                                    {estimatedArrivalsByDate.map((bucket) => {
+                                        const isActive = selectedEtaDateKey === bucket.date_key;
+                                        const isOverdue = bucket.date && bucket.date < todayStr;
+                                        return (
+                                            <button
+                                                key={bucket.date_key}
+                                                type="button"
+                                                onClick={() =>
+                                                    setSelectedEtaDateKey((prev) =>
+                                                        prev === bucket.date_key ? null : bucket.date_key
+                                                    )
+                                                }
+                                                className={`text-left rounded-xl border p-3 transition ${
+                                                    isActive
+                                                        ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/40 ring-2 ring-indigo-500/20'
+                                                        : isOverdue
+                                                          ? 'border-rose-200 dark:border-rose-900/60 bg-rose-50/40 dark:bg-rose-950/20 hover:border-rose-300'
+                                                          : 'border-stone-200 dark:border-slate-800 bg-stone-50/50 dark:bg-slate-800/40 hover:border-indigo-300'
+                                                }`}
+                                            >
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span
+                                                        className={`text-xs font-bold tabular-nums ${
+                                                            isOverdue
+                                                                ? 'text-rose-700 dark:text-rose-300'
+                                                                : bucket.date
+                                                                  ? 'text-slate-900 dark:text-white'
+                                                                  : 'text-slate-500'
+                                                        }`}
+                                                    >
+                                                        {bucket.date || 'No ETA Set'}
+                                                    </span>
+                                                    {isOverdue && (
+                                                        <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-300">
+                                                            Late
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="mt-1 text-base font-extrabold text-amber-600 dark:text-amber-400 tabular-nums">
+                                                    {Number(bucket.total_grams || 0).toLocaleString()} g
+                                                </div>
+                                                <div className="mt-0.5 text-[11px] text-slate-500 truncate">
+                                                    {bucket.spo_count} SPO · {bucket.total_qty} pcs
+                                                    {bucket.suppliers?.length > 0
+                                                        ? ` · ${bucket.suppliers.slice(0, 2).join(', ')}${bucket.suppliers.length > 2 ? ` +${bucket.suppliers.length - 2}` : ''}`
+                                                        : ''}
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Issued Supplier POs Table */}
+                        <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+                            <div className="overflow-x-auto">
+                                <table className="min-w-full divide-y divide-stone-200 dark:divide-slate-800 text-xs">
+                                    <thead className="bg-stone-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300">
+                                        <tr>
+                                            <th className="px-4 py-3 text-left font-semibold">SPO Number</th>
+                                            <th className="px-4 py-3 text-left font-semibold">Supplier</th>
+                                            <th className="px-3 py-3 text-right font-semibold">Lines</th>
+                                            <th className="px-3 py-3 text-right font-semibold">Total Qty</th>
+                                            <th className="px-3 py-3 text-right font-semibold">Total Grams</th>
+                                            <th className="px-3 py-3 text-left font-semibold">Ordered Date</th>
+                                            <th className="px-3 py-3 text-left font-semibold">Expected ETA</th>
+                                            <th className="px-3 py-3 text-left font-semibold">Created By</th>
+                                            <th className="px-3 py-3 text-left font-semibold">Status</th>
+                                            <th className="px-4 py-3 text-right font-semibold">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-stone-100 dark:divide-slate-800">
+                                        {filteredIssuedSpos.map((spo) => {
+                                            const displayEta =
+                                                spo.resolved_eta_date ||
+                                                (spo.expected_arrival_date
+                                                    ? String(spo.expected_arrival_date).slice(0, 10)
+                                                    : null);
+                                            return (
+                                                <tr
+                                                    key={spo.id}
+                                                    className="hover:bg-stone-50/70 dark:hover:bg-slate-800/40"
+                                                >
+                                                    <td className="px-4 py-3 font-bold text-indigo-700 dark:text-indigo-300 whitespace-nowrap">
+                                                        <Link
+                                                            href={`/order/purchases/spo/${spo.id}`}
+                                                            className="inline-flex items-center gap-1.5 hover:underline"
+                                                        >
+                                                            <FileCheck2 className="w-3.5 h-3.5" />
+                                                            {spo.spo_number}
+                                                        </Link>
+                                                    </td>
+                                                    <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
+                                                        {spo.supplier?.name || '-'}
+                                                    </td>
+                                                    <td className="px-3 py-3 text-right tabular-nums">
+                                                        {spo.lines_count ?? 0}
+                                                    </td>
+                                                    <td className="px-3 py-3 text-right font-semibold tabular-nums">
+                                                        {spo.total_qty}
+                                                    </td>
+                                                    <td className="px-3 py-3 text-right font-bold text-amber-600 tabular-nums">
+                                                        {Number(spo.total_grams || 0).toLocaleString()} g
+                                                    </td>
+                                                    <td className="px-3 py-3 whitespace-nowrap text-slate-600 dark:text-slate-300">
+                                                        {spo.ordered_at
+                                                            ? new Date(spo.ordered_at).toLocaleDateString()
+                                                            : '-'}
+                                                    </td>
+                                                    <td className="px-3 py-3 whitespace-nowrap text-emerald-700 dark:text-emerald-400 font-medium">
+                                                        {displayEta || '—'}
+                                                    </td>
+                                                    <td className="px-3 py-3 text-slate-600 dark:text-slate-300">
+                                                        {spo.created_by?.name || '-'}
+                                                    </td>
+                                                    <td className="px-3 py-3">
+                                                        <span
+                                                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold capitalize ${
+                                                                spo.status === 'arrived'
+                                                                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                                                    : spo.status === 'partial_arrived'
+                                                                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                                                      : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                                                            }`}
+                                                        >
+                                                            {String(spo.status || 'ordered').replace('_', ' ')}
+                                                        </span>
+                                                    </td>
+                                                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                                                        <div className="inline-flex items-center justify-end gap-2">
+                                                            <Link
+                                                                href={`/order/arrivals/spo/${spo.id}/slip`}
+                                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
+                                                                title="View A4 Order Slip"
+                                                            >
+                                                                <FileText className="w-3.5 h-3.5" />
+                                                                Order Slip
+                                                            </Link>
+                                                            <Link
+                                                                href={`/order/arrivals?tab=form&spo_id=${spo.id}${spo.supplier_id ? `&supplier_id=${spo.supplier_id}` : ''}${spo.spo_number ? `&spo=${encodeURIComponent(spo.spo_number)}` : ''}`}
+                                                                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                                                            >
+                                                                Receive / Return
+                                                                <ArrowRight className="w-3.5 h-3.5" />
+                                                            </Link>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                        {filteredIssuedSpos.length === 0 && (
+                                            <tr>
+                                                <td colSpan={10} className="py-10 text-center text-slate-400">
+                                                    No Supplier Purchase Orders issued yet.
+                                                </td>
+                                            </tr>
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                ) : activeTab === 'form' ? (
                     <form onSubmit={handleSubmitArrival} className="space-y-5">
                         {/* Top Header Card */}
                         <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs space-y-4">

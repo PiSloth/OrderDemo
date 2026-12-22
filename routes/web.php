@@ -226,6 +226,7 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::get('/purchases/spo/{spo}', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'showSpo'])->name('orders.purchases.spo.show');
     Route::post('/purchases/spo/{spo}/receive', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'receiveSpo'])->name('orders.purchases.spo.receive');
     Route::get('/arrivals', [\App\Http\Controllers\Order\OrderArrivalController::class, 'index'])->name('orders.arrivals.index');
+    Route::get('/arrivals/spo/{spo}/slip', [\App\Http\Controllers\Order\OrderArrivalController::class, 'showSpoSlip'])->name('orders.arrivals.spo.slip');
     Route::post('/arrivals', [\App\Http\Controllers\Order\OrderArrivalController::class, 'store'])->name('orders.arrivals.store');
     Route::get('/arrivals/lines/{arrivalLine}/eligible-orders', [\App\Http\Controllers\Order\OrderArrivalController::class, 'eligibleOrderLines'])->name('orders.arrivals.eligible_orders');
     Route::post('/arrivals/lines/{arrivalLine}/map', [\App\Http\Controllers\Order\OrderArrivalController::class, 'mapToOrderLine'])->name('orders.arrivals.map');

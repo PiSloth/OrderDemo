@@ -71,7 +71,7 @@ class TodoReferenceRouteRegistry
             $spoId = $order->lines->first(fn ($l) => !empty($l->supplier_purchase_order_id))?->supplier_purchase_order_id;
             return $spoId
                 ? "/order/purchases/spo/{$spoId}{$query}"
-                : ($todoId ? "/order/purchases?tab=issued&todo_id={$todoId}" : '/order/purchases?tab=issued');
+                : ($todoId ? "/order/arrivals?tab=issued&todo_id={$todoId}" : '/order/arrivals?tab=issued');
         }
 
         return "/order/orders/{$ref->reference_id}{$query}";

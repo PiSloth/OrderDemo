@@ -514,7 +514,7 @@ export default function OrderDetail({
                 ?.supplier_purchase_order?.id;
             const targetUrl = firstSpoId
                 ? `/order/purchases/spo/${firstSpoId}`
-                : '/order/purchases?tab=issued';
+                : '/order/arrivals?tab=issued';
             return (
                 <AppButton
                     variant="outline"
@@ -525,7 +525,7 @@ export default function OrderDetail({
                     leftIcon={<Package className="w-3.5 h-3.5 text-indigo-600" />}
                     onClick={() => router.visit(targetUrl)}
                 >
-                    Receive on Purchases →
+                    Receive on Arrivals →
                 </AppButton>
             );
         }
