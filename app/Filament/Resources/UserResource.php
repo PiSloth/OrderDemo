@@ -321,8 +321,14 @@ class UserResource extends Resource
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\IconColumn::make('suspended')
+                    ->label('Status')
+                    ->state(fn (User $record): bool => ! (bool) $record->suspended)
                     ->boolean()
-                    ->label('Suspended')
+                    ->trueIcon('heroicon-o-check-circle')
+                    ->falseIcon('heroicon-o-x-circle')
+                    ->trueColor('success')
+                    ->falseColor('danger')
+                    ->tooltip(fn (User $record): string => $record->suspended ? 'Suspended' : 'Active')
                     ->sortable(),
                 Tables\Columns\TextColumn::make('created_at')
                     ->dateTime()
@@ -337,7 +343,11 @@ class UserResource extends Resource
                 Tables\Filters\SelectFilter::make('roles')
                     ->relationship('roles', 'name'),
                 Tables\Filters\TernaryFilter::make('suspended')
-                    ->label('Suspended status'),
+                    ->label('Account Status')
+                    ->placeholder('All users')
+                    ->trueLabel('Suspended users')
+                    ->falseLabel('Active users')
+                    ->default(false),
             ])
             ->recordActions([
                 Actions\Action::make('changePassword')

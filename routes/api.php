@@ -242,6 +242,9 @@ Route::prefix('v1/di')
         Route::patch('/folders/{folder}', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentFolderController::class, 'update'])
             ->whereNumber('folder')
             ->name('folders.update');
+        Route::delete('/folders/{folder}', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentFolderController::class, 'destroy'])
+            ->whereNumber('folder')
+            ->name('folders.destroy');
         Route::put('/folders/{folder}/permissions', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentFolderController::class, 'syncPermissions'])
             ->whereNumber('folder')
             ->name('folders.permissions.sync');

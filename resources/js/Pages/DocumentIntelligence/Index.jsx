@@ -704,6 +704,49 @@ export default function Index({
         setRenameFolderName(folder.name || '');
     };
 
+    const removeFolderFromState = (deletedFolder) => {
+        if (!deletedFolder?.id) return;
+        const deletedId = Number(deletedFolder.id);
+        setFolders((prev) => {
+            const toRemove = new Set([deletedId]);
+            let added = true;
+            while (added) {
+                added = false;
+                prev.forEach((f) => {
+                    if (f.parent_id && toRemove.has(Number(f.parent_id)) && !toRemove.has(Number(f.id))) {
+                        toRemove.add(Number(f.id));
+                        added = true;
+                    }
+                });
+            }
+            return prev.filter((f) => !toRemove.has(Number(f.id)));
+        });
+        if (selectedFolderId && Number(selectedFolderId) === deletedId) {
+            setSelectedFolderId(deletedFolder.parent_id ? Number(deletedFolder.parent_id) : null);
+        }
+        if (inspectedFolder && Number(inspectedFolder.id) === deletedId) {
+            setInspectedFolder(null);
+            setShowInspector(false);
+        }
+    };
+
+    const handleDeleteFolder = async (folder) => {
+        if (!folder?.id) return;
+        const isEmpty = folder.is_empty !== undefined ? Boolean(folder.is_empty) : (folder.documents_count ?? 0) === 0;
+        if (!isEmpty) {
+            toast.error('Folder cannot be deleted because it still contains files.');
+            return;
+        }
+        if (!window.confirm(`Delete empty folder "${folder.name}"?`)) return;
+        try {
+            await axios.delete(`/api/v1/di/folders/${folder.id}`);
+            removeFolderFromState(folder);
+            toast.success('Folder deleted.');
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Failed to delete folder.');
+        }
+    };
+
     const handleRenameFolder = async (e) => {
         e.preventDefault();
         if (!renamingFolder || !renameFolderName.trim()) return;
@@ -2023,6 +2066,19 @@ export default function Index({
                                                                                         <Pencil className="h-3.5 w-3.5" />
                                                                                     </button>
                                                                                 )}
+                                                                                {folder.can?.delete && (folder.is_empty ?? (folder.documents_count ?? 0) === 0) && (
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        onClick={(e) => {
+                                                                                            e.stopPropagation();
+                                                                                            handleDeleteFolder(folder);
+                                                                                        }}
+                                                                                        className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-slate-700"
+                                                                                        title="Delete empty folder"
+                                                                                    >
+                                                                                        <Trash2 className="h-3.5 w-3.5" />
+                                                                                    </button>
+                                                                                )}
                                                                             </div>
                                                                         </td>
                                                                     </tr>
@@ -2084,6 +2140,19 @@ export default function Index({
                                                                         title="Rename folder"
                                                                     >
                                                                         <Pencil className="h-3.5 w-3.5" />
+                                                                    </button>
+                                                                )}
+                                                                {folder.can?.delete && (folder.is_empty ?? (folder.documents_count ?? 0) === 0) && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            handleDeleteFolder(folder);
+                                                                        }}
+                                                                        className="opacity-0 group-hover:opacity-100 rounded-full p-1 text-slate-500 hover:bg-white/80 hover:text-rose-600 dark:hover:bg-slate-700 transition-all"
+                                                                        title="Delete empty folder"
+                                                                    >
+                                                                        <Trash2 className="h-3.5 w-3.5" />
                                                                     </button>
                                                                 )}
                                                             </div>
@@ -2784,6 +2853,7 @@ export default function Index({
                                         setInspectedFolder((prev) => ({ ...prev, ...updated }));
                                     }
                                 }}
+                                onFolderDeleted={removeFolderFromState}
                             />
                         ) : (activeSection === 'drive' || activeSection === 'my_department') && currentFolder && !selectedDoc ? (
                             <FolderInfoDrawer
@@ -2801,6 +2871,7 @@ export default function Index({
                                             .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
                                     );
                                 }}
+                                onFolderDeleted={removeFolderFromState}
                             />
                         ) : inspectorType === 'sheet' ? (
                             <SheetInfoDrawer

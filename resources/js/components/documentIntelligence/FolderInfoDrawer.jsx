@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { Folder, Info, Loader2, Lock, MessageSquare, Save, Share2, Shield, Unlock, X } from 'lucide-react';
+import { Folder, Info, Loader2, Lock, MessageSquare, Save, Share2, Shield, Trash2, Unlock, X } from 'lucide-react';
 import DriveSharePanel from './DriveSharePanel';
 import DriveCommentsPanel from './DriveCommentsPanel';
 import DriveSecurityActivityPanel from './DriveSecurityActivityPanel';
@@ -15,6 +15,7 @@ export default function FolderInfoDrawer({
     initialTab = 'details',
     onClose,
     onFolderUpdated,
+    onFolderDeleted,
 }) {
     const [activeTab, setActiveTab] = useState(initialTab);
     const [detail, setDetail] = useState(folder);
@@ -22,6 +23,7 @@ export default function FolderInfoDrawer({
     const [name, setName] = useState(folder?.name || '');
     const [departmentId, setDepartmentId] = useState(folder?.department_id ? String(folder.department_id) : '');
     const [saving, setSaving] = useState(false);
+    const [deleting, setDeleting] = useState(false);
 
     useEffect(() => {
         setActiveTab(initialTab);
@@ -53,6 +55,27 @@ export default function FolderInfoDrawer({
 
     const canEdit = Boolean(detail?.can?.edit ?? detail?.can_rename);
     const canShare = Boolean(detail?.can?.share ?? detail?.can_rename);
+    const canDelete = Boolean(detail?.can?.delete);
+    const isEmpty = detail?.is_empty !== undefined ? Boolean(detail.is_empty) : (detail?.documents_count ?? 0) === 0;
+
+    const handleDeleteFolder = async () => {
+        if (!detail?.id || deleting || !canDelete) return;
+        if (!isEmpty) {
+            toast.error('Folder must be empty (no files inside) before it can be deleted.');
+            return;
+        }
+        if (!window.confirm(`Delete empty folder "${detail.name}"?`)) return;
+        setDeleting(true);
+        try {
+            await axios.delete(`/api/v1/di/folders/${detail.id}`);
+            toast.success('Folder deleted.');
+            onFolderDeleted?.(detail);
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Failed to delete folder.');
+        } finally {
+            setDeleting(false);
+        }
+    };
 
     const save = async (event) => {
         event.preventDefault();
@@ -218,6 +241,26 @@ export default function FolderInfoDrawer({
                             <div className="flex items-start gap-2 rounded-lg border border-stone-200 dark:border-slate-700 p-3 text-slate-500 dark:text-slate-400">
                                 <Lock className="h-4 w-4 shrink-0" />
                                 <span>Only Editors, the folder owner, or administrators can edit this folder.</span>
+                            </div>
+                        )}
+
+                        {canDelete && (
+                            <div className="pt-3 border-t border-stone-100 dark:border-slate-800 space-y-1.5">
+                                <button
+                                    type="button"
+                                    disabled={deleting || !isEmpty}
+                                    onClick={handleDeleteFolder}
+                                    title={isEmpty ? 'Delete this empty folder' : 'Folder still contains files'}
+                                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 px-3 py-2 font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/50 disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                                >
+                                    <Trash2 className="h-4 w-4" />
+                                    {deleting ? 'Deleting…' : 'Delete empty folder'}
+                                </button>
+                                {!isEmpty && (
+                                    <p className="text-[11px] text-slate-400 text-center">
+                                        Remove or move all files inside this folder before deleting.
+                                    </p>
+                                )}
                             </div>
                         )}
                     </form>

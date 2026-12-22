@@ -5,8 +5,11 @@ namespace App\DocumentIntelligence\Documents;
 use App\DocumentIntelligence\Governance\DrivePolicyService;
 use App\DocumentIntelligence\Permissions\DrivePermissionResolver;
 use App\DocumentIntelligence\SharedAvatarBuilder;
+use App\Models\CompanyDocument;
 use App\Models\DocumentIntelligence\CompanyDocumentFolder;
 use App\Models\DocumentIntelligence\CompanyDocumentFolderPermission;
+use App\Models\DocumentIntelligence\CompanyKnowledgeSheet;
+use App\Models\DocumentIntelligence\CompanyWordDocument;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -92,6 +95,78 @@ class DocumentFolderService
     public function canDelete(User $user, CompanyDocumentFolder $folder): bool
     {
         return $this->resolver->resolveForUser($user, $folder, DrivePermissionResolver::TYPE_FOLDER)['can_delete'];
+    }
+
+    /**
+     * Collect this folder's ID and all non-deleted descendant subfolder IDs.
+     *
+     * @return array<int, int>
+     */
+    public function collectSubtreeFolderIds(CompanyDocumentFolder $folder): array
+    {
+        $ids = [(int) $folder->id];
+        $frontier = [(int) $folder->id];
+
+        while ($frontier !== []) {
+            $children = CompanyDocumentFolder::query()
+                ->whereIn('parent_id', $frontier)
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
+            $next = array_values(array_diff($children, $ids));
+            if ($next === []) {
+                break;
+            }
+            $ids = array_merge($ids, $next);
+            $frontier = $next;
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Returns true if this folder or any descendant subfolder contains any active file (document, sheet, or word doc).
+     */
+    public function hasAnyFiles(CompanyDocumentFolder $folder): bool
+    {
+        $folderIds = $this->collectSubtreeFolderIds($folder);
+
+        if (CompanyDocument::query()->whereIn('folder_id', $folderIds)->exists()) {
+            return true;
+        }
+        if (CompanyKnowledgeSheet::query()->whereIn('folder_id', $folderIds)->exists()) {
+            return true;
+        }
+        if (CompanyWordDocument::query()->whereIn('folder_id', $folderIds)->exists()) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Soft-delete this folder (and any empty descendant subfolders) if there are no files inside.
+     */
+    public function deleteIfEmpty(User $user, CompanyDocumentFolder $folder): void
+    {
+        if ($this->hasAnyFiles($folder)) {
+            abort(422, 'Folder cannot be deleted because it still contains files. Move or delete all files first.');
+        }
+
+        $folderIds = $this->collectSubtreeFolderIds($folder);
+
+        DB::transaction(function () use ($folderIds): void {
+            // Delete deepest descendants first, then the target folder
+            foreach (array_reverse($folderIds) as $fid) {
+                $target = CompanyDocumentFolder::find($fid);
+                if ($target) {
+                    $target->delete();
+                }
+            }
+        });
+
+        $this->resolver->flushCache();
     }
 
     public function rename(User $user, CompanyDocumentFolder $folder, string $name): CompanyDocumentFolder
@@ -329,6 +404,7 @@ class DocumentFolderService
         $folder->setAttribute('effective_sensitivity_label', $access['sensitivity_label'] ?? null);
         $folder->setAttribute('effective_watermark_enabled', (bool) ($access['watermark_enabled'] ?? false));
         $folder->setAttribute('effective_is_locked', (bool) ($access['is_locked'] ?? false));
+        $folder->setAttribute('is_empty', ! $this->hasAnyFiles($folder));
         $folder->setAttribute('can', [
             'view' => (bool) $access['can_view'],
             'comment' => (bool) $access['can_comment'],

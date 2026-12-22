@@ -108,6 +108,29 @@ class DocumentFolderController extends Controller
         ]);
     }
 
+    public function destroy(Request $request, CompanyDocumentFolder $folder): JsonResponse
+    {
+        $user = $request->user();
+        if (! $this->folderService->canDelete($user, $folder)) {
+            abort(403, 'You do not have permission to delete this folder.');
+        }
+
+        $folderName = $folder->name;
+        $folderId = (int) $folder->id;
+
+        $this->folderService->deleteIfEmpty($user, $folder);
+
+        app(DriveAuditService::class)->log('folder_deleted', $folder, DrivePermissionResolver::TYPE_FOLDER, $user, [
+            'folder_id' => $folderId,
+            'name' => $folderName,
+        ]);
+
+        return response()->json([
+            'message' => 'Folder deleted.',
+            'deleted_id' => $folderId,
+        ]);
+    }
+
     public function syncPermissions(Request $request, CompanyDocumentFolder $folder): JsonResponse
     {
         $user = $request->user();
