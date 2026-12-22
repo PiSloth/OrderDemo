@@ -291,12 +291,16 @@ export default function Show({
     const isDiagram = ext === 'drawio';
     const isOnlyOfficeSupported = ONLYOFFICE_EXTENSIONS.includes(ext);
     const isOnlyOfficeEditable = ONLYOFFICE_EDITABLE_EXTENSIONS.includes(ext);
+    const isDocOrExcel = ['docx', 'doc', 'odt', 'rtf', 'xlsx', 'xls', 'ods', 'csv'].includes(ext);
     const isUniverPreviewable = UNIVER_PREVIEW_EXTENSIONS.includes(ext);
     const canEditDoc = Boolean((doc?.can?.edit ?? doc?.can?.manage ?? canManage) && !doc?.is_locked);
     const canEditInOnlyOffice = Boolean(onlyOfficeEnabled && isOnlyOfficeEditable && canEditDoc);
-    const useOnlyOffice = isUniverPreviewable
-        ? Boolean(onlyOfficeEnabled && !forceFallbackViewer && !preferUniverViewer && openInOnlyOffice && canEditInOnlyOffice)
-        : Boolean(onlyOfficeEnabled && !forceFallbackViewer && !preferUniverViewer && isOnlyOfficeSupported);
+    // Word/Doc and Excel files always open in OnlyOffice (view-only for viewers, editable for editors) instead of Univer JS
+    const useOnlyOffice = isDocOrExcel
+        ? Boolean(onlyOfficeEnabled && !forceFallbackViewer && !preferUniverViewer && isOnlyOfficeSupported)
+        : isUniverPreviewable
+          ? Boolean(onlyOfficeEnabled && !forceFallbackViewer && !preferUniverViewer && openInOnlyOffice && canEditInOnlyOffice)
+          : Boolean(onlyOfficeEnabled && !forceFallbackViewer && !preferUniverViewer && isOnlyOfficeSupported);
     const isOnlyOfficeEditing = Boolean(useOnlyOffice && canEditDoc && doc.live_edit_enabled && isOnlyOfficeEditable);
     const isDiagramEditing = Boolean(isDiagram && canManage && doc.live_edit_enabled);
     const isFullPageViewer = isExcel || isWordOrTxt || isPdf || isPresentation || isDiagram || isOnlyOfficeSupported;
@@ -511,8 +515,8 @@ export default function Show({
                                 </button>
                             )}
 
-                            {/* OnlyOffice -> Return to lightweight Univer Preview */}
-                            {useOnlyOffice && isUniverPreviewable && (
+                            {/* OnlyOffice -> Return to lightweight Univer Preview (non-doc/excel only) */}
+                            {useOnlyOffice && isUniverPreviewable && !isDocOrExcel && (
                                 <button
                                     type="button"
                                     onClick={handleBackToUniverPreview}
@@ -524,8 +528,8 @@ export default function Show({
                                 </button>
                             )}
 
-                            {/* OnlyOffice Direct Edit Toggle for non-Univer Editable Uploaded Files */}
-                            {useOnlyOffice && !isUniverPreviewable && canManage && isOnlyOfficeEditable && (
+                            {/* OnlyOffice Direct Edit Toggle for Editable Uploaded Files */}
+                            {useOnlyOffice && (!isUniverPreviewable || isDocOrExcel) && canEditDoc && isOnlyOfficeEditable && (
                                 <button
                                     type="button"
                                     disabled={togglingLiveEdit}

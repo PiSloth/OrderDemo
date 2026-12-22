@@ -215,14 +215,14 @@ XML;
     </a:clrScheme>
     <a:fontScheme name="Office">
       <a:majorFont>
-        <a:latin typeface="Calibri"/>
-        <a:ea typeface=""/>
-        <a:cs typeface=""/>
+        <a:latin typeface="Pyidaungsu"/>
+        <a:ea typeface="Pyidaungsu"/>
+        <a:cs typeface="Pyidaungsu"/>
       </a:majorFont>
       <a:minorFont>
-        <a:latin typeface="Calibri"/>
-        <a:ea typeface=""/>
-        <a:cs typeface=""/>
+        <a:latin typeface="Pyidaungsu"/>
+        <a:ea typeface="Pyidaungsu"/>
+        <a:cs typeface="Pyidaungsu"/>
       </a:minorFont>
     </a:fontScheme>
     <a:fmtScheme name="Office">

@@ -186,6 +186,11 @@ input[type="number"] {
         zoom: 0.75;
     }
 
+    /* Reset zoom to 100% on pages running OnlyOffice so validation dropdowns & menus aren't shrunk to 75% */
+    html.onlyoffice-no-zoom {
+        zoom: 1 !important;
+    }
+
     /* Fix MUI Popover, Menu and Popper positioning displacement caused by html zoom (0.75 * 1.333333 = 1) */
     body > .MuiPopover-root,
     body > .MuiPopper-root {

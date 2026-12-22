@@ -84,7 +84,7 @@ return [
     'content_creator' => [
         'model' => [
             'openai' => env('AI_CONTENT_CREATOR_OPENAI_MODEL', 'gpt-4.1'),
-            'gemini' => env('AI_CONTENT_CREATOR_GEMINI_MODEL', 'gemini-3.5-flash'),
+            'gemini' => env('AI_CONTENT_CREATOR_GEMINI_MODEL', env('GEMINI_DEFAULT_MODEL', 'gemini-3.5-flash-lite')),
         ],
         'max_output_tokens' => [
             'generate' => (int) env('AI_CONTENT_CREATOR_MAX_OUTPUT_TOKENS', 6500),

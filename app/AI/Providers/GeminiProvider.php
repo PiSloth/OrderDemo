@@ -421,16 +421,22 @@ class GeminiProvider implements AIProviderInterface
     {
         $status = $response->status();
         $errorStatus = (string) data_get($response->json(), 'error.status', '');
+        $errorMessage = (string) data_get($response->json(), 'error.message', '');
 
         Log::warning('Gemini API returned error status', [
             'provider' => $this->name(),
             'model' => $model,
             'http_status' => $status,
             'provider_error_status' => $errorStatus,
+            'provider_error_message' => $errorMessage,
         ]);
 
         if ($status === 429 || $errorStatus === 'RESOURCE_EXHAUSTED') {
             return AIProviderException::rateLimited();
+        }
+
+        if ($errorStatus === 'FAILED_PRECONDITION') {
+            return AIProviderException::providerUnavailable();
         }
 
         return match (true) {

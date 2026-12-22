@@ -63,6 +63,16 @@ export default function OnlyOfficeEditor({
     const versionRef = useRef({ revision: null, updatedAt: null });
     const [status, setStatus] = useState('loading'); // 'loading' | 'ready' | 'error'
     const [errorMessage, setErrorMessage] = useState('');
+
+    // Disable global 0.75 html zoom while OnlyOffice is mounted so UI menus and
+    // Excel Data Validation dropdown popups render at crisp 100% scale.
+    useEffect(() => {
+        if (typeof document === 'undefined') return undefined;
+        document.documentElement.classList.add('onlyoffice-no-zoom');
+        return () => {
+            document.documentElement.classList.remove('onlyoffice-no-zoom');
+        };
+    }, []);
     const [retryCounter, setRetryCounter] = useState(0);
     const [isViewOnly, setIsViewOnly] = useState(false);
     const [justRefreshed, setJustRefreshed] = useState(false);
