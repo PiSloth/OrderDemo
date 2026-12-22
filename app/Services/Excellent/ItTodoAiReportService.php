@@ -31,12 +31,12 @@ class ItTodoAiReportService
         Carbon $endDate,
         string $scope = 'it',
         ?int $locationId = null,
-        string $language = 'en',
+        string $language = 'my',
         int $limit = 150
     ): array {
         $tz = config('app.timezone', 'Asia/Yangon');
         $resolvedScope = $scope === 'all' ? 'all' : 'it';
-        $resolvedLanguage = in_array($language, ['en', 'my', 'bilingual'], true) ? $language : 'en';
+        $resolvedLanguage = in_array($language, ['en', 'my', 'bilingual'], true) ? $language : 'my';
 
         $extracted = $this->todoReportService->getFilteredTasksForAi(
             startDate: $startDate,

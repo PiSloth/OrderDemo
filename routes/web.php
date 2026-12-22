@@ -876,6 +876,15 @@ Route::middleware(['auth'])
             ->name('information-technology');
         Route::post('/information-technology/ai-report', [\App\Http\Controllers\Excellent\InformationTechnologyDashboardController::class, 'generateAiReport'])
             ->name('information-technology.ai-report');
+        Route::post('/information-technology/erp-ai-report', [\App\Http\Controllers\Excellent\InformationTechnologyDashboardController::class, 'generateErpAiReport'])
+            ->name('information-technology.erp-ai-report');
+
+        Route::get('/feedback', [\App\Http\Controllers\Excellent\ReportFeedbackController::class, 'index'])
+            ->name('feedback.index');
+        Route::post('/feedback', [\App\Http\Controllers\Excellent\ReportFeedbackController::class, 'store'])
+            ->name('feedback.store');
+        Route::patch('/feedback/{id}/status', [\App\Http\Controllers\Excellent\ReportFeedbackController::class, 'updateStatus'])
+            ->name('feedback.status');
     });
 
 /*

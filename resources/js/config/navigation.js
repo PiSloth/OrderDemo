@@ -109,7 +109,7 @@ export const NAV_GROUPS = [
     {
         id: 'excellent-dashboard',
         title: 'Excellent Dashboard',
-        icon: 'award',
+        icon: 'layout-dashboard',
         color: '#0f766e',
         items: [
             {
@@ -678,7 +678,7 @@ export const NAV_GROUPS = [
     {
         id: 'jewelry',
         title: 'Jewelry',
-        icon: 'sparkles',
+        icon: 'store',
         color: '#d97706',
         items: [
             {

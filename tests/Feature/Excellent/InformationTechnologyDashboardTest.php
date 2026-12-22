@@ -381,11 +381,11 @@ class InformationTechnologyDashboardTest extends TestCase
                 'start_date' => '2025-03-01',
                 'end_date' => '2025-03-31',
                 'scope' => 'it',
-                'language' => 'en',
             ]);
 
         $response->assertOk()
             ->assertJsonPath('empty', false)
+            ->assertJsonPath('meta.language', 'my')
             ->assertJsonPath('meta.analyzed_ticket_count', 2)
             ->assertJsonPath('meta.model', 'mock-model')
             ->assertJsonPath('report_title', 'IT Management Decision Request Report — March 2025')

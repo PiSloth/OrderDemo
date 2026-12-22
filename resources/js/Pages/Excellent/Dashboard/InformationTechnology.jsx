@@ -13,6 +13,7 @@ import {
     ChevronUp,
     Clock,
     Copy,
+    Inbox,
     Layers,
     ListTodo,
     Loader2,
@@ -31,6 +32,9 @@ import {
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
 import { cn } from '@/lib/cn';
+import ErpIssueReportTab from './Components/ErpIssueReportTab';
+import ReportFeedbackWidget from './Components/ReportFeedbackWidget';
+import ReportFeedbackDrawer from './Components/ReportFeedbackDrawer';
 
 const MODULES = [
     {
@@ -42,9 +46,10 @@ const MODULES = [
     },
     {
         id: 'erp_issues',
-        label: 'ERP Issues (Coming Soon)',
+        label: 'ERP Issues',
         icon: Layers,
-        disabled: true,
+        description: 'Weekly internal pass rate, lead time (8h = 1d), module breakdown, root causes & AI decision report',
+        active: true,
     },
 ];
 
@@ -146,9 +151,14 @@ function EmptyState({ icon: Icon = ListTodo, title = 'No data available', descri
     );
 }
 
-function SectionCard({ number, title, subtitle, badge, rightSlot, children }) {
+function SectionCard({ number, title, subtitle, badge, rightSlot, reportId, module = 'todo', filterContext = {}, children }) {
+    const domId = reportId ? `report-${reportId.replace(/\./g, '-')}` : undefined;
     return (
-        <section className="rounded-2xl border border-stone-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
+        <section
+            id={domId}
+            data-report-id={reportId || undefined}
+            className="rounded-2xl border border-stone-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden"
+        >
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-100 dark:border-slate-800 px-5 py-4">
                 <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -169,12 +179,31 @@ function SectionCard({ number, title, subtitle, badge, rightSlot, children }) {
                 {rightSlot ? <div className="flex flex-wrap items-center gap-2">{rightSlot}</div> : null}
             </div>
             <div className="p-5">{children}</div>
+            {reportId ? (
+                <ReportFeedbackWidget
+                    reportKey={reportId}
+                    reportTitle={title}
+                    module={module}
+                    filterContext={filterContext}
+                />
+            ) : null}
         </section>
     );
 }
 
-export default function InformationTechnology({ report = {}, filters = {} }) {
-    const meta = report?.meta || {};
+export default function InformationTechnology({ report = null, erpReport = null, canViewFeedbackInbox = false, filters = {} }) {
+    const activeModule = filters?.module === 'erp_issues' ? 'erp_issues' : 'todo';
+    const isErpModule = activeModule === 'erp_issues';
+    const [isFeedbackDrawerOpen, setIsFeedbackDrawerOpen] = useState(false);
+
+    const todoFilterContext = useMemo(() => ({
+        start_date: filters?.start_date,
+        end_date: filters?.end_date,
+        scope: filters?.scope || 'it',
+        location_id: filters?.location_id ?? null,
+    }), [filters?.start_date, filters?.end_date, filters?.scope, filters?.location_id]);
+
+    const meta = (isErpModule ? erpReport?.meta : report?.meta) || {};
     const summary = report?.summary || {};
     const engagement = report?.end_user_engagement || {};
     const workload = report?.colleague_workload || { rows: [], target: 10, unassigned_count: 0 };
@@ -186,10 +215,12 @@ export default function InformationTechnology({ report = {}, filters = {} }) {
     const [endDate, setEndDate] = useState(filters?.end_date || meta?.end_date || '');
     const [targetInput, setTargetInput] = useState(String(filters?.target ?? meta?.monthly_target ?? 10));
     const [showEarlyTasks, setShowEarlyTasks] = useState(false);
+    const [erpAiTrigger, setErpAiTrigger] = useState(0);
+    const [erpAiLoading, setErpAiLoading] = useState(false);
 
     // AI Management Decision Request Report state
     const aiSectionRef = useRef(null);
-    const [aiLanguage, setAiLanguage] = useState('en');
+    const [aiLanguage, setAiLanguage] = useState('my');
     const [aiReport, setAiReport] = useState(null);
     const [aiLoading, setAiLoading] = useState(false);
     const [aiError, setAiError] = useState(null);
@@ -537,44 +568,63 @@ export default function InformationTechnology({ report = {}, filters = {} }) {
 
     const actions = (
         <div className="flex items-center gap-2">
+            {canViewFeedbackInbox ? (
+                <button
+                    type="button"
+                    onClick={() => setIsFeedbackDrawerOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-sm hover:bg-stone-50 dark:hover:bg-slate-800 transition"
+                >
+                    <Inbox className="h-3.5 w-3.5 text-teal-600" />
+                    <span className="hidden sm:inline">Feedback Inbox</span>
+                </button>
+            ) : null}
+
             <button
                 type="button"
-                disabled={aiLoading}
-                onClick={() => handleGenerateAiReport({ scrollToSection: true })}
+                disabled={isErpModule ? erpAiLoading : aiLoading}
+                onClick={() => {
+                    if (isErpModule) {
+                        setErpAiTrigger((n) => n + 1);
+                    } else {
+                        handleGenerateAiReport({ scrollToSection: true });
+                    }
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-teal-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-60 transition"
             >
-                {aiLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                <span className="hidden sm:inline">{aiLoading ? 'Analyzing...' : 'Generate AI Report'}</span>
+                {(isErpModule ? erpAiLoading : aiLoading) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">{(isErpModule ? erpAiLoading : aiLoading) ? 'Analyzing...' : 'Generate AI Report'}</span>
                 <span className="sm:hidden">AI</span>
             </button>
 
-            {/* Scope Toggle */}
-            <div className="hidden md:inline-flex rounded-xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 shadow-sm">
-                <button
-                    type="button"
-                    onClick={() => applyFilters({ scope: 'it' })}
-                    className={cn(
-                        'rounded-lg px-2.5 py-1.5 text-xs font-semibold transition',
-                        currentScope === 'it'
-                            ? 'bg-teal-600 text-white shadow-sm'
-                            : 'text-slate-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'
-                    )}
-                >
-                    IT Scope ({scopeCounts.it})
-                </button>
-                <button
-                    type="button"
-                    onClick={() => applyFilters({ scope: 'all' })}
-                    className={cn(
-                        'rounded-lg px-2.5 py-1.5 text-xs font-semibold transition',
-                        currentScope === 'all'
-                            ? 'bg-teal-600 text-white shadow-sm'
-                            : 'text-slate-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'
-                    )}
-                >
-                    All Todos ({scopeCounts.all})
-                </button>
-            </div>
+            {/* Scope Toggle (Todo module only) */}
+            {!isErpModule ? (
+                <div className="hidden md:inline-flex rounded-xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 shadow-sm">
+                    <button
+                        type="button"
+                        onClick={() => applyFilters({ scope: 'it' })}
+                        className={cn(
+                            'rounded-lg px-2.5 py-1.5 text-xs font-semibold transition',
+                            currentScope === 'it'
+                                ? 'bg-teal-600 text-white shadow-sm'
+                                : 'text-slate-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'
+                        )}
+                    >
+                        IT Scope ({scopeCounts.it})
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => applyFilters({ scope: 'all' })}
+                        className={cn(
+                            'rounded-lg px-2.5 py-1.5 text-xs font-semibold transition',
+                            currentScope === 'all'
+                                ? 'bg-teal-600 text-white shadow-sm'
+                                : 'text-slate-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'
+                        )}
+                    >
+                        All Todos ({scopeCounts.all})
+                    </button>
+                </div>
+            ) : null}
         </div>
     );
 
@@ -607,7 +657,15 @@ export default function InformationTechnology({ report = {}, filters = {} }) {
             </div>
 
             <div className="text-[11px] text-slate-500 dark:text-slate-400 hidden lg:block">
-                All 5 sections reflect tickets created between <strong>{meta?.start_date}</strong> and <strong>{meta?.end_date}</strong> ({currentScope === 'it' ? 'IT Department scope' : 'All departments'}).
+                {isErpModule ? (
+                    <>
+                        ERP Issues report for <strong>{meta?.start_date}</strong> to <strong>{meta?.end_date}</strong> · Internal lead time: <strong>8h = 1 day</strong>
+                    </>
+                ) : (
+                    <>
+                        All sections reflect tickets created between <strong>{meta?.start_date}</strong> and <strong>{meta?.end_date}</strong> ({currentScope === 'it' ? 'IT Department scope' : 'All departments'}).
+                    </>
+                )}
             </div>
         </div>
     );
@@ -680,21 +738,23 @@ export default function InformationTechnology({ report = {}, filters = {} }) {
                                 </div>
                             </div>
 
-                            {/* Monthly Quota Target */}
-                            <div>
-                                <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                                    Ticket Target / Staff
-                                </label>
-                                <input
-                                    type="number"
-                                    min={1}
-                                    max={500}
-                                    value={targetInput}
-                                    onChange={(e) => setTargetInput(e.target.value)}
-                                    onKeyDown={(e) => e.key === 'Enter' && applyFilters()}
-                                    className="w-24 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:border-teal-500 focus:ring-teal-500"
-                                />
-                            </div>
+                            {/* Monthly Quota Target (Todo only) */}
+                            {!isErpModule ? (
+                                <div>
+                                    <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                                        Ticket Target / Staff
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={500}
+                                        value={targetInput}
+                                        onChange={(e) => setTargetInput(e.target.value)}
+                                        onKeyDown={(e) => e.key === 'Enter' && applyFilters()}
+                                        className="w-24 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 focus:border-teal-500 focus:ring-teal-500"
+                                    />
+                                </div>
+                            ) : null}
 
                             <button
                                 type="button"
@@ -706,32 +766,44 @@ export default function InformationTechnology({ report = {}, filters = {} }) {
                             </button>
                         </div>
 
-                        {/* Mobile Scope Toggle */}
-                        <div className="inline-flex md:hidden rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50 dark:bg-slate-800 p-0.5">
-                            <button
-                                type="button"
-                                onClick={() => applyFilters({ scope: 'it' })}
-                                className={cn(
-                                    'rounded-lg px-2.5 py-1 text-xs font-semibold transition',
-                                    currentScope === 'it' ? 'bg-teal-600 text-white' : 'text-slate-600 dark:text-slate-300'
-                                )}
-                            >
-                                IT ({scopeCounts.it})
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => applyFilters({ scope: 'all' })}
-                                className={cn(
-                                    'rounded-lg px-2.5 py-1 text-xs font-semibold transition',
-                                    currentScope === 'all' ? 'bg-teal-600 text-white' : 'text-slate-600 dark:text-slate-300'
-                                )}
-                            >
-                                All ({scopeCounts.all})
-                            </button>
-                        </div>
+                        {/* Mobile Scope Toggle (Todo only) */}
+                        {!isErpModule ? (
+                            <div className="inline-flex md:hidden rounded-xl border border-stone-200 dark:border-slate-700 bg-stone-50 dark:bg-slate-800 p-0.5">
+                                <button
+                                    type="button"
+                                    onClick={() => applyFilters({ scope: 'it' })}
+                                    className={cn(
+                                        'rounded-lg px-2.5 py-1 text-xs font-semibold transition',
+                                        currentScope === 'it' ? 'bg-teal-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                                    )}
+                                >
+                                    IT ({scopeCounts.it})
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => applyFilters({ scope: 'all' })}
+                                    className={cn(
+                                        'rounded-lg px-2.5 py-1 text-xs font-semibold transition',
+                                        currentScope === 'all' ? 'bg-teal-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                                    )}
+                                >
+                                    All ({scopeCounts.all})
+                                </button>
+                            </div>
+                        ) : null}
                     </div>
                 </div>
 
+                {isErpModule ? (
+                    <ErpIssueReportTab
+                        erpReport={erpReport || {}}
+                        filters={filters}
+                        onApplyFilters={applyFilters}
+                        externalAiTrigger={erpAiTrigger}
+                        onAiLoadingChange={setErpAiLoading}
+                    />
+                ) : (
+                    <>
                 {/* KPI Summary Row */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
                     <div className="rounded-2xl border border-stone-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 shadow-sm">
@@ -813,6 +885,9 @@ export default function InformationTechnology({ report = {}, filters = {} }) {
                 {/* SECTION 1: End-User Engagement */}
                 <SectionCard
                     number="1"
+                    reportId="it.todo.end_user_engagement"
+                    module="todo"
+                    filterContext={todoFilterContext}
                     title="End-User Website Engagement"
                     subtitle="Measures how well end-users submit tickets directly on this website instead of only messaging via social media."
                     badge={
@@ -912,6 +987,9 @@ export default function InformationTechnology({ report = {}, filters = {} }) {
                 {/* SECTION 2: Colleague Ticket Quota */}
                 <SectionCard
                     number="2"
+                    reportId="it.todo.colleague_quota"
+                    module="todo"
+                    filterContext={todoFilterContext}
                     title={`Colleague Ticket Performance (Target: ${workload?.target ?? 10} tickets)`}
                     subtitle="Track tickets assigned per colleague to encourage achieving at least the monthly ticket target."
                     badge={
@@ -1037,6 +1115,9 @@ export default function InformationTechnology({ report = {}, filters = {} }) {
                 {/* SECTION 3: Most Frequent Issue Types (Todo Categories) */}
                 <SectionCard
                     number="3"
+                    reportId="it.todo.issue_categories"
+                    module="todo"
+                    filterContext={todoFilterContext}
                     title="Most Frequent Issue Types (Todo Categories)"
                     subtitle="Identify which issue categories happen most often so the team knows where to emphasize fixes and training."
                 >
@@ -1143,6 +1224,9 @@ export default function InformationTechnology({ report = {}, filters = {} }) {
                 {/* SECTION 4: Early Closure Appreciation */}
                 <SectionCard
                     number="4"
+                    reportId="it.todo.early_closures"
+                    module="todo"
+                    filterContext={todoFilterContext}
                     title="Early Closure Appreciation"
                     subtitle="Recognize team members who complete and close tasks strictly before their due time."
                     badge={
@@ -1321,6 +1405,9 @@ export default function InformationTechnology({ report = {}, filters = {} }) {
                 {/* SECTION 5: Department × Branch Issue Matrix (by Location) */}
                 <SectionCard
                     number="5"
+                    reportId="it.todo.dept_branch_matrix"
+                    module="todo"
+                    filterContext={todoFilterContext}
                     title="Department × Branch Issue Matrix (by Location)"
                     subtitle="See which department and branch experience the most issues and their #1 recurring issue category."
                     rightSlot={
@@ -1462,6 +1549,9 @@ export default function InformationTechnology({ report = {}, filters = {} }) {
                 <div ref={aiSectionRef} className="scroll-mt-32">
                     <SectionCard
                         number="6"
+                        reportId="it.todo.ai_decision_report"
+                        module="todo"
+                        filterContext={{ ...todoFilterContext, language: aiLanguage }}
                         title="AI Management Decision Request Report"
                         subtitle="Traces only user-written task titles & descriptions (ignoring user priority and old categories), designs AI-generated categories, and presents suggestive lists for management approval."
                         badge={
@@ -1479,8 +1569,8 @@ export default function InformationTechnology({ report = {}, filters = {} }) {
                                     aria-label="AI Report Language"
                                     className="rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 focus:border-violet-500 focus:ring-violet-500"
                                 >
-                                    <option value="en">English</option>
                                     <option value="my">Myanmar (မြန်မာ)</option>
+                                    <option value="en">English</option>
                                     <option value="bilingual">Bilingual (EN + MM)</option>
                                 </select>
 
@@ -1888,7 +1978,15 @@ export default function InformationTechnology({ report = {}, filters = {} }) {
                         ) : null}
                     </SectionCard>
                 </div>
+                    </>
+                )}
             </div>
+            {canViewFeedbackInbox ? (
+                <ReportFeedbackDrawer
+                    isOpen={isFeedbackDrawerOpen}
+                    onClose={() => setIsFeedbackDrawerOpen(false)}
+                />
+            ) : null}
         </AppLayout>
     );
 }
