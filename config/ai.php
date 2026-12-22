@@ -117,6 +117,48 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Brick 1: Meeting Recorder & AI Transcription Configuration
+    |--------------------------------------------------------------------------
+    | Kept separate from `models` so existing chat model selection and tests
+    | remain unaffected.
+    */
+    'transcription' => [
+        'enabled' => filter_var(env('GEMINI_TRANSCRIPTION_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'provider' => env('AI_TRANSCRIPTION_PROVIDER', 'gemini'),
+        'model' => env('GEMINI_TRANSCRIPTION_MODEL', 'gemini-3.5-flash-lite'),
+        'timeout' => (int) env('GEMINI_TRANSCRIPTION_TIMEOUT', 150),
+        'connect_timeout' => (int) env('GEMINI_TRANSCRIPTION_CONNECT_TIMEOUT', 20),
+        'max_output_tokens' => (int) env('GEMINI_TRANSCRIPTION_MAX_OUTPUT_TOKENS', 32768),
+        'retry_times' => (int) env('GEMINI_TRANSCRIPTION_RETRY_TIMES', 2),
+        'retry_sleep_ms' => (int) env('GEMINI_TRANSCRIPTION_RETRY_SLEEP_MS', 1000),
+        'storage_disk' => env('MEETING_AUDIO_DISK', 'meetings_private'),
+        'chunk_timeslice_ms' => (int) env('MEETING_CHUNK_TIMESLICE_MS', 15000),
+        'segment_duration_seconds' => (int) env('MEETING_SEGMENT_DURATION_SECONDS', 600),
+        'max_recording_seconds' => (int) env('MEETING_MAX_RECORDING_SECONDS', 14400),
+        'max_chunk_bytes' => (int) env('MEETING_MAX_CHUNK_BYTES', 20 * 1024 * 1024),
+        'stale_temp_chunk_hours' => (int) env('MEETING_STALE_TEMP_CHUNK_HOURS', 72),
+        'queue' => env('MEETING_TRANSCRIPTION_QUEUE', 'default'),
+        'pricing' => [
+            'gemini-2.5-flash' => [
+                'input_per_million' => 1.00,
+                'output_per_million' => 2.50,
+                'currency' => 'USD',
+            ],
+            'gemini-2.5-flash-lite' => [
+                'input_per_million' => 0.30,
+                'output_per_million' => 0.40,
+                'currency' => 'USD',
+            ],
+            'gemini-transcribe-1' => [
+                'input_per_million' => 1.25,
+                'output_per_million' => 7.50,
+                'currency' => 'USD',
+            ],
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Provider Configurations
     |--------------------------------------------------------------------------
     */

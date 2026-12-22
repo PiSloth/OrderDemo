@@ -42,6 +42,10 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute($perMinute)->by('ai-messages:' . ($request->user()?->id ?: $request->ip()));
         });
 
+        RateLimiter::for('ai-meeting-chunks', function (Request $request) {
+            return Limit::perMinute(120)->by('ai-meeting-chunks:' . ($request->user()?->id ?: $request->ip()));
+        });
+
         $this->routes(function () {
             Route::middleware('api')
                 ->prefix('api')

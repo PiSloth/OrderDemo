@@ -814,6 +814,19 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAIAdmin::class])
     ->get('/ai/usage-dashboard', [\App\Http\Controllers\AI\AIUsageDashboardController::class, 'index'])
     ->name('ai.usage-dashboard');
 
+Route::middleware(['auth', \App\Http\Middleware\EnsureAIAccess::class])
+    ->prefix('ai/meetings')
+    ->name('ai.meetings.')
+    ->group(function () {
+        Route::get('/', [\App\Http\Controllers\AI\MeetingRecorderPageController::class, 'index'])
+            ->name('index');
+        Route::get('/record', [\App\Http\Controllers\AI\MeetingRecorderPageController::class, 'record'])
+            ->name('record');
+        Route::get('/{uuid}', [\App\Http\Controllers\AI\MeetingRecorderPageController::class, 'show'])
+            ->whereUuid('uuid')
+            ->name('show');
+    });
+
 Route::prefix('drive/share')
     ->name('di.share.')
     ->group(function () {
@@ -846,6 +859,23 @@ Route::middleware(['auth'])
         Route::get('/{uuid}', [\App\Http\Controllers\DocumentIntelligence\DocumentIntelligencePageController::class, 'show'])
             ->whereUuid('uuid')
             ->name('show');
+    });
+
+/*
+|--------------------------------------------------------------------------
+| Excellent Dashboard (Management Reports)
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth'])
+    ->prefix('excellent/dashboard')
+    ->name('excellent.dashboard.')
+    ->group(function () {
+        Route::get('/', fn () => redirect()->route('excellent.dashboard.information-technology'))
+            ->name('index');
+        Route::get('/information-technology', [\App\Http\Controllers\Excellent\InformationTechnologyDashboardController::class, 'index'])
+            ->name('information-technology');
+        Route::post('/information-technology/ai-report', [\App\Http\Controllers\Excellent\InformationTechnologyDashboardController::class, 'generateAiReport'])
+            ->name('information-technology.ai-report');
     });
 
 /*

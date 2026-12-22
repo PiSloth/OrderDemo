@@ -17,6 +17,7 @@ class AIProviderException extends RuntimeException
     public const CODE_STREAM_ERROR = 'stream_error';
     public const CODE_INPUT_TOKEN_LIMIT = 'input_token_limit_exceeded';
     public const CODE_USAGE_LIMIT = 'usage_limit_exceeded';
+    public const CODE_MODEL_NOT_AVAILABLE = 'model_not_available';
 
     public function __construct(
         public readonly string $errorCode,
@@ -111,6 +112,16 @@ class AIProviderException extends RuntimeException
             self::CODE_USAGE_LIMIT,
             "You have reached your {$period} AI token usage limit. Please contact an administrator if you need a higher allowance.",
             429
+        );
+    }
+
+    public static function modelNotAvailable(string $model, ?Throwable $previous = null): self
+    {
+        return new self(
+            self::CODE_MODEL_NOT_AVAILABLE,
+            "Configured AI model [{$model}] is not available in your API project. Update GEMINI_TRANSCRIPTION_MODEL in .env.",
+            404,
+            $previous
         );
     }
 }

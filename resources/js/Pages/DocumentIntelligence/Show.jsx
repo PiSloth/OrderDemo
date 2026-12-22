@@ -43,6 +43,7 @@ import useDriveContentProtection from '../../Hooks/useDriveContentProtection';
 
 const ONLYOFFICE_EXTENSIONS = ['docx', 'doc', 'odt', 'rtf', 'txt', 'xlsx', 'xls', 'ods', 'csv', 'pptx', 'ppt', 'odp', 'pdf'];
 const ONLYOFFICE_EDITABLE_EXTENSIONS = ['docx', 'xlsx', 'pptx'];
+const UNIVER_PREVIEW_EXTENSIONS = ['docx', 'txt', 'xlsx', 'csv'];
 
 const SUMMARY_MODES = [
     { id: 'short', label: 'Short Summary' },
@@ -79,6 +80,12 @@ export default function Show({
         if (typeof window === 'undefined') return false;
         return new URLSearchParams(window.location.search).get('editor') === 'univer';
     });
+    const [openInOnlyOffice, setOpenInOnlyOffice] = useState(() => {
+        if (typeof window === 'undefined') return false;
+        return new URLSearchParams(window.location.search).get('editor') === 'onlyoffice';
+    });
+    const [univerReloadKey, setUniverReloadKey] = useState(0);
+    const [openingOnlyOffice, setOpeningOnlyOffice] = useState(false);
     const [forceFallbackViewer, setForceFallbackViewer] = useState(false);
     const [onlyOfficeReloadKey, setOnlyOfficeReloadKey] = useState(0);
     const [onlyOfficeState, setOnlyOfficeState] = useState('loading');
@@ -284,10 +291,53 @@ export default function Show({
     const isDiagram = ext === 'drawio';
     const isOnlyOfficeSupported = ONLYOFFICE_EXTENSIONS.includes(ext);
     const isOnlyOfficeEditable = ONLYOFFICE_EDITABLE_EXTENSIONS.includes(ext);
-    const useOnlyOffice = Boolean(onlyOfficeEnabled && !forceFallbackViewer && !preferUniverViewer && isOnlyOfficeSupported);
-    const isOnlyOfficeEditing = Boolean(useOnlyOffice && canManage && doc.live_edit_enabled && isOnlyOfficeEditable);
+    const isUniverPreviewable = UNIVER_PREVIEW_EXTENSIONS.includes(ext);
+    const canEditDoc = Boolean((doc?.can?.edit ?? doc?.can?.manage ?? canManage) && !doc?.is_locked);
+    const canEditInOnlyOffice = Boolean(onlyOfficeEnabled && isOnlyOfficeEditable && canEditDoc);
+    const useOnlyOffice = isUniverPreviewable
+        ? Boolean(onlyOfficeEnabled && !forceFallbackViewer && !preferUniverViewer && openInOnlyOffice && canEditInOnlyOffice)
+        : Boolean(onlyOfficeEnabled && !forceFallbackViewer && !preferUniverViewer && isOnlyOfficeSupported);
+    const isOnlyOfficeEditing = Boolean(useOnlyOffice && canEditDoc && doc.live_edit_enabled && isOnlyOfficeEditable);
     const isDiagramEditing = Boolean(isDiagram && canManage && doc.live_edit_enabled);
     const isFullPageViewer = isExcel || isWordOrTxt || isPdf || isPresentation || isDiagram || isOnlyOfficeSupported;
+
+    const handleOpenInOnlyOffice = async () => {
+        if (!doc?.uuid || !canEditInOnlyOffice || openingOnlyOffice) return;
+        setOpeningOnlyOffice(true);
+        try {
+            if (!doc.live_edit_enabled) {
+                const res = await axios.patch(`/api/v1/di/documents/${doc.uuid}`, {
+                    live_edit_enabled: true,
+                });
+                if (res.data?.data) {
+                    setDoc(res.data.data);
+                }
+            }
+            setForceFallbackViewer(false);
+            setOpenInOnlyOffice(true);
+            setOnlyOfficeReloadKey((k) => k + 1);
+            if (typeof window !== 'undefined') {
+                const url = new URL(window.location.href);
+                url.searchParams.set('editor', 'onlyoffice');
+                window.history.replaceState({}, '', url.toString());
+            }
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Unable to open document in OnlyOffice.');
+        } finally {
+            setOpeningOnlyOffice(false);
+        }
+    };
+
+    const handleBackToUniverPreview = () => {
+        setOpenInOnlyOffice(false);
+        if (typeof window !== 'undefined') {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('editor');
+            window.history.replaceState({}, '', url.toString());
+        }
+        setUniverReloadKey((k) => k + 1);
+        loadDoc();
+    };
 
     const handleToggleOnlyOfficeEdit = async () => {
         if (!doc?.uuid || togglingLiveEdit) return;
@@ -417,12 +467,14 @@ export default function Show({
                                           : isPdf
                                             ? 'PDF.js Preview'
                                             : isExcel
-                                              ? 'Univer Sheets'
+                                              ? 'Univer Sheets Preview'
                                               : isPresentation
                                                 ? 'Presentation File'
-                                                : isDocx && !isLiveEditing
-                                                  ? 'Original Word Preview'
-                                                  : 'Univer Docs'}{' '}
+                                                : isUniverPreviewable
+                                                  ? 'Univer Docs Preview'
+                                                  : isDocx && !isLiveEditing
+                                                    ? 'Original Word Preview'
+                                                    : 'Univer Docs'}{' '}
                                     · Status: <span className="uppercase">{doc.status}</span>
                                 </div>
                             </div>
@@ -441,8 +493,39 @@ export default function Show({
                                     <span>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span>
                                 </button>
                             )}
-                            {/* OnlyOffice Direct Edit Toggle for Managers on Editable Uploaded Files */}
-                            {useOnlyOffice && canManage && isOnlyOfficeEditable && (
+                            {/* Univer Preview -> Reopen in OnlyOffice (permission-gated) */}
+                            {!useOnlyOffice && isUniverPreviewable && canEditInOnlyOffice && (
+                                <button
+                                    type="button"
+                                    disabled={openingOnlyOffice}
+                                    onClick={handleOpenInOnlyOffice}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+                                    title="Reopen this document in OnlyOffice for full editing"
+                                >
+                                    {openingOnlyOffice ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                        <Edit3 className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>Edit in OnlyOffice</span>
+                                </button>
+                            )}
+
+                            {/* OnlyOffice -> Return to lightweight Univer Preview */}
+                            {useOnlyOffice && isUniverPreviewable && (
+                                <button
+                                    type="button"
+                                    onClick={handleBackToUniverPreview}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-700"
+                                    title="Close OnlyOffice and return to lightweight Univer web preview"
+                                >
+                                    <ArrowLeft className="h-3.5 w-3.5" />
+                                    <span>Back to Preview</span>
+                                </button>
+                            )}
+
+                            {/* OnlyOffice Direct Edit Toggle for non-Univer Editable Uploaded Files */}
+                            {useOnlyOffice && !isUniverPreviewable && canManage && isOnlyOfficeEditable && (
                                 <button
                                     type="button"
                                     disabled={togglingLiveEdit}
@@ -505,7 +588,7 @@ export default function Show({
                             )}
 
                             {/* Fallback Word (.docx/.txt) Live Edit: Convert directly to MySQL Live Word */}
-                            {!useOnlyOffice && isWordOrTxt && canManage && (
+                            {!useOnlyOffice && (!onlyOfficeEnabled || forceFallbackViewer) && isWordOrTxt && canManage && (
                                 <button
                                     type="button"
                                     disabled={convertingLive}
@@ -519,7 +602,7 @@ export default function Show({
                             )}
 
                             {/* Fallback Excel Live Edit Controls (Univer Sheets, gated by manage permission + per-file live_edit_enabled) */}
-                            {!useOnlyOffice && isExcel && canManage &&
+                            {!useOnlyOffice && (!onlyOfficeEnabled || forceFallbackViewer) && isExcel && canManage &&
                                 (doc.live_edit_enabled ? (
                                     isLiveEditing ? (
                                         <>
@@ -711,19 +794,13 @@ export default function Show({
                                     )}
                                 </div>
                             </div>
-                        ) : isDocx && !preferUniverViewer && !(isLiveEditing && liveEditAllowed) ? (
-                            <DocxOriginalViewer
-                                documentUuid={doc.uuid}
-                                version={rev?.version ?? 1}
-                                canCopy={doc?.can?.copy !== false}
-                                watermarkText={doc?.watermark?.enabled ? doc?.watermark?.text : ''}
-                            />
                         ) : (
                             <UniverFileViewer
                                 ref={univerViewerRef}
                                 documentUuid={doc.uuid}
                                 mode={isExcel ? 'sheet' : 'doc'}
-                                editable={Boolean(isLiveEditing && liveEditAllowed)}
+                                editable={Boolean(isLiveEditing && liveEditAllowed && (!onlyOfficeEnabled || forceFallbackViewer))}
+                                reloadKey={univerReloadKey}
                                 fullPage={true}
                                 onSavingChange={setSavingVersion}
                                 onVersionSaved={(updated) => setDoc(updated)}

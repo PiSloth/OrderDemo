@@ -14,6 +14,15 @@ export const FREQUENT_NAV_ITEMS = [
         inertia: true,
     },
     {
+        id: 'meeting-recorder',
+        title: 'Meeting Recorder',
+        href: '/ai/meetings',
+        icon: 'mic',
+        color: '#dc2626',
+        can: 'aiAccess',
+        inertia: true,
+    },
+    {
         id: 'stt-drive',
         title: 'STT Drive',
         href: '/document-intelligence',
@@ -72,6 +81,46 @@ export const FREQUENT_NAV_ITEMS = [
 ];
 
 export const NAV_GROUPS = [
+    {
+        id: 'ai-workspace',
+        title: 'AI Workspace',
+        icon: 'sparkles',
+        color: '#2563eb',
+        items: [
+            {
+                id: 'ai-assistant-nav',
+                title: 'AI Assistant',
+                href: '/ai',
+                icon: 'sparkles',
+                exact: true,
+                can: 'aiAccess',
+                inertia: true,
+            },
+            {
+                id: 'meeting-recorder-nav',
+                title: 'Meeting Recorder',
+                href: '/ai/meetings',
+                icon: 'mic',
+                can: 'aiAccess',
+                inertia: true,
+            },
+        ],
+    },
+    {
+        id: 'excellent-dashboard',
+        title: 'Excellent Dashboard',
+        icon: 'award',
+        color: '#0f766e',
+        items: [
+            {
+                id: 'excellent-it',
+                title: 'Information & Technology',
+                href: '/excellent/dashboard/information-technology',
+                icon: 'monitor',
+                inertia: true,
+            },
+        ],
+    },
     {
         id: 'sale',
         title: 'Sale',

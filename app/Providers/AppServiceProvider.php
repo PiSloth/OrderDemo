@@ -5,6 +5,8 @@ namespace App\Providers;
 use App\AI\Contracts\AIProviderInterface;
 use App\AI\Providers\GeminiProvider;
 use App\AI\Providers\OpenAIProvider;
+use App\AI\Transcription\Contracts\TranscriptionProvider;
+use App\AI\Transcription\Providers\GeminiTranscriptionProvider;
 use App\DocumentIntelligence\Contracts\EmbeddingProviderInterface;
 use App\DocumentIntelligence\Contracts\VectorSearchInterface;
 use App\DocumentIntelligence\Ingestion\Providers\GeminiEmbeddingProvider;
@@ -51,6 +53,15 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(VectorSearchInterface::class, HybridSearchService::class);
         $this->app->bind(EncryptionProviderInterface::class, Aes256GcmProvider::class);
         $this->app->singleton(EncryptionKeyManager::class);
+
+        $this->app->bind(TranscriptionProvider::class, function () {
+            $provider = strtolower((string) config('ai.transcription.provider', 'gemini'));
+
+            return match ($provider) {
+                'gemini' => new GeminiTranscriptionProvider(),
+                default => new GeminiTranscriptionProvider(),
+            };
+        });
     }
 
     /**

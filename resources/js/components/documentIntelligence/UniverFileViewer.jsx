@@ -9,6 +9,7 @@ const UniverFileViewer = forwardRef(function UniverFileViewer(
         mode = 'sheet',
         editable = false,
         fullPage = true,
+        reloadKey = 0,
         onVersionSaved,
         onSavingChange,
     },
@@ -29,7 +30,9 @@ const UniverFileViewer = forwardRef(function UniverFileViewer(
             setLoading(true);
             setError('');
             try {
-                const res = await axios.get(`/api/v1/di/documents/${documentUuid}/preview-data`);
+                const res = await axios.get(`/api/v1/di/documents/${documentUuid}/preview-data`, {
+                    params: reloadKey ? { _r: reloadKey } : undefined,
+                });
                 const payload = res.data?.data;
                 if (cancelled) return;
 
@@ -152,7 +155,7 @@ const UniverFileViewer = forwardRef(function UniverFileViewer(
                 univerRef.current = null;
             }
         };
-    }, [documentUuid, mode]);
+    }, [documentUuid, mode, reloadKey]);
 
     // Dynamically toggle editable permission on Univer Sheets when user clicks "Edit Live"
     useEffect(() => {

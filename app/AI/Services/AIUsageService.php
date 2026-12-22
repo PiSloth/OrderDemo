@@ -8,6 +8,7 @@ use App\Models\AI\AIConversation;
 use App\Models\AI\AIMessage;
 use App\Models\AI\AIUsageLog;
 use App\Models\AI\ContentCreatorGeneration;
+use App\Models\AI\MeetingRecording;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
@@ -99,7 +100,8 @@ class AIUsageService
         ?AIMessage $message,
         AIResponse $response,
         string $status = AIUsageLog::STATUS_SUCCEEDED,
-        ?ContentCreatorGeneration $contentCreatorGeneration = null
+        ?ContentCreatorGeneration $contentCreatorGeneration = null,
+        ?MeetingRecording $meetingRecording = null
     ): AIUsageLog {
         $cost = $this->estimateCost(
             $response->model,
@@ -113,6 +115,7 @@ class AIUsageService
             'conversation_id' => $conversation?->id,
             'message_id' => $message?->id,
             'content_creator_generation_id' => $contentCreatorGeneration?->id,
+            'meeting_recording_id' => $meetingRecording?->id,
             'request_id' => $response->requestId,
             'provider' => $response->provider,
             'model' => $response->model,
@@ -138,7 +141,8 @@ class AIUsageService
         string $status = AIUsageLog::STATUS_FAILED,
         ?string $requestId = null,
         ?int $latencyMs = null,
-        ?ContentCreatorGeneration $contentCreatorGeneration = null
+        ?ContentCreatorGeneration $contentCreatorGeneration = null,
+        ?MeetingRecording $meetingRecording = null
     ): AIUsageLog {
         $modelConfig = $this->resolveModelPricing($model);
 
@@ -147,6 +151,7 @@ class AIUsageService
             'conversation_id' => $conversation?->id,
             'message_id' => $message?->id,
             'content_creator_generation_id' => $contentCreatorGeneration?->id,
+            'meeting_recording_id' => $meetingRecording?->id,
             'request_id' => $requestId,
             'provider' => $provider,
             'model' => $model,
@@ -469,6 +474,17 @@ class AIUsageService
         }
 
         foreach ($models as $key => $meta) {
+            if (is_string($key) && str_starts_with($model, $key . '-') && is_array($meta)) {
+                return $meta;
+            }
+        }
+
+        $transcriptionPricing = (array) config('ai.transcription.pricing', []);
+        if (isset($transcriptionPricing[$model]) && is_array($transcriptionPricing[$model])) {
+            return $transcriptionPricing[$model];
+        }
+
+        foreach ($transcriptionPricing as $key => $meta) {
             if (is_string($key) && str_starts_with($model, $key . '-') && is_array($meta)) {
                 return $meta;
             }

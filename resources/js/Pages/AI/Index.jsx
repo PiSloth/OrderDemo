@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Head, Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import toast, { Toaster } from 'react-hot-toast';
-import { BarChart3, BookOpen, Loader2, Menu, PanelLeft, Sparkles, WandSparkles } from 'lucide-react';
+import { BarChart3, BookOpen, Loader2, Menu, Mic, PanelLeft, Sparkles, WandSparkles } from 'lucide-react';
 import AppAsideBar from '../../components/navigation/AppAsideBar';
 import ConversationSidebar from '../../components/AI/ConversationSidebar';
 import MessageList from '../../components/AI/MessageList';
@@ -670,6 +670,15 @@ export default function Index({
                             userUsage={userUsage}
                             onRefreshUserUsage={refreshUserUsage}
                         />
+
+                        <Link
+                            href="/ai/meetings"
+                            title="Meeting Recorder & AI Transcription"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 transition-colors"
+                        >
+                            <Mic className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
+                            <span className="hidden lg:inline">Meetings</span>
+                        </Link>
 
                         {isAdmin && (
                             <Link

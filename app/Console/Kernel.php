@@ -23,6 +23,7 @@ class Kernel extends ConsoleKernel
             ->timezone(config('app.timezone', 'Asia/Yangon'));
         $schedule->command('training:check-due')->daily();
         $schedule->command('orders:process-scheduled')->hourly();
+        $schedule->command('meetings:cleanup-temp-chunks')->daily();
 
         // Stuck Order Browser Push Notifications (9:15 AM, 11:00 AM, 2:00 PM, 4:00 PM — Mon–Sat, excluding Sunday)
         foreach (config('webpush.order_schedule_times', ['09:15', '11:00', '14:00', '16:00']) as $time) {

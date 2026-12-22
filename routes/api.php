@@ -126,6 +126,57 @@ Route::prefix('v1/ai')
         Route::get('/usage', [\App\Http\Controllers\Api\AI\AIUsageController::class, 'index'])
             ->name('usage.index');
 
+        Route::prefix('meetings')->name('meetings.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'index'])
+                ->name('index');
+            Route::post('/', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'store'])
+                ->name('store');
+            Route::get('/{uuid}', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'show'])
+                ->whereUuid('uuid')
+                ->name('show');
+            Route::patch('/{uuid}', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'update'])
+                ->whereUuid('uuid')
+                ->name('update');
+            Route::post('/{uuid}/chunks', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'uploadChunk'])
+                ->whereUuid('uuid')
+                ->middleware('throttle:ai-meeting-chunks')
+                ->name('chunks.store');
+            Route::post('/{uuid}/continue', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'continueRecording'])
+                ->whereUuid('uuid')
+                ->name('continue');
+            Route::post('/{uuid}/finalize', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'finalize'])
+                ->whereUuid('uuid')
+                ->name('finalize');
+            Route::post('/{uuid}/retry-transcription', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'retryTranscription'])
+                ->whereUuid('uuid')
+                ->name('retry-transcription');
+            Route::get('/{uuid}/audio/{segmentIndex?}', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'streamAudio'])
+                ->whereUuid('uuid')
+                ->whereNumber('segmentIndex')
+                ->name('audio.stream');
+            Route::post('/{uuid}/transcripts/ai-correct', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'aiCorrectTranscripts'])
+                ->whereUuid('uuid')
+                ->middleware('throttle:ai-messages')
+                ->name('transcripts.ai-correct');
+            Route::post('/{uuid}/transcripts/merge', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'mergeTranscripts'])
+                ->whereUuid('uuid')
+                ->name('transcripts.merge');
+            Route::post('/{uuid}/transcripts/{transcript}/split', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'splitTranscript'])
+                ->whereUuid('uuid')
+                ->whereNumber('transcript')
+                ->name('transcripts.split');
+            Route::patch('/{uuid}/transcripts/{transcript}', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'updateTranscript'])
+                ->whereUuid('uuid')
+                ->whereNumber('transcript')
+                ->name('transcripts.update');
+            Route::get('/{uuid}/export/txt', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'exportTxt'])
+                ->whereUuid('uuid')
+                ->name('export.txt');
+            Route::delete('/{uuid}', [\App\Http\Controllers\Api\AI\MeetingRecordingController::class, 'destroy'])
+                ->whereUuid('uuid')
+                ->name('destroy');
+        });
+
         Route::prefix('content-creator')->name('content-creator.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Api\AI\ContentCreatorController::class, 'catalog']);
             Route::post('/generations', [\App\Http\Controllers\Api\AI\ContentCreatorController::class, 'generate'])->middleware('throttle:ai-messages');
