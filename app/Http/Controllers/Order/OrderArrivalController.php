@@ -78,11 +78,18 @@ class OrderArrivalController extends Controller
                 $mappedQty = (int) $line->mapped_qty;
                 $remainingQty = max(0, $arrivedQty - $mappedQty);
 
+                $latestMappedAt = $line->mappings
+                    ->map(fn (ProductArrivalOrderMapping $m) => $m->created_at)
+                    ->filter()
+                    ->max();
+
                 return [
                     'id' => $line->id,
                     'product_arrival_id' => $line->product_arrival_id,
                     'arrival_number' => $arrival?->arrival_number ?? "ARR-#{$line->product_arrival_id}",
                     'arrival_date' => $arrival?->arrival_date?->format('Y-m-d'),
+                    'created_at' => $line->created_at?->toIso8601String(),
+                    'latest_mapped_at' => $latestMappedAt?->toIso8601String(),
                     'supplier_id' => $arrival?->supplier_id,
                     'supplier_name' => $arrival?->supplier?->name ?? '-',
                     'received_branch_id' => $arrival?->received_branch_id,
@@ -107,6 +114,10 @@ class OrderArrivalController extends Controller
                     'remaining_qty' => $remainingQty,
                     'note' => $line->note,
                     'mappings' => $line->mappings->map(function (ProductArrivalOrderMapping $m) {
+                        $isOrderClosed = (int) ($m->order?->status_id ?? 0) === 7
+                            || strtolower((string) ($m->order?->status?->name ?? '')) === 'closed'
+                            || $m->orderLine?->line_status === 'closed';
+
                         return [
                             'id' => $m->id,
                             'order_id' => $m->order_id,
@@ -114,6 +125,7 @@ class OrderArrivalController extends Controller
                             'order_number' => $m->order?->order_number ?: "Order #{$m->order_id}",
                             'order_status_id' => (int) ($m->order?->status_id ?? 0),
                             'order_status_name' => $m->order?->status?->name ?? '-',
+                            'is_order_closed' => $isOrderClosed,
                             'requester_branch_name' => $m->order?->branch?->name ?? '-',
                             'product_detail' => $m->orderLine?->product_detail,
                             'mapped_qty' => (int) $m->mapped_qty,
@@ -122,7 +134,8 @@ class OrderArrivalController extends Controller
                             'transferred_to_branch_name' => $m->transferredToBranch?->name,
                             'transferred_to_location_name' => $m->transferredToLocation?->name,
                             'remark' => $m->remark,
-                            'can_unmap' => $m->transferred_at === null && (int) ($m->order?->status_id ?? 0) !== 7,
+                            'mapped_at' => $m->created_at?->toIso8601String(),
+                            'can_unmap' => $m->transferred_at === null && !$isOrderClosed,
                         ];
                     })->values()->all(),
                 ];
@@ -211,62 +224,86 @@ class OrderArrivalController extends Controller
         $tab = in_array($rawTab, ['issued', 'list', 'form'], true) ? $rawTab : 'issued';
         $prefillSupplierId = $request->query('supplier_id') ? (string) ((int) $request->query('supplier_id')) : '';
         $prefillSpo = trim((string) $request->query('spo', ''));
-        $prefillSpoId = $request->query('spo_id') ? (int) $request->query('spo_id') : null;
+        $prefillSpoIds = [];
+        if ($request->filled('spo_ids')) {
+            $rawIds = $request->query('spo_ids');
+            $parts = is_array($rawIds) ? $rawIds : explode(',', (string) $rawIds);
+            foreach ($parts as $p) {
+                $id = (int) trim((string) $p);
+                if ($id > 0) {
+                    $prefillSpoIds[] = $id;
+                }
+            }
+        }
+        if ($request->filled('spo_id')) {
+            $singleId = (int) $request->query('spo_id');
+            if ($singleId > 0) {
+                $prefillSpoIds[] = $singleId;
+            }
+        }
+        $prefillSpoIds = array_values(array_unique($prefillSpoIds));
         $prefillLines = [];
 
-        if ($prefillSpoId) {
-            $spo = SupplierPurchaseOrder::query()
+        if (!empty($prefillSpoIds)) {
+            $spos = SupplierPurchaseOrder::query()
+                ->whereIn('id', $prefillSpoIds)
                 ->with([
                     'lines' => fn ($q) => $q->where(fn ($sub) => $sub->whereNull('line_status')->orWhereNotIn('line_status', ['closed', 'canceled'])),
                     'lines.product:id,odoo_reference,product_name,item_name,length,image_path,details,category,gold_type',
                 ])
-                ->find($prefillSpoId);
+                ->orderBy('id')
+                ->get();
 
-            if ($spo) {
-                if ($prefillSupplierId === '' && $spo->supplier_id) {
-                    $prefillSupplierId = (string) $spo->supplier_id;
+            if ($spos->isNotEmpty()) {
+                if ($prefillSupplierId === '') {
+                    $firstSupplierId = $spos->pluck('supplier_id')->filter()->first();
+                    if ($firstSupplierId) {
+                        $prefillSupplierId = (string) $firstSupplierId;
+                    }
                 }
-                if ($prefillSpo === '' && $spo->spo_number) {
-                    $prefillSpo = (string) $spo->spo_number;
+                if ($prefillSpo === '') {
+                    $prefillSpo = $spos->pluck('spo_number')->filter()->implode(', ');
                 }
 
-                // Group SPO lines by (product_id, weight_min, weight_max) to prefill arrival lines cleanly
+                // Group SPO lines across all selected SPOs by (product_id, weight_min, weight_max)
                 $grouped = [];
-                foreach ($spo->lines as $ol) {
-                    if (!$ol->product_id || !$ol->product) {
-                        continue;
-                    }
-                    $orderedQty = (int) ($ol->ordered_qty ?? $ol->approved_qty ?? $ol->qty ?? 1);
-                    $alreadyArrived = (int) ($ol->arrived_qty ?? 0);
-                    $remainingToArrive = max(0, $orderedQty - $alreadyArrived);
-                    $qtyToPrefill = $remainingToArrive > 0 ? $remainingToArrive : max(1, $orderedQty);
+                foreach ($spos as $spo) {
+                    foreach ($spo->lines as $ol) {
+                        if (!$ol->product_id || !$ol->product) {
+                            continue;
+                        }
+                        $orderedQty = (int) ($ol->ordered_qty ?? $ol->approved_qty ?? $ol->qty ?? 1);
+                        $alreadyArrived = (int) ($ol->arrived_qty ?? 0);
+                        $remainingToArrive = max(0, $orderedQty - $alreadyArrived);
+                        $qtyToPrefill = $remainingToArrive > 0 ? $remainingToArrive : max(1, $orderedQty);
 
-                    $wMin = $ol->weight_min !== null ? (float) $ol->weight_min : null;
-                    $wMax = $ol->weight_max !== null ? (float) $ol->weight_max : null;
-                    $groupKey = $ol->product_id . '|' . ($wMin ?? '') . '|' . ($wMax ?? '');
+                        $wMin = $ol->weight_min !== null ? (float) $ol->weight_min : null;
+                        $wMax = $ol->weight_max !== null ? (float) $ol->weight_max : null;
+                        $groupKey = $ol->product_id . '|' . ($wMin ?? '') . '|' . ($wMax ?? '');
 
-                    if (!isset($grouped[$groupKey])) {
-                        $grouped[$groupKey] = [
-                            'product_id' => $ol->product_id,
-                            'product' => $ol->product->only([
-                                'id',
-                                'odoo_reference',
-                                'product_name',
-                                'item_name',
-                                'length',
-                                'image_path',
-                                'details',
-                                'category',
-                                'gold_type',
-                            ]),
-                            'weight_min' => $wMin !== null ? (string) $wMin : '',
-                            'weight_max' => $wMax !== null ? (string) $wMax : '',
-                            'arrived_qty' => 0,
-                            'return_qty' => 0,
-                            'note' => '',
-                        ];
+                        if (!isset($grouped[$groupKey])) {
+                            $grouped[$groupKey] = [
+                                'product_id' => $ol->product_id,
+                                'product' => $ol->product->only([
+                                    'id',
+                                    'odoo_reference',
+                                    'product_name',
+                                    'item_name',
+                                    'length',
+                                    'image_path',
+                                    'details',
+                                    'category',
+                                    'gold_type',
+                                ]),
+                                'weight_min' => $wMin !== null ? (string) $wMin : '',
+                                'weight_max' => $wMax !== null ? (string) $wMax : '',
+                                'arrived_qty' => 0,
+                                'return_qty' => 0,
+                                'note' => '',
+                            ];
+                        }
+                        $grouped[$groupKey]['arrived_qty'] += $qtyToPrefill;
                     }
-                    $grouped[$groupKey]['arrived_qty'] += $qtyToPrefill;
                 }
 
                 $prefillLines = array_values($grouped);
@@ -387,6 +424,73 @@ class OrderArrivalController extends Controller
                 'note' => $spo->note,
                 'supplier' => $spo->supplier?->only(['id', 'name']),
                 'created_by' => $spo->createdBy?->only(['id', 'name']),
+            ],
+            'lines' => $lines,
+        ]);
+    }
+
+    /**
+     * A4 Arrival Slip template page for a recorded Product Arrival.
+     */
+    public function showArrivalSlip(Request $request, ProductArrival $arrival): Response
+    {
+        $arrival->load([
+            'supplier:id,name',
+            'receivedBranch:id,name',
+            'receivedLocation:id,name',
+            'createdBy:id,name',
+            'lines.product:id,odoo_reference,product_name,item_name,gold_type,category,length,image_path',
+            'lines.mappings.order:id,order_number,branch_id,status_id',
+            'lines.mappings.order.branch:id,name',
+            'lines.mappings.order.status:id,name',
+        ]);
+
+        $lines = $arrival->lines->map(function (ProductArrivalLine $line) {
+            $arrivedQty = (int) $line->arrived_qty;
+            $returnQty = (int) $line->return_qty;
+            $mappedQty = (int) $line->mapped_qty;
+            $wMin = $line->weight_min !== null ? (float) $line->weight_min : null;
+            $wMax = $line->weight_max !== null ? (float) $line->weight_max : null;
+            $avgWeight = (($wMin ?? 0.0) + ($wMax ?? $wMin ?? 0.0)) / 2.0;
+
+            return [
+                'id' => $line->id,
+                'product_id' => $line->product_id,
+                'odoo_reference' => $line->product?->odoo_reference,
+                'product_name' => $line->product?->product_name ?? 'Product',
+                'item_name' => $line->product?->item_name,
+                'gold_type' => $line->product?->gold_type,
+                'category' => $line->product?->category,
+                'length' => $line->product?->length,
+                'weight_min' => $wMin,
+                'weight_max' => $wMax,
+                'arrived_qty' => $arrivedQty,
+                'return_qty' => $returnQty,
+                'mapped_qty' => $mappedQty,
+                'remaining_qty' => max(0, $arrivedQty - $mappedQty),
+                'est_grams' => round($avgWeight * $arrivedQty, 3),
+                'note' => $line->note,
+                'mappings' => $line->mappings->map(fn (ProductArrivalOrderMapping $m) => [
+                    'id' => $m->id,
+                    'order_id' => $m->order_id,
+                    'order_number' => $m->order?->order_number ?: "Order #{$m->order_id}",
+                    'branch_name' => $m->order?->branch?->name ?? '-',
+                    'order_status_name' => $m->order?->status?->name ?? '-',
+                    'mapped_qty' => (int) $m->mapped_qty,
+                ])->values()->all(),
+            ];
+        })->values();
+
+        return Inertia::render('Orders/ArrivalSlip', [
+            'arrival' => [
+                'id' => $arrival->id,
+                'arrival_number' => $arrival->arrival_number ?: "ARR-#{$arrival->id}",
+                'arrival_date' => $arrival->arrival_date?->format('Y-m-d'),
+                'remark' => $arrival->remark,
+                'supplier' => $arrival->supplier?->only(['id', 'name']),
+                'received_branch' => $arrival->receivedBranch?->only(['id', 'name']),
+                'received_location' => $arrival->receivedLocation?->only(['id', 'name']),
+                'created_by' => $arrival->createdBy?->only(['id', 'name']),
             ],
             'lines' => $lines,
         ]);
@@ -702,12 +806,16 @@ class OrderArrivalController extends Controller
             $lockedMapping = ProductArrivalOrderMapping::query()
                 ->whereKey($mapping->id)
                 ->lockForUpdate()
-                ->with(['arrivalLine.arrival', 'order', 'orderLine'])
+                ->with(['arrivalLine.arrival', 'order.status', 'orderLine'])
                 ->firstOrFail();
 
-            if ($lockedMapping->transferred_at !== null || (int) ($lockedMapping->order?->status_id ?? 0) === 7) {
+            $isOrderClosed = (int) ($lockedMapping->order?->status_id ?? 0) === 7
+                || strtolower((string) ($lockedMapping->order?->status?->name ?? '')) === 'closed'
+                || $lockedMapping->orderLine?->line_status === 'closed';
+
+            if ($lockedMapping->transferred_at !== null || $isOrderClosed) {
                 return [
-                    'error' => 'Cannot remove mapping after the order has been closed and transferred.',
+                    'error' => 'Cannot remove mapping after the order has been closed or transferred.',
                 ];
             }
 

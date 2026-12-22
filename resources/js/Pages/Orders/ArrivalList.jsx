@@ -9,15 +9,20 @@ import { ProductSelect } from '../../Components/UI/ProductSelect';
 import {
     ArrowRight,
     ArrowRightLeft,
+    ArrowUpDown,
     Building2,
     Calendar,
     CalendarClock,
     CheckCircle2,
+    ChevronLeft,
+    ChevronRight,
     Copy,
     FileCheck2,
     FileText,
+    Layers,
     Link2,
     Loader2,
+    Lock,
     MapPin,
     Package,
     Plus,
@@ -27,6 +32,94 @@ import {
     Truck,
     X,
 } from 'lucide-react';
+
+const PAGE_SIZE = 10;
+
+function PaginationBar({ page, totalItems, pageSize = PAGE_SIZE, onPageChange }) {
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    if (totalItems <= pageSize) return null;
+
+    const start = (page - 1) * pageSize + 1;
+    const end = Math.min(totalItems, page * pageSize);
+
+    const pageNumbers = [];
+    const maxVisible = 5;
+    let startPage = Math.max(1, page - Math.floor(maxVisible / 2));
+    let endPage = Math.min(totalPages, startPage + maxVisible - 1);
+    if (endPage - startPage + 1 < maxVisible) {
+        startPage = Math.max(1, endPage - maxVisible + 1);
+    }
+    for (let i = startPage; i <= endPage; i++) {
+        pageNumbers.push(i);
+    }
+
+    return (
+        <div className="px-4 py-3 border-t border-stone-200 dark:border-slate-800 bg-stone-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="text-slate-500 dark:text-slate-400 tabular-nums">
+                Showing <strong className="text-slate-800 dark:text-slate-200">{start}–{end}</strong> of{' '}
+                <strong className="text-slate-800 dark:text-slate-200">{totalItems}</strong>
+            </div>
+            <div className="inline-flex items-center gap-1">
+                <button
+                    type="button"
+                    disabled={page <= 1}
+                    onClick={() => onPageChange(page - 1)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    Prev
+                </button>
+                {startPage > 1 && (
+                    <>
+                        <button
+                            type="button"
+                            onClick={() => onPageChange(1)}
+                            className="w-7 h-7 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 font-semibold tabular-nums"
+                        >
+                            1
+                        </button>
+                        {startPage > 2 && <span className="px-1 text-slate-400">…</span>}
+                    </>
+                )}
+                {pageNumbers.map((p) => (
+                    <button
+                        key={p}
+                        type="button"
+                        onClick={() => onPageChange(p)}
+                        className={`w-7 h-7 rounded-lg border font-semibold tabular-nums transition ${
+                            p === page
+                                ? 'border-indigo-600 bg-indigo-600 text-white'
+                                : 'border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800'
+                        }`}
+                    >
+                        {p}
+                    </button>
+                ))}
+                {endPage < totalPages && (
+                    <>
+                        {endPage < totalPages - 1 && <span className="px-1 text-slate-400">…</span>}
+                        <button
+                            type="button"
+                            onClick={() => onPageChange(totalPages)}
+                            className="w-7 h-7 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 font-semibold tabular-nums"
+                        >
+                            {totalPages}
+                        </button>
+                    </>
+                )}
+                <button
+                    type="button"
+                    disabled={page >= totalPages}
+                    onClick={() => onPageChange(page + 1)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                >
+                    Next
+                    <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+            </div>
+        </div>
+    );
+}
 
 function createEmptyArrivalLine() {
     return {
@@ -71,6 +164,16 @@ export default function ArrivalList({
     const [search, setSearch] = useState(filters.search || '');
     const [selectedEtaDateKey, setSelectedEtaDateKey] = useState(null);
 
+    // Issued SPOs multi-select & pagination
+    const [selectedSpoIds, setSelectedSpoIds] = useState(() => new Set());
+    const [issuedPage, setIssuedPage] = useState(1);
+
+    // Arrival Mapping tab sort, group-by & pagination
+    // Default ON: Available arrival lines first, second is last mapped; OFF: Last arrival sort
+    const [prioritizeAvailableSort, setPrioritizeAvailableSort] = useState(true);
+    const [arrivalGroupBy, setArrivalGroupBy] = useState('none'); // 'none' | 'supplier' | 'product'
+    const [arrivalPage, setArrivalPage] = useState(1);
+
     const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
 
     const filteredIssuedSpos = useMemo(() => {
@@ -82,6 +185,131 @@ export default function ArrivalList({
             return key === selectedEtaDateKey;
         });
     }, [issuedSpos, selectedEtaDateKey]);
+
+    const paginatedIssuedSpos = useMemo(() => {
+        const start = (issuedPage - 1) * PAGE_SIZE;
+        return filteredIssuedSpos.slice(start, start + PAGE_SIZE);
+    }, [filteredIssuedSpos, issuedPage]);
+
+    useEffect(() => {
+        setIssuedPage(1);
+    }, [selectedEtaDateKey, issuedSpos.length]);
+
+    const sortedArrivalLines = useMemo(() => {
+        const copy = [...arrivalLines];
+        if (prioritizeAvailableSort) {
+            // Default: 1) Available (remaining_qty > 0) first, 2) Last mapped (latest_mapped_at desc), 3) Latest arrival id desc
+            copy.sort((a, b) => {
+                const aAvail = Number(a.remaining_qty || 0) > 0 ? 1 : 0;
+                const bAvail = Number(b.remaining_qty || 0) > 0 ? 1 : 0;
+                if (aAvail !== bAvail) return bAvail - aAvail;
+
+                if (aAvail === 0 && bAvail === 0) {
+                    const aMappedTs = a.latest_mapped_at ? Date.parse(a.latest_mapped_at) : 0;
+                    const bMappedTs = b.latest_mapped_at ? Date.parse(b.latest_mapped_at) : 0;
+                    if (aMappedTs !== bMappedTs) return bMappedTs - aMappedTs;
+                }
+
+                const aDate = a.arrival_date || '';
+                const bDate = b.arrival_date || '';
+                if (aDate !== bDate) return bDate.localeCompare(aDate);
+                return Number(b.id || 0) - Number(a.id || 0);
+            });
+        } else {
+            // Toggle OFF: Last arrival sort (newest arrival date, then newest id)
+            copy.sort((a, b) => {
+                const aDate = a.arrival_date || '';
+                const bDate = b.arrival_date || '';
+                if (aDate !== bDate) return bDate.localeCompare(aDate);
+                return Number(b.id || 0) - Number(a.id || 0);
+            });
+        }
+        return copy;
+    }, [arrivalLines, prioritizeAvailableSort]);
+
+    const paginatedArrivalLines = useMemo(() => {
+        const start = (arrivalPage - 1) * PAGE_SIZE;
+        return sortedArrivalLines.slice(start, start + PAGE_SIZE);
+    }, [sortedArrivalLines, arrivalPage]);
+
+    const groupedArrivalSections = useMemo(() => {
+        if (arrivalGroupBy === 'none') {
+            return [{ key: 'all', title: null, lines: paginatedArrivalLines }];
+        }
+        const map = new Map();
+        paginatedArrivalLines.forEach((line) => {
+            const key =
+                arrivalGroupBy === 'supplier'
+                    ? `sup-${line.supplier_id || line.supplier_name || 'unknown'}`
+                    : `prod-${line.product_id || line.odoo_reference || line.product_name || 'unknown'}`;
+            const title =
+                arrivalGroupBy === 'supplier'
+                    ? line.supplier_name || 'Unknown Supplier'
+                    : `${line.odoo_reference ? `[${line.odoo_reference}] ` : ''}${line.product_name || 'Product'}`;
+            if (!map.has(key)) {
+                map.set(key, {
+                    key,
+                    title,
+                    lines: [],
+                    totalArrived: 0,
+                    totalMapped: 0,
+                    totalRemaining: 0,
+                });
+            }
+            const g = map.get(key);
+            g.lines.push(line);
+            g.totalArrived += Number(line.arrived_qty || 0);
+            g.totalMapped += Number(line.mapped_qty || 0);
+            g.totalRemaining += Number(line.remaining_qty || 0);
+        });
+        return Array.from(map.values());
+    }, [paginatedArrivalLines, arrivalGroupBy]);
+
+    useEffect(() => {
+        setArrivalPage(1);
+    }, [prioritizeAvailableSort, arrivalGroupBy, arrivalLines.length]);
+
+    const toggleSpoSelection = (spoId) => {
+        setSelectedSpoIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(spoId)) next.delete(spoId);
+            else next.add(spoId);
+            return next;
+        });
+    };
+
+    const allOnPageSelected =
+        paginatedIssuedSpos.length > 0 && paginatedIssuedSpos.every((s) => selectedSpoIds.has(s.id));
+
+    const toggleSelectAllOnPage = () => {
+        setSelectedSpoIds((prev) => {
+            const next = new Set(prev);
+            if (allOnPageSelected) {
+                paginatedIssuedSpos.forEach((s) => next.delete(s.id));
+            } else {
+                paginatedIssuedSpos.forEach((s) => next.add(s.id));
+            }
+            return next;
+        });
+    };
+
+    const handlePrefillSelectedSpos = () => {
+        const ids = Array.from(selectedSpoIds);
+        if (ids.length === 0) return;
+        const selectedObjects = issuedSpos.filter((s) => selectedSpoIds.has(s.id));
+        const uniqueSupplierIds = Array.from(
+            new Set(selectedObjects.map((s) => s.supplier_id).filter(Boolean))
+        );
+        const params = {
+            tab: 'form',
+            spo_ids: ids.join(','),
+        };
+        if (uniqueSupplierIds.length === 1) {
+            params.supplier_id = uniqueSupplierIds[0];
+        }
+        setSelectedSpoIds(new Set());
+        router.get('/order/arrivals', params, { preserveState: true });
+    };
 
     // New Arrival Form state
     const [supplierId, setSupplierId] = useState(defaults.supplier_id || '');
@@ -570,12 +798,47 @@ export default function ArrivalList({
                             </div>
                         )}
 
+                        {/* Multi-select Prefill Bar */}
+                        {selectedSpoIds.size > 0 && (
+                            <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-indigo-50/80 dark:bg-indigo-950/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <div className="font-semibold text-indigo-800 dark:text-indigo-200">
+                                    {selectedSpoIds.size} Supplier PO(s) selected for multi-line receiving
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <AppButton
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => setSelectedSpoIds(new Set())}
+                                    >
+                                        Clear
+                                    </AppButton>
+                                    <AppButton
+                                        variant="primary"
+                                        size="sm"
+                                        leftIcon={<Plus className="w-3.5 h-3.5" />}
+                                        onClick={handlePrefillSelectedSpos}
+                                    >
+                                        Prefill to Receive Form ({selectedSpoIds.size})
+                                    </AppButton>
+                                </div>
+                            </div>
+                        )}
+
                         {/* Issued Supplier POs Table */}
                         <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
                             <div className="overflow-x-auto">
                                 <table className="min-w-full divide-y divide-stone-200 dark:divide-slate-800 text-xs">
                                     <thead className="bg-stone-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300">
                                         <tr>
+                                            <th className="px-3 py-3 text-center w-10">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={allOnPageSelected}
+                                                    onChange={toggleSelectAllOnPage}
+                                                    title="Select all on this page"
+                                                    className="rounded border-stone-300 text-indigo-600 focus:ring-indigo-500"
+                                                />
+                                            </th>
                                             <th className="px-4 py-3 text-left font-semibold">SPO Number</th>
                                             <th className="px-4 py-3 text-left font-semibold">Supplier</th>
                                             <th className="px-3 py-3 text-right font-semibold">Lines</th>
@@ -589,21 +852,33 @@ export default function ArrivalList({
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-stone-100 dark:divide-slate-800">
-                                        {filteredIssuedSpos.map((spo) => {
+                                        {paginatedIssuedSpos.map((spo) => {
                                             const displayEta =
                                                 spo.resolved_eta_date ||
                                                 (spo.expected_arrival_date
                                                     ? String(spo.expected_arrival_date).slice(0, 10)
                                                     : null);
+                                            const isSelected = selectedSpoIds.has(spo.id);
                                             return (
                                                 <tr
                                                     key={spo.id}
-                                                    className="hover:bg-stone-50/70 dark:hover:bg-slate-800/40"
+                                                    className={`hover:bg-stone-50/70 dark:hover:bg-slate-800/40 ${
+                                                        isSelected ? 'bg-indigo-50/40 dark:bg-indigo-950/20' : ''
+                                                    }`}
                                                 >
+                                                    <td className="px-3 py-3 text-center">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={isSelected}
+                                                            onChange={() => toggleSpoSelection(spo.id)}
+                                                            className="rounded border-stone-300 text-indigo-600 focus:ring-indigo-500"
+                                                        />
+                                                    </td>
                                                     <td className="px-4 py-3 font-bold text-indigo-700 dark:text-indigo-300 whitespace-nowrap">
                                                         <Link
-                                                            href={`/order/purchases/spo/${spo.id}`}
+                                                            href={`/order/arrivals/spo/${spo.id}/slip`}
                                                             className="inline-flex items-center gap-1.5 hover:underline"
+                                                            title="View A4 Order Slip"
                                                         >
                                                             <FileCheck2 className="w-3.5 h-3.5" />
                                                             {spo.spo_number}
@@ -669,7 +944,7 @@ export default function ArrivalList({
                                         })}
                                         {filteredIssuedSpos.length === 0 && (
                                             <tr>
-                                                <td colSpan={10} className="py-10 text-center text-slate-400">
+                                                <td colSpan={11} className="py-10 text-center text-slate-400">
                                                     No Supplier Purchase Orders issued yet.
                                                 </td>
                                             </tr>
@@ -677,6 +952,11 @@ export default function ArrivalList({
                                     </tbody>
                                 </table>
                             </div>
+                            <PaginationBar
+                                page={issuedPage}
+                                totalItems={filteredIssuedSpos.length}
+                                onPageChange={setIssuedPage}
+                            />
                         </div>
                     </div>
                 ) : activeTab === 'form' ? (
@@ -979,210 +1259,330 @@ export default function ArrivalList({
                         </div>
                     </div>
                 ) : (
-                    <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
-                        <div className="overflow-x-auto">
-                            <table className="min-w-full divide-y divide-stone-200 dark:divide-slate-800 text-xs">
-                                <thead className="bg-stone-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300">
-                                    <tr>
-                                        <th className="px-4 py-3 text-left font-semibold">Arrival / Supplier / Location</th>
-                                        <th className="px-4 py-3 text-left font-semibold">Product &amp; Gram Range</th>
-                                        <th className="px-3 py-3 text-center font-semibold">Arrived / Return</th>
-                                        <th className="px-3 py-3 text-center font-semibold">Mapping Quota</th>
-                                        <th className="px-4 py-3 text-left font-semibold">Mapped Orders</th>
-                                        <th className="px-4 py-3 text-right font-semibold">Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-stone-100 dark:divide-slate-800">
-                                    {arrivalLines.map((line) => {
-                                        const pct =
-                                            line.arrived_qty > 0
-                                                ? Math.min(100, Math.round((line.mapped_qty / line.arrived_qty) * 100))
-                                                : 0;
+                    <div className="space-y-4">
+                        {/* Sort Toggle & Group By Controls */}
+                        <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <div className="flex flex-wrap items-center gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setPrioritizeAvailableSort((v) => !v)}
+                                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border font-semibold transition ${
+                                        prioritizeAvailableSort
+                                            ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
+                                            : 'border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-stone-50'
+                                    }`}
+                                >
+                                    <ArrowUpDown className="w-3.5 h-3.5" />
+                                    <span>
+                                        {prioritizeAvailableSort
+                                            ? 'Sort: Available First → Last Mapped'
+                                            : 'Sort: Last Arrival First'}
+                                    </span>
+                                    <span
+                                        className={`ml-1 inline-flex h-4 w-7 items-center rounded-full p-0.5 transition ${
+                                            prioritizeAvailableSort
+                                                ? 'bg-indigo-600 justify-end'
+                                                : 'bg-slate-300 dark:bg-slate-600 justify-start'
+                                        }`}
+                                    >
+                                        <span className="h-3 w-3 rounded-full bg-white shadow-xs" />
+                                    </span>
+                                </button>
+                            </div>
 
-                                        return (
-                                            <tr
-                                                key={line.id}
-                                                className="hover:bg-stone-50/70 dark:hover:bg-slate-800/40 align-top"
-                                            >
-                                                <td className="px-4 py-3 whitespace-nowrap space-y-1">
-                                                    <div className="font-bold text-indigo-700 dark:text-indigo-300">
-                                                        {line.arrival_number}
-                                                    </div>
-                                                    <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-800 dark:text-slate-200">
-                                                        <Truck className="w-3 h-3 text-slate-400" />
-                                                        <span>{line.supplier_name}</span>
-                                                    </div>
-                                                    <div className="flex items-center gap-1 text-[10px] text-slate-500">
-                                                        <Calendar className="w-3 h-3 text-slate-400" />
-                                                        <span>{line.arrival_date || '-'}</span>
-                                                    </div>
-                                                    <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 text-[10px] font-semibold">
-                                                        <MapPin className="w-3 h-3" />
-                                                        <span>
-                                                            {line.received_branch_name} · {line.received_location_name}
-                                                        </span>
-                                                    </div>
-                                                </td>
+                            <div className="flex items-center gap-2">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                                    <Layers className="w-3.5 h-3.5" />
+                                    Group by:
+                                </span>
+                                <div className="inline-flex rounded-xl border border-stone-300 dark:border-slate-700 bg-stone-100 dark:bg-slate-800 p-0.5">
+                                    {[
+                                        { id: 'none', label: 'None' },
+                                        { id: 'supplier', label: 'Supplier' },
+                                        { id: 'product', label: 'Product' },
+                                    ].map((opt) => (
+                                        <button
+                                            key={opt.id}
+                                            type="button"
+                                            onClick={() => setArrivalGroupBy(opt.id)}
+                                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                                                arrivalGroupBy === opt.id
+                                                    ? 'bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 shadow-xs'
+                                                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                                            }`}
+                                        >
+                                            {opt.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
 
-                                                <td className="px-4 py-3 min-w-[240px]">
-                                                    <div className="flex items-start gap-2.5">
-                                                        {line.image_path ? (
-                                                            <img
-                                                                src={`/storage/${line.image_path}`}
-                                                                alt=""
-                                                                className="w-9 h-9 rounded-lg object-cover border border-stone-200 dark:border-slate-700 shrink-0"
-                                                            />
-                                                        ) : (
-                                                            <div className="w-9 h-9 rounded-lg bg-stone-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 shrink-0">
-                                                                <Package className="w-4 h-4" />
-                                                            </div>
-                                                        )}
-                                                        <div className="min-w-0 space-y-0.5">
-                                                            <div className="font-semibold text-slate-900 dark:text-white leading-snug">
-                                                                {line.length && (
-                                                                    <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-bold">
-                                                                        {line.length}
-                                                                    </span>
-                                                                )}
-                                                                {line.odoo_reference && (
-                                                                    <span className="text-indigo-600 dark:text-indigo-400 font-bold mr-1">
-                                                                        [{line.odoo_reference}]
-                                                                    </span>
-                                                                )}
-                                                                {line.product_name}
-                                                            </div>
-                                                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
-                                                                {line.gold_type && (
-                                                                    <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-semibold">
-                                                                        {line.gold_type}
-                                                                    </span>
-                                                                )}
-                                                                {line.item_name && <span>{line.item_name}</span>}
-                                                            </div>
-                                                            <div className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
-                                                                Gram: <strong>{formatGramRange(line.weight_min, line.weight_max)}</strong>
-                                                            </div>
-                                                            {line.note && (
-                                                                <div className="text-[10px] text-slate-400 italic">
-                                                                    {line.note}
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                </td>
-
-                                                <td className="px-3 py-3 text-center whitespace-nowrap tabular-nums">
-                                                    <div className="text-sm font-extrabold text-slate-900 dark:text-white">
-                                                        {line.arrived_qty} pcs
-                                                    </div>
-                                                    {line.return_qty > 0 && (
-                                                        <div className="text-[10px] font-semibold text-rose-600 dark:text-rose-400">
-                                                            Return: {line.return_qty}
-                                                        </div>
-                                                    )}
-                                                </td>
-
-                                                <td className="px-3 py-3 text-center whitespace-nowrap min-w-[130px]">
-                                                    <div className="text-xs font-bold tabular-nums text-slate-800 dark:text-slate-200">
-                                                        {line.mapped_qty} / {line.arrived_qty} mapped
-                                                    </div>
-                                                    <div className="w-full h-1.5 rounded-full bg-stone-200 dark:bg-slate-700 overflow-hidden my-1">
-                                                        <div
-                                                            className={`h-full rounded-full transition-all ${
-                                                                line.remaining_qty === 0
-                                                                    ? 'bg-emerald-500'
-                                                                    : 'bg-indigo-500'
-                                                            }`}
-                                                            style={{ width: `${pct}%` }}
-                                                        />
-                                                    </div>
-                                                    <span
-                                                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                                            line.remaining_qty === 0
-                                                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                                                        }`}
-                                                    >
-                                                        {line.remaining_qty === 0
-                                                            ? 'Fully Mapped'
-                                                            : `${line.remaining_qty} pcs left`}
-                                                    </span>
-                                                </td>
-
-                                                <td className="px-4 py-3 min-w-[240px]">
-                                                    {(line.mappings || []).length === 0 ? (
-                                                        <span className="text-[11px] text-slate-400">
-                                                            Not mapped to any order yet
-                                                        </span>
-                                                    ) : (
-                                                        <div className="space-y-1.5">
-                                                            {line.mappings.map((m) => (
-                                                                <div
-                                                                    key={m.id}
-                                                                    className="flex items-center justify-between gap-2 rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50/70 dark:bg-slate-800/50 px-2.5 py-1.5"
-                                                                >
-                                                                    <div className="min-w-0">
-                                                                        <div className="flex items-center gap-1.5 flex-wrap">
-                                                                            <Link
-                                                                                href={`/order/orders/${m.order_id}`}
-                                                                                className="font-bold text-indigo-700 dark:text-indigo-300 hover:underline"
-                                                                            >
-                                                                                {m.order_number}
-                                                                            </Link>
-                                                                            <span className="font-extrabold text-slate-900 dark:text-white tabular-nums">
-                                                                                {m.mapped_qty} pcs
-                                                                            </span>
-                                                                            {m.transferred_at ? (
-                                                                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-[9px] font-bold">
-                                                                                    <ArrowRightLeft className="w-2.5 h-2.5" />
-                                                                                    Transferred
-                                                                                </span>
-                                                                            ) : (
-                                                                                <span className="px-1.5 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[9px] font-semibold">
-                                                                                    {m.order_status_name}
-                                                                                </span>
-                                                                            )}
-                                                                        </div>
-                                                                        <div className="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5">
-                                                                            <Building2 className="w-2.5 h-2.5" />
-                                                                            <span>{m.requester_branch_name}</span>
-                                                                            {m.transferred_to_location_name && (
-                                                                                <span>→ {m.transferred_to_location_name}</span>
-                                                                            )}
-                                                                        </div>
-                                                                    </div>
-                                                                    {m.can_unmap && (
-                                                                        <button
-                                                                            type="button"
-                                                                            title="Remove mapping"
-                                                                            disabled={unmappingId === m.id}
-                                                                            onClick={() => handleUnmap(m.id)}
-                                                                            className="p-1 rounded hover:bg-rose-100 dark:hover:bg-rose-950/50 text-slate-400 hover:text-rose-600 shrink-0"
-                                                                        >
-                                                                            <X className="w-3 h-3" />
-                                                                        </button>
+                        <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
+                            <div className="overflow-x-auto">
+                                <table className="min-w-full divide-y divide-stone-200 dark:divide-slate-800 text-xs">
+                                    <thead className="bg-stone-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300">
+                                        <tr>
+                                            <th className="px-4 py-3 text-left font-semibold">Arrival / Supplier / Location</th>
+                                            <th className="px-4 py-3 text-left font-semibold">Product &amp; Gram Range</th>
+                                            <th className="px-3 py-3 text-center font-semibold">Arrived / Return</th>
+                                            <th className="px-3 py-3 text-center font-semibold">Mapping Quota</th>
+                                            <th className="px-4 py-3 text-left font-semibold">Mapped Orders</th>
+                                            <th className="px-4 py-3 text-right font-semibold">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-stone-100 dark:divide-slate-800">
+                                        {groupedArrivalSections.map((section) => (
+                                            <React.Fragment key={section.key}>
+                                                {section.title && (
+                                                    <tr className="bg-indigo-50/70 dark:bg-indigo-950/30 border-y border-indigo-100 dark:border-indigo-900/50">
+                                                        <td colSpan={6} className="px-4 py-2">
+                                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                <span className="font-bold text-indigo-800 dark:text-indigo-200 inline-flex items-center gap-1.5">
+                                                                    {arrivalGroupBy === 'supplier' ? (
+                                                                        <Truck className="w-3.5 h-3.5" />
+                                                                    ) : (
+                                                                        <Package className="w-3.5 h-3.5" />
                                                                     )}
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    )}
-                                                </td>
+                                                                    {section.title}
+                                                                </span>
+                                                                <span className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
+                                                                    {section.lines.length} line(s) · Arrived:{' '}
+                                                                    <strong>{section.totalArrived}</strong> · Mapped:{' '}
+                                                                    <strong className="text-emerald-700 dark:text-emerald-400">
+                                                                        {section.totalMapped}
+                                                                    </strong>{' '}
+                                                                    · Remaining:{' '}
+                                                                    <strong className="text-amber-700 dark:text-amber-400">
+                                                                        {section.totalRemaining}
+                                                                    </strong>
+                                                                </span>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                )}
+                                                {section.lines.map((line) => {
+                                                    const pct =
+                                                        line.arrived_qty > 0
+                                                            ? Math.min(100, Math.round((line.mapped_qty / line.arrived_qty) * 100))
+                                                            : 0;
 
-                                                <td className="px-4 py-3 text-right whitespace-nowrap">
-                                                    <AppButton
-                                                        variant={line.remaining_qty > 0 ? 'primary' : 'outline'}
-                                                        size="sm"
-                                                        leftIcon={<Link2 className="w-3.5 h-3.5" />}
-                                                        onClick={() => setMappingArrivalLineId(line.id)}
-                                                    >
-                                                        {line.remaining_qty > 0 ? 'Map to Orders' : 'View Mappings'}
-                                                    </AppButton>
-                                                </td>
-                                            </tr>
-                                        );
-                                    })}
-                                </tbody>
-                            </table>
+                                                    return (
+                                                        <tr
+                                                            key={line.id}
+                                                            className="hover:bg-stone-50/70 dark:hover:bg-slate-800/40 align-top"
+                                                        >
+                                                            <td className="px-4 py-3 whitespace-nowrap space-y-1">
+                                                                <div className="flex items-center gap-1.5">
+                                                                    <Link
+                                                                        href={`/order/arrivals/${line.product_arrival_id}/slip`}
+                                                                        className="font-bold text-indigo-700 dark:text-indigo-300 hover:underline inline-flex items-center gap-1"
+                                                                        title="View A4 Arrival Slip"
+                                                                    >
+                                                                        <FileText className="w-3.5 h-3.5" />
+                                                                        {line.arrival_number}
+                                                                    </Link>
+                                                                </div>
+                                                                <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-800 dark:text-slate-200">
+                                                                    <Truck className="w-3 h-3 text-slate-400" />
+                                                                    <span>{line.supplier_name}</span>
+                                                                </div>
+                                                                <div className="flex items-center gap-1 text-[10px] text-slate-500">
+                                                                    <Calendar className="w-3 h-3 text-slate-400" />
+                                                                    <span>{line.arrival_date || '-'}</span>
+                                                                </div>
+                                                                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/60 text-[10px] font-semibold">
+                                                                    <MapPin className="w-3 h-3" />
+                                                                    <span>
+                                                                        {line.received_branch_name} · {line.received_location_name}
+                                                                    </span>
+                                                                </div>
+                                                            </td>
+
+                                                            <td className="px-4 py-3 min-w-[240px]">
+                                                                <div className="flex items-start gap-2.5">
+                                                                    {line.image_path ? (
+                                                                        <img
+                                                                            src={`/storage/${line.image_path}`}
+                                                                            alt=""
+                                                                            className="w-9 h-9 rounded-lg object-cover border border-stone-200 dark:border-slate-700 shrink-0"
+                                                                        />
+                                                                    ) : (
+                                                                        <div className="w-9 h-9 rounded-lg bg-stone-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 shrink-0">
+                                                                            <Package className="w-4 h-4" />
+                                                                        </div>
+                                                                    )}
+                                                                    <div className="min-w-0 space-y-0.5">
+                                                                        <div className="font-semibold text-slate-900 dark:text-white leading-snug">
+                                                                            {line.length && (
+                                                                                <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-bold">
+                                                                                    {line.length}
+                                                                                </span>
+                                                                            )}
+                                                                            {line.odoo_reference && (
+                                                                                <span className="text-indigo-600 dark:text-indigo-400 font-bold mr-1">
+                                                                                    [{line.odoo_reference}]
+                                                                                </span>
+                                                                            )}
+                                                                            {line.product_name}
+                                                                        </div>
+                                                                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+                                                                            {line.gold_type && (
+                                                                                <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-semibold">
+                                                                                    {line.gold_type}
+                                                                                </span>
+                                                                            )}
+                                                                            {line.item_name && <span>{line.item_name}</span>}
+                                                                        </div>
+                                                                        <div className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
+                                                                            Gram: <strong>{formatGramRange(line.weight_min, line.weight_max)}</strong>
+                                                                        </div>
+                                                                        {line.note && (
+                                                                            <div className="text-[10px] text-slate-400 italic">
+                                                                                {line.note}
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                            </td>
+
+                                                            <td className="px-3 py-3 text-center whitespace-nowrap tabular-nums">
+                                                                <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                                                                    {line.arrived_qty} pcs
+                                                                </div>
+                                                                {line.return_qty > 0 && (
+                                                                    <div className="text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+                                                                        Return: {line.return_qty}
+                                                                    </div>
+                                                                )}
+                                                            </td>
+
+                                                            <td className="px-3 py-3 text-center whitespace-nowrap min-w-[130px]">
+                                                                <div className="text-xs font-bold tabular-nums text-slate-800 dark:text-slate-200">
+                                                                    {line.mapped_qty} / {line.arrived_qty} mapped
+                                                                </div>
+                                                                <div className="w-full h-1.5 rounded-full bg-stone-200 dark:bg-slate-700 overflow-hidden my-1">
+                                                                    <div
+                                                                        className={`h-full rounded-full transition-all ${
+                                                                            line.remaining_qty === 0
+                                                                                ? 'bg-emerald-500'
+                                                                                : 'bg-indigo-500'
+                                                                        }`}
+                                                                        style={{ width: `${pct}%` }}
+                                                                    />
+                                                                </div>
+                                                                <span
+                                                                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                                                        line.remaining_qty === 0
+                                                                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                                                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                                                    }`}
+                                                                >
+                                                                    {line.remaining_qty === 0
+                                                                        ? 'Fully Mapped'
+                                                                        : `${line.remaining_qty} pcs left`}
+                                                                </span>
+                                                            </td>
+
+                                                            <td className="px-4 py-3 min-w-[240px]">
+                                                                {(line.mappings || []).length === 0 ? (
+                                                                    <span className="text-[11px] text-slate-400">
+                                                                        Not mapped to any order yet
+                                                                    </span>
+                                                                ) : (
+                                                                    <div className="space-y-1.5">
+                                                                        {line.mappings.map((m) => (
+                                                                            <div
+                                                                                key={m.id}
+                                                                                className="flex items-center justify-between gap-2 rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50/70 dark:bg-slate-800/50 px-2.5 py-1.5"
+                                                                            >
+                                                                                <div className="min-w-0">
+                                                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                                                        <Link
+                                                                                            href={`/order/orders/${m.order_id}`}
+                                                                                            className="font-bold text-indigo-700 dark:text-indigo-300 hover:underline"
+                                                                                        >
+                                                                                            {m.order_number}
+                                                                                        </Link>
+                                                                                        <span className="font-extrabold text-slate-900 dark:text-white tabular-nums">
+                                                                                            {m.mapped_qty} pcs
+                                                                                        </span>
+                                                                                        {m.transferred_at ? (
+                                                                                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-[9px] font-bold">
+                                                                                                <ArrowRightLeft className="w-2.5 h-2.5" />
+                                                                                                Transferred
+                                                                                            </span>
+                                                                                        ) : (
+                                                                                            <span className="px-1.5 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[9px] font-semibold">
+                                                                                                {m.order_status_name}
+                                                                                            </span>
+                                                                                        )}
+                                                                                    </div>
+                                                                                    <div className="text-[10px] text-slate-500 flex items-center gap-1 mt-0.5">
+                                                                                        <Building2 className="w-2.5 h-2.5" />
+                                                                                        <span>{m.requester_branch_name}</span>
+                                                                                        {m.transferred_to_location_name && (
+                                                                                            <span>→ {m.transferred_to_location_name}</span>
+                                                                                        )}
+                                                                                    </div>
+                                                                                </div>
+                                                                                {m.can_unmap ? (
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        title="Remove mapping"
+                                                                                        disabled={unmappingId === m.id}
+                                                                                        onClick={() => handleUnmap(m.id)}
+                                                                                        className="p-1 rounded hover:bg-rose-100 dark:hover:bg-rose-950/50 text-slate-400 hover:text-rose-600 shrink-0"
+                                                                                    >
+                                                                                        <X className="w-3 h-3" />
+                                                                                    </button>
+                                                                                ) : (
+                                                                                    <span
+                                                                                        title="Locked: order is closed or transferred"
+                                                                                        className="p-1 text-slate-300 dark:text-slate-600 shrink-0"
+                                                                                    >
+                                                                                        <Lock className="w-3 h-3" />
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                )}
+                                                            </td>
+
+                                                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                                                                <div className="inline-flex items-center justify-end gap-2">
+                                                                    <Link
+                                                                        href={`/order/arrivals/${line.product_arrival_id}/slip`}
+                                                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition"
+                                                                        title="View A4 Arrival Slip"
+                                                                    >
+                                                                        <FileText className="w-3.5 h-3.5" />
+                                                                        Slip
+                                                                    </Link>
+                                                                    <AppButton
+                                                                        variant={line.remaining_qty > 0 ? 'primary' : 'outline'}
+                                                                        size="sm"
+                                                                        leftIcon={<Link2 className="w-3.5 h-3.5" />}
+                                                                        onClick={() => setMappingArrivalLineId(line.id)}
+                                                                    >
+                                                                        {line.remaining_qty > 0 ? 'Map to Orders' : 'View Mappings'}
+                                                                    </AppButton>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </React.Fragment>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <PaginationBar
+                                page={arrivalPage}
+                                totalItems={sortedArrivalLines.length}
+                                onPageChange={setArrivalPage}
+                            />
                         </div>
                     </div>
                 )}
@@ -1203,8 +1603,17 @@ export default function ArrivalList({
                               {/* Drawer Header */}
                               <div className="px-5 py-4 border-b border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-start justify-between gap-3">
                                   <div className="min-w-0">
-                                      <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                                          {activeArrivalLine.arrival_number} · {activeArrivalLine.supplier_name}
+                                      <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
+                                          <Link
+                                              href={`/order/arrivals/${activeArrivalLine.product_arrival_id}/slip`}
+                                              className="hover:underline inline-flex items-center gap-1"
+                                              title="View A4 Arrival Slip"
+                                          >
+                                              <FileText className="w-3 h-3" />
+                                              {activeArrivalLine.arrival_number}
+                                          </Link>
+                                          <span>·</span>
+                                          <span>{activeArrivalLine.supplier_name}</span>
                                       </div>
                                       <h2 className="text-base font-bold text-slate-900 dark:text-white truncate mt-0.5">
                                           {activeArrivalLine.odoo_reference && `[${activeArrivalLine.odoo_reference}] `}
@@ -1302,7 +1711,7 @@ export default function ArrivalList({
                                                               {m.product_detail ? ` · Detail: ${m.product_detail}` : ''}
                                                           </div>
                                                       </div>
-                                                      {m.can_unmap && (
+                                                      {m.can_unmap ? (
                                                           <AppButton
                                                               variant="outline"
                                                               size="sm"
@@ -1310,6 +1719,16 @@ export default function ArrivalList({
                                                               onClick={() => handleUnmap(m.id)}
                                                           >
                                                               {unmappingId === m.id ? '...' : 'Remove'}
+                                                          </AppButton>
+                                                      ) : (
+                                                          <AppButton
+                                                              variant="outline"
+                                                              size="sm"
+                                                              disabled
+                                                              leftIcon={<Lock className="w-3 h-3" />}
+                                                              title="Cannot remove mapping after order is closed or transferred"
+                                                          >
+                                                              Closed
                                                           </AppButton>
                                                       )}
                                                   </div>

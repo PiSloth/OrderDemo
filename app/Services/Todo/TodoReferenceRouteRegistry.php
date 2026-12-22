@@ -70,7 +70,7 @@ class TodoReferenceRouteRegistry
         if ($targetStatusId === 6 || ($targetStatusId === 0 && $orderStatusId === 5)) {
             $spoId = $order->lines->first(fn ($l) => !empty($l->supplier_purchase_order_id))?->supplier_purchase_order_id;
             return $spoId
-                ? "/order/purchases/spo/{$spoId}{$query}"
+                ? "/order/arrivals/spo/{$spoId}/slip{$query}"
                 : ($todoId ? "/order/arrivals?tab=issued&todo_id={$todoId}" : '/order/arrivals?tab=issued');
         }
 

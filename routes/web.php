@@ -223,10 +223,10 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::post('/purchases/orders/{order}/request', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'requestOrder'])->name('orders.purchases.request_order');
     Route::get('/purchases/supplier/{supplier}', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'showSupplier'])->name('orders.purchases.supplier');
     Route::post('/purchases/supplier/{supplier}/apply', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'applyOrder'])->name('orders.purchases.apply');
-    Route::get('/purchases/spo/{spo}', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'showSpo'])->name('orders.purchases.spo.show');
-    Route::post('/purchases/spo/{spo}/receive', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'receiveSpo'])->name('orders.purchases.spo.receive');
+    Route::get('/purchases/spo/{spo}', [\App\Http\Controllers\Order\OrderArrivalController::class, 'showSpoSlip'])->name('orders.purchases.spo.show');
     Route::get('/arrivals', [\App\Http\Controllers\Order\OrderArrivalController::class, 'index'])->name('orders.arrivals.index');
     Route::get('/arrivals/spo/{spo}/slip', [\App\Http\Controllers\Order\OrderArrivalController::class, 'showSpoSlip'])->name('orders.arrivals.spo.slip');
+    Route::get('/arrivals/{arrival}/slip', [\App\Http\Controllers\Order\OrderArrivalController::class, 'showArrivalSlip'])->name('orders.arrivals.slip');
     Route::post('/arrivals', [\App\Http\Controllers\Order\OrderArrivalController::class, 'store'])->name('orders.arrivals.store');
     Route::get('/arrivals/lines/{arrivalLine}/eligible-orders', [\App\Http\Controllers\Order\OrderArrivalController::class, 'eligibleOrderLines'])->name('orders.arrivals.eligible_orders');
     Route::post('/arrivals/lines/{arrivalLine}/map', [\App\Http\Controllers\Order\OrderArrivalController::class, 'mapToOrderLine'])->name('orders.arrivals.map');

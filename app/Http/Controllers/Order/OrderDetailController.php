@@ -73,6 +73,8 @@ class OrderDetailController extends Controller
             'childOrders:id,parent_order_id,status_id,is_scheduled,scheduled_for,backorder_reason,qty,created_at',
             'childOrders.status:id,name',
             'lines.product:id,source_product_key,odoo_reference,product_name,item_name,length,image_path,details,category,gold_type',
+            'lines.supplierPurchaseOrder:id,spo_number,status,expected_arrival_date',
+            'lines.arrivalMappings.arrivalLine.arrival:id,arrival_number,arrival_date',
             'lines.qtyHistories.changedBy:id,name',
             'lines.qtyHistories.approvedBy:id,name',
             'histories.user:id,name',

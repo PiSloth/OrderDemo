@@ -75,6 +75,11 @@ class OrderLine extends Model
         return $this->belongsTo(SupplierPurchaseOrder::class, 'supplier_purchase_order_id');
     }
 
+    public function arrivalMappings(): HasMany
+    {
+        return $this->hasMany(ProductArrivalOrderMapping::class, 'order_line_id');
+    }
+
     /**
      * Effective active quantity across stages.
      */

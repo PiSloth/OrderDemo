@@ -18,6 +18,8 @@ import {
     CalendarClock,
     CheckCircle2,
     Clock,
+    FileCheck2,
+    FileText,
     Flag,
     GitBranch,
     History,
@@ -513,7 +515,7 @@ export default function OrderDetail({
             const firstSpoId = (order.lines || []).find((l) => l.supplier_purchase_order?.id)
                 ?.supplier_purchase_order?.id;
             const targetUrl = firstSpoId
-                ? `/order/purchases/spo/${firstSpoId}`
+                ? `/order/arrivals/spo/${firstSpoId}/slip`
                 : '/order/arrivals?tab=issued';
             return (
                 <AppButton
@@ -859,6 +861,67 @@ export default function OrderDetail({
                                 })()}
                         </div>
                     </div>
+
+                    {/* Linked Ordered Form (SPO) & Arrival Form (ARR) Slip Links */}
+                    {(() => {
+                        const spoMap = new Map();
+                        const arrMap = new Map();
+                        (order.lines || []).forEach((l) => {
+                            if (l.supplier_purchase_order?.id) {
+                                spoMap.set(l.supplier_purchase_order.id, l.supplier_purchase_order);
+                            }
+                            (l.arrival_mappings || []).forEach((m) => {
+                                const arr = m.arrival_line?.arrival;
+                                if (arr?.id) {
+                                    arrMap.set(arr.id, arr);
+                                }
+                            });
+                        });
+                        const linkedSpos = Array.from(spoMap.values());
+                        const linkedArrivals = Array.from(arrMap.values());
+                        if (linkedSpos.length === 0 && linkedArrivals.length === 0) return null;
+
+                        return (
+                            <div className="mt-4 pt-3.5 border-t border-stone-200/80 dark:border-slate-800 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
+                                {linkedSpos.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                            Ordered Form:
+                                        </span>
+                                        {linkedSpos.map((spo) => (
+                                            <Link
+                                                key={spo.id}
+                                                href={`/order/arrivals/spo/${spo.id}/slip`}
+                                                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-bold hover:bg-indigo-100 dark:hover:bg-indigo-950/70 transition"
+                                                title="Open A4 Order Slip"
+                                            >
+                                                <FileCheck2 className="w-3 h-3" />
+                                                {spo.spo_number}
+                                            </Link>
+                                        ))}
+                                    </div>
+                                )}
+                                {linkedArrivals.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                            Arrival Form:
+                                        </span>
+                                        {linkedArrivals.map((arr) => (
+                                            <Link
+                                                key={arr.id}
+                                                href={`/order/arrivals/${arr.id}/slip`}
+                                                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold hover:bg-emerald-100 dark:hover:bg-emerald-950/70 transition"
+                                                title="Open A4 Arrival Slip"
+                                            >
+                                                <FileText className="w-3 h-3" />
+                                                {arr.arrival_number}
+                                            </Link>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })()}
                 </div>
 
                 {/* Quote-Style Order Creator Note */}
@@ -1213,6 +1276,27 @@ export default function OrderDetail({
                                                 </td>
                                                 <td className="px-2 py-3 text-center">
                                                     {renderEditableNumber('arrived_qty', line.arrived_qty)}
+                                                    {Array.isArray(line.arrival_mappings) && line.arrival_mappings.length > 0 && (
+                                                        <div className="mt-1 flex flex-col items-center gap-0.5">
+                                                            {Array.from(
+                                                                new Map(
+                                                                    line.arrival_mappings
+                                                                        .map((m) => m.arrival_line?.arrival)
+                                                                        .filter((a) => a?.id)
+                                                                        .map((a) => [a.id, a])
+                                                                ).values()
+                                                            ).map((arr) => (
+                                                                <Link
+                                                                    key={arr.id}
+                                                                    href={`/order/arrivals/${arr.id}/slip`}
+                                                                    className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
+                                                                    title="View A4 Arrival Slip"
+                                                                >
+                                                                    {arr.arrival_number}
+                                                                </Link>
+                                                            ))}
+                                                        </div>
+                                                    )}
                                                 </td>
                                                 <td className="px-2 py-3 text-center">
                                                     {renderEditableNumber('return_qty', line.return_qty)}
@@ -1238,8 +1322,9 @@ export default function OrderDetail({
                                                                 ) : null}
                                                                 {line.supplier_purchase_order?.spo_number && (
                                                                     <Link
-                                                                        href={`/order/purchases/spo/${line.supplier_purchase_order.id}`}
+                                                                        href={`/order/arrivals/spo/${line.supplier_purchase_order.id}/slip`}
                                                                         className="block text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline mt-0.5"
+                                                                        title="View A4 Order Slip"
                                                                     >
                                                                         {line.supplier_purchase_order.spo_number}
                                                                     </Link>
