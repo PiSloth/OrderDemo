@@ -65,6 +65,7 @@ class IndexingService
             $extractStarted = microtime(true);
             $extracted = $this->extractRevisionContent($document, $revision);
             $extractMs = (int) round((microtime(true) - $extractStarted) * 1000);
+            $this->logStage($revision, 'extract', 'completed', (int) ($extracted->pageCount ?? 0), $extractStarted);
 
             $encodingMeta = $extracted->extractionMetadata;
             if ($encodingMeta === []) {
@@ -79,10 +80,12 @@ class IndexingService
             }
 
             // 2. Structure-aware chunking with cross-page traceability & section_path metadata
+            $chunkStarted = microtime(true);
             $chunks = $this->chunkingService->chunk($extracted, (string) $document->title);
             if ($chunks === []) {
                 throw new RuntimeException('No indexable text chunks could be created from this document.');
             }
+            $this->logStage($revision, 'chunk', 'completed', count($chunks), $chunkStarted);
 
             // 3. Dimension-safe hash reuse (provider + model + dimensions verified) + batched embedding
             $chunkHashes = array_values(array_unique(array_map(static fn ($c): string => $c->contentHash, $chunks)));
@@ -149,6 +152,7 @@ class IndexingService
             }
             $embedMs = (int) round((microtime(true) - $embedStarted) * 1000);
             $reusedCount = count($reusedIndices);
+            $this->logStage($revision, 'embed', 'completed', $embeddedCount, $embedStarted);
 
             // Strict validation before DB commit / revision activation
             if (count($vectors) !== count($chunks)) {
@@ -191,6 +195,7 @@ class IndexingService
                 'encoding_warnings' => $encodingMeta['encoding_warnings'] ?? [],
                 'stripped_header_footer_lines' => (int) ($encodingMeta['stripped_header_footer_lines'] ?? 0),
                 'headings_detected' => (int) ($encodingMeta['headings_detected'] ?? 0),
+                'extractor' => (string) ($encodingMeta['extractor'] ?? 'default'),
                 'activated_at' => $activatedAt->toISOString(),
             ];
 
@@ -288,6 +293,59 @@ class IndexingService
                 'exception' => $e::class,
             ]);
         }
+    }
+
+    /**
+     * Safely mark a revision as failed and clean up only THAT revision's partial chunks/embeddings.
+     * NEVER modifies `company_documents.active_indexed_revision_id` so prior working revisions stay live.
+     */
+    public function markRevisionFailed(
+        CompanyDocumentRevision $revision,
+        string $errorMessage,
+        ?float $startedAt = null
+    ): void {
+        CompanyDocumentEmbedding::where('company_document_revision_id', $revision->id)->delete();
+        CompanyDocumentChunk::where('company_document_revision_id', $revision->id)->delete();
+
+        $safeError = mb_substr(trim($errorMessage) !== '' ? trim($errorMessage) : 'Indexing failed unexpectedly.', 0, 500);
+
+        $revision->forceFill([
+            'indexing_status' => CompanyDocumentRevision::INDEXING_FAILED,
+            'indexing_error' => $safeError,
+        ])->save();
+
+        $this->logStage(
+            $revision,
+            'index',
+            'failed',
+            0,
+            $startedAt ?? microtime(true),
+            $safeError
+        );
+    }
+
+    /**
+     * Automatically recover revisions stuck in `processing` beyond the configured timeout threshold
+     * (e.g., after a PHP fatal OOM, SIGKILL, or queue worker crash).
+     */
+    public function markStaleProcessingAsFailed(?int $staleMinutes = null): int
+    {
+        $minutes = max(1, $staleMinutes ?? (int) config('document_intelligence.indexing.stale_processing_minutes', 10));
+        $cutoff = now()->subMinutes($minutes);
+
+        $staleRevisions = CompanyDocumentRevision::query()
+            ->where('indexing_status', CompanyDocumentRevision::INDEXING_PROCESSING)
+            ->where('updated_at', '<', $cutoff)
+            ->get();
+
+        foreach ($staleRevisions as $rev) {
+            $this->markRevisionFailed(
+                $rev,
+                "Indexing timed out or worker terminated unexpectedly after exceeding {$minutes} minutes. Please re-index."
+            );
+        }
+
+        return $staleRevisions->count();
     }
 
     protected function extractRevisionContent(CompanyDocument $document, CompanyDocumentRevision $revision): ExtractedDocument

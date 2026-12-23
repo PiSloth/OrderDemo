@@ -38,7 +38,7 @@ return [
             'driver' => 'database',
             'table' => 'jobs',
             'queue' => 'default',
-            'retry_after' => (int) env('QUEUE_DATABASE_RETRY_AFTER', 240),
+            'retry_after' => (int) env('QUEUE_DATABASE_RETRY_AFTER', 360),
             'after_commit' => false,
         ],
 

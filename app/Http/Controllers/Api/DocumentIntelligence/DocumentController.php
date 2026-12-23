@@ -55,6 +55,13 @@ class DocumentController extends Controller
     {
         $user = $request->user();
 
+        // Auto-recover any orphaned revisions stuck in `processing` beyond timeout (e.g., worker crash/OOM)
+        try {
+            app(\App\DocumentIntelligence\Ingestion\IndexingService::class)->markStaleProcessingAsFailed();
+        } catch (\Throwable) {
+            // Non-blocking status check
+        }
+
         // 1. All viewable AI-enabled file-based CompanyDocuments
         $docQuery = CompanyDocument::query()
             ->with([

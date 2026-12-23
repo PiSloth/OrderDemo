@@ -7,6 +7,7 @@ use App\DocumentIntelligence\Assistant\DocumentAssistant;
 use App\DocumentIntelligence\Documents\DocumentService;
 use App\DocumentIntelligence\Documents\DocumentVersionService;
 use App\DocumentIntelligence\Ingestion\IndexingService;
+use App\DocumentIntelligence\Jobs\ProcessDocumentVersionJob;
 use App\DocumentIntelligence\Retrieval\HybridSearchService;
 use App\Models\Branch;
 use App\Models\CompanyDocument;
@@ -14,6 +15,7 @@ use App\Models\CompanyDocumentRevision;
 use App\Models\Department;
 use App\Models\DocumentIntelligence\CompanyDocumentChunk;
 use App\Models\DocumentIntelligence\CompanyDocumentEmbedding;
+use App\Models\DocumentIntelligence\CompanyDocumentProcessingLog;
 use App\Models\Position;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -371,5 +373,104 @@ class DocumentIndexingScalabilityTest extends TestCase
         $hits = app(HybridSearchService::class)->search($user, 'CCTV access request ဘယ်လိုလုပ်ရမလဲ?');
         $this->assertNotEmpty($hits);
         $this->assertSame($doc->uuid, $hits[0]->document->uuid);
+    }
+
+    /**
+     * Reliability: ProcessDocumentVersionJob::failed() and stale-processing recovery
+     * ensure revisions NEVER stay stuck in `processing` forever and preserve v1 live search.
+     */
+    public function test_job_failed_hook_and_stale_recovery_preserve_active_v1_and_log_granular_stages(): void
+    {
+        Http::fake([
+            'https://api.openai.com/v1/embeddings' => Http::response([
+                'data' => [['index' => 0, 'embedding' => [0.5, 0.5, 0.0, 0.0]]],
+            ], 200),
+        ]);
+
+        $user = $this->createUser();
+        $docService = app(DocumentService::class);
+        $versionService = app(DocumentVersionService::class);
+
+        // 1. Index v1 and verify granular stage logs
+        $doc = $docService->createFileDocument($user, [
+            'title' => 'Department Policy 56p',
+            'department_id' => $user->department_id,
+            'status' => CompanyDocument::STATUS_APPROVED,
+            'visibility' => CompanyDocument::VISIBILITY_COMPANY,
+            'ai_enabled' => true,
+        ], UploadedFile::fake()->createWithContent('policy_v1.txt', '# Policy\nVersion 1 live content.'), true);
+
+        $doc->refresh();
+        $v1 = $doc->currentRevision;
+        $this->assertSame($v1->id, $doc->active_indexed_revision_id);
+
+        $stages = CompanyDocumentProcessingLog::query()
+            ->where('company_document_revision_id', $v1->id)
+            ->where('status', 'completed')
+            ->pluck('stage')
+            ->all();
+        $this->assertContains('extract', $stages);
+        $this->assertContains('chunk', $stages);
+        $this->assertContains('embed', $stages);
+        $this->assertContains('index', $stages);
+
+        // 2. Simulate v2 crashing mid-processing via ProcessDocumentVersionJob::failed()
+        $v2 = $versionService->uploadNewVersion(
+            document: $doc,
+            file: UploadedFile::fake()->createWithContent('policy_v2.txt', 'Partial v2 content'),
+            actor: $user,
+            status: CompanyDocument::STATUS_APPROVED,
+            dispatchIndexing: false,
+        );
+        $v2->forceFill(['indexing_status' => CompanyDocumentRevision::INDEXING_PROCESSING])->save();
+
+        (new ProcessDocumentVersionJob($v2->id))->failed(new \RuntimeException('Allowed memory size exhausted'));
+
+        $v2->refresh();
+        $doc->refresh();
+        $this->assertSame(CompanyDocumentRevision::INDEXING_FAILED, $v2->indexing_status);
+        $this->assertStringContainsString('Allowed memory size exhausted', (string) $v2->indexing_error);
+        $this->assertSame($v1->id, $doc->active_indexed_revision_id);
+
+        // 3. Create v3 and v4 first, then backdate v3 to simulate stuck in `processing` for 45 min vs v4 fresh (1 min old)
+        $v3 = $versionService->uploadNewVersion(
+            document: $doc,
+            file: UploadedFile::fake()->createWithContent('policy_v3.txt', 'Stale v3 content'),
+            actor: $user,
+            status: CompanyDocument::STATUS_APPROVED,
+            dispatchIndexing: false,
+        );
+        $v4 = $versionService->uploadNewVersion(
+            document: $doc,
+            file: UploadedFile::fake()->createWithContent('policy_v4.txt', 'Fresh v4 content'),
+            actor: $user,
+            status: CompanyDocument::STATUS_APPROVED,
+            dispatchIndexing: false,
+        );
+
+        \Illuminate\Support\Facades\DB::table('company_document_revisions')
+            ->where('id', $v3->id)
+            ->update([
+                'indexing_status' => CompanyDocumentRevision::INDEXING_PROCESSING,
+                'updated_at' => now()->subMinutes(45),
+            ]);
+
+        \Illuminate\Support\Facades\DB::table('company_document_revisions')
+            ->where('id', $v4->id)
+            ->update([
+                'indexing_status' => CompanyDocumentRevision::INDEXING_PROCESSING,
+                'updated_at' => now()->subMinute(),
+            ]);
+
+        $recovered = app(IndexingService::class)->markStaleProcessingAsFailed(10);
+        $this->assertSame(1, $recovered);
+
+        $v3->refresh();
+        $v4->refresh();
+        $doc->refresh();
+        $this->assertSame(CompanyDocumentRevision::INDEXING_FAILED, $v3->indexing_status);
+        $this->assertStringContainsString('timed out', (string) $v3->indexing_error);
+        $this->assertSame(CompanyDocumentRevision::INDEXING_PROCESSING, $v4->indexing_status);
+        $this->assertSame($v1->id, $doc->active_indexed_revision_id);
     }
 }

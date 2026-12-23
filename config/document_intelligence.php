@@ -75,5 +75,10 @@ return [
         'strip_repeating_headers_footers' => filter_var(env('DI_INDEXING_STRIP_HEADERS', true), FILTER_VALIDATE_BOOL),
         'header_footer_min_page_ratio' => (float) env('DI_INDEXING_HEADER_RATIO', 0.5),
         'llm_classification_enabled' => filter_var(env('DI_INDEXING_LLM_CLASSIFY_ENABLED', false), FILTER_VALIDATE_BOOL),
+        'prefer_pdftotext' => filter_var(env('DI_INDEXING_PREFER_PDFTOTEXT', true), FILTER_VALIDATE_BOOL),
+        'pdftotext_binary' => env('DI_PDFTOTEXT_BINARY', 'pdftotext'),
+        'pdftotext_timeout' => (int) env('DI_PDFTOTEXT_TIMEOUT', 60),
+        'memory_limit' => env('DI_INDEXING_MEMORY_LIMIT', '512M'),
+        'stale_processing_minutes' => (int) env('DI_INDEXING_STALE_MINUTES', 10),
     ],
 ];

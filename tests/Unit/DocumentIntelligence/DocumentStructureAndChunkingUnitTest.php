@@ -6,6 +6,7 @@ use App\DocumentIntelligence\DTOs\ExtractedDocument;
 use App\DocumentIntelligence\DTOs\ExtractedPage;
 use App\DocumentIntelligence\Ingestion\ChunkingService;
 use App\DocumentIntelligence\Ingestion\DocumentStructureAnalyzer;
+use App\DocumentIntelligence\Ingestion\Extractors\PdfExtractor;
 use App\DocumentIntelligence\Ingestion\MyanmarTextEncodingService;
 use App\DocumentIntelligence\Ingestion\Providers\OpenAIEmbeddingProvider;
 use Illuminate\Http\Client\Request as HttpClientRequest;
@@ -223,5 +224,27 @@ class DocumentStructureAndChunkingUnitTest extends TestCase
             0 => 'chunk one',
             1 => 'chunk two',
         ]);
+    }
+
+    public function test_pdf_extractor_splits_pdftotext_formfeed_pages_and_falls_back_when_binary_missing(): void
+    {
+        $extractor = new PdfExtractor;
+
+        $sampleOutput = "Page One Header\nIntro text\fPage Two Header\nPolicy rule\fPage Three Header\nFinal clause\f";
+        $pages = $extractor->splitPdftotextOutput($sampleOutput);
+
+        $this->assertCount(3, $pages);
+        $this->assertSame(1, $pages[0]['page_number']);
+        $this->assertStringContainsString('Intro text', $pages[0]['text']);
+        $this->assertSame(2, $pages[1]['page_number']);
+        $this->assertStringContainsString('Policy rule', $pages[1]['text']);
+        $this->assertSame(3, $pages[2]['page_number']);
+        $this->assertStringContainsString('Final clause', $pages[2]['text']);
+
+        // Confirm missing binary returns null cleanly so Smalot\PdfParser fallback kicks in
+        config()->set('document_intelligence.indexing.pdftotext_binary', 'nonexistent_pdftotext_binary_xyz');
+        $ref = new \ReflectionMethod(PdfExtractor::class, 'extractRawPagesViaPdftotext');
+        $ref->setAccessible(true);
+        $this->assertNull($ref->invoke($extractor, __FILE__));
     }
 }
