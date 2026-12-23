@@ -111,6 +111,31 @@ export default function Show({
     const [newGrantId, setNewGrantId] = useState('');
     const [reauthState, setReauthState] = useState(null);
 
+    const backToDriveUrl = (() => {
+        if (typeof window !== 'undefined') {
+            const sp = new URLSearchParams(window.location.search);
+            const fromSection = sp.get('from_section');
+            const fromFolder = sp.get('from_folder');
+            if (fromSection || fromFolder) {
+                const p = new URLSearchParams();
+                if (fromSection && fromSection !== 'drive') p.set('section', fromSection);
+                if (fromFolder) p.set('folder', fromFolder);
+                const qs = p.toString();
+                return qs ? `/document-intelligence?${qs}` : '/document-intelligence';
+            }
+        }
+        if (doc?.folder?.id) {
+            return `/document-intelligence?folder=${doc.folder.id}`;
+        }
+        if (typeof window !== 'undefined') {
+            try {
+                const saved = window.sessionStorage.getItem('di_last_drive_url');
+                if (saved && saved.startsWith('/document-intelligence')) return saved;
+            } catch {}
+        }
+        return '/document-intelligence';
+    })();
+
     useDriveContentProtection({
         canPrint: doc?.can?.print !== false,
         canCopy: doc?.can?.copy !== false,
@@ -268,7 +293,7 @@ export default function Show({
                             setOnlyOfficeReloadKey((k) => k + 1);
                             loadDoc();
                         }}
-                        onCancel={() => router.visit('/document-intelligence')}
+                        onCancel={() => router.visit(backToDriveUrl)}
                     />
                 </AppLayout>
             );
@@ -412,7 +437,7 @@ export default function Show({
                     <header className="shrink-0 border-b border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
                             <Link
-                                href="/document-intelligence"
+                                href={backToDriveUrl}
                                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-stone-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
                                 title="Back to STT Drive"
                             >
@@ -851,7 +876,7 @@ export default function Show({
                                         setOnlyOfficeReloadKey((k) => k + 1);
                                     }
                                 }}
-                                onDocDeleted={() => router.visit('/document-intelligence')}
+                                onDocDeleted={() => router.visit(backToDriveUrl)}
                                 onFolderCreated={(created) => setFolders((prev) => [...prev, created])}
                             />
                         )}
@@ -941,7 +966,7 @@ export default function Show({
             header={
                 <div className="flex items-center gap-3 min-w-0">
                     <Link
-                        href="/document-intelligence"
+                        href={backToDriveUrl}
                         className="rounded-lg border border-stone-200 dark:border-slate-800 p-1.5 text-slate-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800"
                     >
                         <ArrowLeft className="h-4 w-4" />
@@ -967,7 +992,7 @@ export default function Show({
                                 try {
                                     await axios.delete(`/api/v1/di/documents/${doc.uuid}`);
                                     toast.success('File moved to Bin.');
-                                    router.visit('/document-intelligence');
+                                    router.visit(backToDriveUrl);
                                 } catch (err) {
                                     toast.error(err?.response?.data?.message || 'Unable to move file to Bin.');
                                 }

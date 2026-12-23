@@ -182,6 +182,31 @@ export default function SheetEditor({
     const [onlyOfficeReloadKey, setOnlyOfficeReloadKey] = useState(0);
     const [reauthState, setReauthState] = useState(null);
 
+    const backToDriveUrl = (() => {
+        if (typeof window !== 'undefined') {
+            const sp = new URLSearchParams(window.location.search);
+            const fromSection = sp.get('from_section');
+            const fromFolder = sp.get('from_folder');
+            if (fromSection || fromFolder) {
+                const p = new URLSearchParams();
+                if (fromSection && fromSection !== 'drive') p.set('section', fromSection);
+                if (fromFolder) p.set('folder', fromFolder);
+                const qs = p.toString();
+                return qs ? `/document-intelligence?${qs}` : '/document-intelligence';
+            }
+        }
+        if (sheetData?.folder?.id) {
+            return `/document-intelligence?folder=${sheetData.folder.id}`;
+        }
+        if (typeof window !== 'undefined') {
+            try {
+                const saved = window.sessionStorage.getItem('di_last_drive_url');
+                if (saved && saved.startsWith('/document-intelligence')) return saved;
+            } catch {}
+        }
+        return '/document-intelligence';
+    })();
+
     const containerRef = useRef(null);
     const univerRef = useRef(null);
     const univerApiRef = useRef(null);
@@ -676,7 +701,7 @@ export default function SheetEditor({
             <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-stone-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2">
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <Link
-                        href="/document-intelligence"
+                        href={backToDriveUrl}
                         className="rounded-lg p-1.5 text-slate-500 hover:bg-stone-100 dark:hover:bg-slate-800"
                         title="Back to STT Drive"
                     >
@@ -909,7 +934,7 @@ export default function SheetEditor({
                                 setOnlyOfficeReloadKey((k) => k + 1);
                             }
                         }}
-                        onSheetDeleted={() => router.visit('/document-intelligence')}
+                        onSheetDeleted={() => router.visit(backToDriveUrl)}
                         onFolderCreated={(created) => setFolders((prev) => [...prev, created])}
                     />
                 )}
@@ -1103,7 +1128,7 @@ export default function SheetEditor({
                     setOnlyOfficeReloadKey((k) => k + 1);
                     loadSheet();
                 }}
-                onCancel={() => router.visit('/document-intelligence')}
+                onCancel={() => router.visit(backToDriveUrl)}
             />
         </div>
     );

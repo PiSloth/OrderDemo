@@ -798,7 +798,7 @@ XML;
 
                     CompanyDocument::withoutSyncingToSearch(function () use ($doc, $user): void {
                         $doc->forceFill(['updated_by' => $user->id])->save();
-                        $doc->delete();
+                        $doc->forceDelete();
                     });
                 }
 

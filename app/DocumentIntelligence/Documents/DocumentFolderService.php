@@ -46,6 +46,10 @@ class DocumentFolderService
                 return false;
             }
 
+            if ($scope === 'drive') {
+                return $this->resolver->effectiveGeneralAccess($folder) === DrivePermissionResolver::GENERAL_ORGANIZATION;
+            }
+
             if ($scope === 'my_department') {
                 return $userDeptId !== null && (int) ($folder->department_id ?? 0) === $userDeptId;
             }

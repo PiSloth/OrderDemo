@@ -45,6 +45,7 @@ class DocumentIntelligencePageController extends Controller
                 'id' => (int) $user->department->id,
                 'name' => (string) $user->department->name,
             ] : null,
+            'initialSection' => $request->string('section')->toString() ?: 'drive',
             'initialFolderId' => $request->integer('folder') ?: null,
             'canUpload' => $canUpload,
             'isManager' => $isManager,

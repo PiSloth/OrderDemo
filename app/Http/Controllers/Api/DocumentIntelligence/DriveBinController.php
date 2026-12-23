@@ -27,7 +27,8 @@ class DriveBinController extends Controller
         $search = trim((string) $request->input('search', ''));
 
         $files = CompanyDocument::onlyTrashed()
-            ->with(['owner:id,name', 'department:id,name', 'currentRevision'])
+            ->where('source_type', CompanyDocument::SOURCE_FILE)
+            ->with(['owner:id,name,department_id', 'owner.department:id,name', 'department:id,name', 'currentRevision'])
             ->when($search !== '', fn ($q) => $q->where('title', 'like', "%{$search}%"))
             ->orderByDesc('deleted_at')
             ->get()
@@ -38,12 +39,13 @@ class DriveBinController extends Controller
                 'extension' => $doc->currentRevision?->file_extension ?: 'file',
                 'file_size_bytes' => $doc->currentRevision?->file_size_bytes,
                 'owner_name' => $doc->owner?->name ?? '—',
-                'department_name' => $doc->department?->name ?? '—',
+                'department_id' => $doc->department_id ?? $doc->owner?->department_id,
+                'department_name' => $doc->department?->name ?? $doc->owner?->department?->name ?? 'Unassigned / Organization',
                 'deleted_at' => $doc->deleted_at?->toISOString(),
             ]);
 
         $wordDocs = CompanyWordDocument::onlyTrashed()
-            ->with(['owner:id,name', 'department:id,name'])
+            ->with(['owner:id,name,department_id', 'owner.department:id,name', 'department:id,name'])
             ->when($search !== '', fn ($q) => $q->where('title', 'like', "%{$search}%"))
             ->orderByDesc('deleted_at')
             ->get()
@@ -54,12 +56,13 @@ class DriveBinController extends Controller
                 'extension' => 'docx',
                 'file_size_bytes' => null,
                 'owner_name' => $doc->owner?->name ?? '—',
-                'department_name' => $doc->department?->name ?? '—',
+                'department_id' => $doc->department_id ?? $doc->owner?->department_id,
+                'department_name' => $doc->department?->name ?? $doc->owner?->department?->name ?? 'Unassigned / Organization',
                 'deleted_at' => $doc->deleted_at?->toISOString(),
             ]);
 
         $sheets = CompanyKnowledgeSheet::onlyTrashed()
-            ->with(['owner:id,name', 'department:id,name'])
+            ->with(['owner:id,name,department_id', 'owner.department:id,name', 'department:id,name'])
             ->when($search !== '', fn ($q) => $q->where('title', 'like', "%{$search}%"))
             ->orderByDesc('deleted_at')
             ->get()
@@ -70,7 +73,8 @@ class DriveBinController extends Controller
                 'extension' => 'xlsx',
                 'file_size_bytes' => null,
                 'owner_name' => $sheet->owner?->name ?? '—',
-                'department_name' => $sheet->department?->name ?? '—',
+                'department_id' => $sheet->department_id ?? $sheet->owner?->department_id,
+                'department_name' => $sheet->department?->name ?? $sheet->owner?->department?->name ?? 'Unassigned / Organization',
                 'deleted_at' => $sheet->deleted_at?->toISOString(),
             ]);
 

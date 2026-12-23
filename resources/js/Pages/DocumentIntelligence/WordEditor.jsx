@@ -150,6 +150,31 @@ export default function WordEditor({
     const [onlyOfficeReloadKey, setOnlyOfficeReloadKey] = useState(0);
     const [reauthState, setReauthState] = useState(null);
 
+    const backToDriveUrl = (() => {
+        if (typeof window !== 'undefined') {
+            const sp = new URLSearchParams(window.location.search);
+            const fromSection = sp.get('from_section');
+            const fromFolder = sp.get('from_folder');
+            if (fromSection || fromFolder) {
+                const p = new URLSearchParams();
+                if (fromSection && fromSection !== 'drive') p.set('section', fromSection);
+                if (fromFolder) p.set('folder', fromFolder);
+                const qs = p.toString();
+                return qs ? `/document-intelligence?${qs}` : '/document-intelligence';
+            }
+        }
+        if (doc?.folder?.id) {
+            return `/document-intelligence?folder=${doc.folder.id}`;
+        }
+        if (typeof window !== 'undefined') {
+            try {
+                const saved = window.sessionStorage.getItem('di_last_drive_url');
+                if (saved && saved.startsWith('/document-intelligence')) return saved;
+            } catch {}
+        }
+        return '/document-intelligence';
+    })();
+
     const saveTimerRef = useRef(null);
     const titleRef = useRef('');
     const htmlRef = useRef('');
@@ -540,7 +565,7 @@ export default function WordEditor({
                 <header className="shrink-0 border-b border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 flex flex-wrap items-center justify-between gap-2 print:hidden">
                     <div className="flex items-center gap-2.5 min-w-0">
                         <Link
-                            href="/document-intelligence"
+                            href={backToDriveUrl}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-stone-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
                             title="Back to STT Drive"
                         >
@@ -1038,7 +1063,7 @@ export default function WordEditor({
                                     }
                                 }}
                                 onWordDeleted={() => {
-                                    window.location.href = '/document-intelligence';
+                                    window.location.href = backToDriveUrl;
                                 }}
                                 onFolderCreated={(newFolder) => {
                                     setFolders((prev) => [...prev, newFolder]);
@@ -1145,7 +1170,7 @@ export default function WordEditor({
                     loadDoc();
                 }}
                 onCancel={() => {
-                    window.location.href = '/document-intelligence';
+                    window.location.href = backToDriveUrl;
                 }}
             />
         </div>

@@ -178,37 +178,17 @@ class SheetPermissionService
         }
 
         if ($scope === 'drive') {
-            if ($this->documentPermissionService->isGlobalManager($user)) {
-                return $query;
-            }
-
             if ($folderId !== null) {
                 return $this->scopeViewable($query, $user);
             }
 
-            $partition = $this->resolver->partitionRemovalsForUser($user, DrivePermissionResolver::TYPE_SHEET);
+            // Company Drive root displays ONLY organization-level items (for all users, including admins)
+            $this->scopeViewable($query, $user);
 
-            $query->where(function (Builder $q) use ($userId, $departmentId) {
-                $q->where('company_knowledge_sheets.owner_id', $userId)
-                    ->orWhere('company_knowledge_sheets.created_by', $userId)
-                    ->orWhere('company_knowledge_sheets.visibility', CompanyKnowledgeSheet::VISIBILITY_COMPANY)
+            return $query->where(function (Builder $org) {
+                $org->where('company_knowledge_sheets.visibility', CompanyKnowledgeSheet::VISIBILITY_COMPANY)
                     ->orWhere('company_knowledge_sheets.general_access', CompanyKnowledgeSheet::GENERAL_ACCESS_ORGANIZATION);
-
-                if ($departmentId !== null) {
-                    $q->orWhere(function (Builder $d) use ($departmentId) {
-                        $d->where(function (Builder $dv) {
-                            $dv->where('company_knowledge_sheets.visibility', CompanyKnowledgeSheet::VISIBILITY_DEPARTMENT)
-                                ->orWhere('company_knowledge_sheets.general_access', CompanyKnowledgeSheet::GENERAL_ACCESS_DEPARTMENT);
-                        })->where('company_knowledge_sheets.department_id', $departmentId);
-                    });
-                }
             });
-
-            if ($partition['blocked_ids'] !== []) {
-                $query->whereNotIn('company_knowledge_sheets.id', $partition['blocked_ids']);
-            }
-
-            return $query;
         }
 
         return $this->scopeViewable($query, $user);

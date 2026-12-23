@@ -126,44 +126,18 @@ class DocumentPermissionService
         }
 
         if ($scope === 'drive') {
-            if ($this->isGlobalManager($user)) {
-                return $query;
-            }
-
-            // Inside an accessible folder, show all viewable files (including inherited ones)
+            // Inside an opened folder, show all viewable files (including inherited ones)
             if ($folderId !== null) {
                 return $this->scopeViewable($query, $user, false);
             }
 
-            $partition = $this->resolver->partitionRemovalsForUser($user, DrivePermissionResolver::TYPE_DOCUMENT);
+            // Company Drive root displays ONLY organization-level items (for all users, including admins)
+            $this->scopeViewable($query, $user, false);
 
-            $query->where(function (Builder $q) use ($userId, $departmentId) {
-                $q->where('company_documents.owner_id', $userId)
-                    ->orWhere('company_documents.created_by', $userId)
-                    ->orWhere(function (Builder $pub) use ($departmentId) {
-                        $pub->whereIn('company_documents.status', [
-                            CompanyDocument::STATUS_APPROVED,
-                            CompanyDocument::STATUS_REVIEW,
-                        ])->where(function (Builder $vis) use ($departmentId) {
-                            $vis->where('company_documents.visibility', CompanyDocument::VISIBILITY_COMPANY)
-                                ->orWhere('company_documents.general_access', CompanyDocument::GENERAL_ACCESS_ORGANIZATION);
-                            if ($departmentId !== null) {
-                                $vis->orWhere(function (Builder $d) use ($departmentId) {
-                                    $d->where(function (Builder $dv) {
-                                        $dv->where('company_documents.visibility', CompanyDocument::VISIBILITY_DEPARTMENT)
-                                            ->orWhere('company_documents.general_access', CompanyDocument::GENERAL_ACCESS_DEPARTMENT);
-                                    })->where('company_documents.department_id', $departmentId);
-                                });
-                            }
-                        });
-                    });
+            return $query->where(function (Builder $org) {
+                $org->where('company_documents.visibility', CompanyDocument::VISIBILITY_COMPANY)
+                    ->orWhere('company_documents.general_access', CompanyDocument::GENERAL_ACCESS_ORGANIZATION);
             });
-
-            if ($partition['blocked_ids'] !== []) {
-                $query->whereNotIn('company_documents.id', $partition['blocked_ids']);
-            }
-
-            return $query;
         }
 
         return $this->scopeViewable($query, $user, false);

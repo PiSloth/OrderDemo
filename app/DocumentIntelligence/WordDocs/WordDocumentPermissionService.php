@@ -178,37 +178,17 @@ class WordDocumentPermissionService
         }
 
         if ($scope === 'drive') {
-            if ($this->documentPermissionService->isGlobalManager($user)) {
-                return $query;
-            }
-
             if ($folderId !== null) {
                 return $this->scopeViewable($query, $user);
             }
 
-            $partition = $this->resolver->partitionRemovalsForUser($user, DrivePermissionResolver::TYPE_WORD);
+            // Company Drive root displays ONLY organization-level items (for all users, including admins)
+            $this->scopeViewable($query, $user);
 
-            $query->where(function (Builder $q) use ($userId, $departmentId) {
-                $q->where('company_word_documents.owner_id', $userId)
-                    ->orWhere('company_word_documents.created_by', $userId)
-                    ->orWhere('company_word_documents.visibility', CompanyWordDocument::VISIBILITY_COMPANY)
+            return $query->where(function (Builder $org) {
+                $org->where('company_word_documents.visibility', CompanyWordDocument::VISIBILITY_COMPANY)
                     ->orWhere('company_word_documents.general_access', CompanyWordDocument::GENERAL_ACCESS_ORGANIZATION);
-
-                if ($departmentId !== null) {
-                    $q->orWhere(function (Builder $d) use ($departmentId) {
-                        $d->where(function (Builder $dv) {
-                            $dv->where('company_word_documents.visibility', CompanyWordDocument::VISIBILITY_DEPARTMENT)
-                                ->orWhere('company_word_documents.general_access', CompanyWordDocument::GENERAL_ACCESS_DEPARTMENT);
-                        })->where('company_word_documents.department_id', $departmentId);
-                    });
-                }
             });
-
-            if ($partition['blocked_ids'] !== []) {
-                $query->whereNotIn('company_word_documents.id', $partition['blocked_ids']);
-            }
-
-            return $query;
         }
 
         return $this->scopeViewable($query, $user);
