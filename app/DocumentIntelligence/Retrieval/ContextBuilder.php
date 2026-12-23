@@ -18,6 +18,7 @@ class ContextBuilder
         $usedTokens = 0;
         $blocks = [];
         $used = [];
+        $seqIndex = 1;
 
         foreach ($retrievedChunks as $item) {
             $chunkTokens = max(1, (int) $item->chunk->token_estimate) + 25;
@@ -25,20 +26,25 @@ class ContextBuilder
                 break;
             }
 
+            $normalizedItem = $item->sourceIndex === $seqIndex
+                ? $item
+                : $item->withSourceIndex($seqIndex);
+
             $metaParts = [
-                "Document: {$item->document->title}",
-                "Version: v{$item->revision->version}",
+                "Document: {$normalizedItem->document->title}",
+                "Version: v{$normalizedItem->revision->version}",
             ];
-            if ($item->chunk->page_number !== null) {
-                $metaParts[] = "Page: {$item->chunk->page_number}";
+            if ($normalizedItem->chunk->page_number !== null) {
+                $metaParts[] = "Page: {$normalizedItem->chunk->page_number}";
             }
-            if ($item->chunk->section_title !== null && trim($item->chunk->section_title) !== '') {
-                $metaParts[] = "Section: {$item->chunk->section_title}";
+            if ($normalizedItem->chunk->section_title !== null && trim($normalizedItem->chunk->section_title) !== '') {
+                $metaParts[] = "Section: {$normalizedItem->chunk->section_title}";
             }
 
-            $blocks[] = "[SOURCE {$item->sourceIndex}] (" . implode(' | ', $metaParts) . ")\n" . trim($item->chunk->content);
+            $blocks[] = "[SOURCE {$normalizedItem->sourceIndex}] (" . implode(' | ', $metaParts) . ")\n" . trim($normalizedItem->chunk->content);
             $usedTokens += $chunkTokens;
-            $used[] = $item;
+            $used[] = $normalizedItem;
+            $seqIndex++;
         }
 
         return [

@@ -5,7 +5,9 @@ namespace App\DocumentIntelligence\Assistant;
 use App\AI\DTOs\AIRequest;
 use App\AI\Services\AIService;
 use App\AI\Services\AIUsageService;
-use App\DocumentIntelligence\Contracts\VectorSearchInterface;
+use App\DocumentIntelligence\RAG\RagDiagnosticsService;
+use App\DocumentIntelligence\RAG\RagPipelineService;
+use App\DocumentIntelligence\RAG\ResponseValidatorService;
 use App\DocumentIntelligence\Retrieval\ContextBuilder;
 use App\Models\AI\AIConversation;
 use App\Models\AI\AIMessage;
@@ -18,15 +20,17 @@ class DocumentAssistant
     public const INSUFFICIENT_EVIDENCE_MESSAGE = 'The authorized company documents do not provide enough information to answer this question accurately. Please check with the relevant department or verify that the document is approved and indexed.';
 
     public function __construct(
-        protected VectorSearchInterface $searchService,
+        protected RagPipelineService $ragPipeline,
         protected ContextBuilder $contextBuilder,
-        protected CitationBuilder $citationBuilder,
+        protected ResponseValidatorService $responseValidator,
+        protected RagDiagnosticsService $diagnostics,
         protected AIService $aiService,
         protected AIUsageService $usageService,
     ) {}
 
     /**
-     * Execute permission-aware RAG question answering and return a grounded answer with validated citations.
+     * Execute the 6-stage permission-aware RAG pipeline and return a grounded answer
+     * with strictly validated citations, language consistency, and structured diagnostics.
      *
      * @param  array<string, mixed>  $filters  Optional document_uuid, department_id, category_id
      * @return array<string, mixed>
@@ -37,6 +41,8 @@ class DocumentAssistant
         ?string $conversationUuid = null,
         array $filters = []
     ): array {
+        $startedAt = microtime(true);
+        $requestId = (string) Str::uuid();
         $trimmedQuestion = trim($question);
 
         // Enforce strict per-user conversation ownership when continuing an existing thread
@@ -61,7 +67,7 @@ class DocumentAssistant
             ]);
         }
 
-        $userMessage = AIMessage::create([
+        AIMessage::create([
             'conversation_id' => $conversation->id,
             'role' => AIMessage::ROLE_USER,
             'content' => $trimmedQuestion,
@@ -69,44 +75,78 @@ class DocumentAssistant
             'metadata' => ['module' => 'document_intelligence'],
         ]);
 
-        // 1. Permission-filtered hybrid retrieval (approved, current, indexed documents only)
-        $topK = (int) config('document_intelligence.retrieval.top_k', 6);
-        $retrieved = $this->searchService->search($user, $trimmedQuestion, $filters, $topK);
+        // Stages 1–4: Query Understanding -> Permission-Scoped Hybrid Retrieval -> Reranking -> Evidence Gate
+        $pipeline = $this->ragPipeline->retrieveAndAssess($user, $trimmedQuestion, $filters);
+        $analysis = $pipeline['analysis'];
+        $retrieved = $pipeline['retrieved'];
+        $evidence = $pipeline['evidence'];
 
-        // 2. Insufficient evidence short-circuit — never fabricate answers or citations
-        if ($retrieved === []) {
+        // Stage 4 Short-Circuit: Insufficient evidence — never generate unrelated procedures or attach citations
+        if ($evidence->isInsufficient()) {
+            $abstentionText = $this->ragPipeline->languagePolicy()->insufficientEvidenceMessage(
+                $analysis->responseLanguage,
+                $analysis->mainEntity
+            );
+
+            $validation = $this->responseValidator->validate(
+                rawAnswer: $abstentionText,
+                analysis: $analysis,
+                evidence: $evidence,
+                usedChunks: [],
+            );
+
             $assistantMessage = AIMessage::create([
                 'conversation_id' => $conversation->id,
                 'role' => AIMessage::ROLE_ASSISTANT,
-                'content' => self::INSUFFICIENT_EVIDENCE_MESSAGE,
+                'content' => $validation->answer,
                 'status' => AIMessage::STATUS_COMPLETED,
                 'metadata' => [
                     'module' => 'document_intelligence',
                     'insufficient_evidence' => true,
+                    'evidence_status' => $evidence->status,
+                    'response_language' => $analysis->responseLanguage,
                     'sources' => [],
+                    'rag' => [
+                        'request_id' => $requestId,
+                        'detected_language' => $analysis->detectedLanguage,
+                        'intent' => $analysis->intent,
+                        'main_entity' => $analysis->mainEntity,
+                        'evidence_status' => $evidence->status,
+                    ],
                 ],
             ]);
 
             $conversation->forceFill(['last_message_at' => now()])->save();
+
+            $this->diagnostics->record(
+                requestId: $requestId,
+                entryPoint: 'document_assistant',
+                user: $user,
+                conversation: $conversation,
+                message: $assistantMessage,
+                analysis: $analysis,
+                retrievedCandidates: $retrieved,
+                evidence: $evidence,
+                validation: $validation,
+                finalCitations: [],
+                durationMs: (int) round((microtime(true) - $startedAt) * 1000),
+            );
 
             return [
                 'conversation_uuid' => $conversation->uuid,
                 'message_id' => $assistantMessage->id,
                 'answer' => $assistantMessage->content,
                 'insufficient_evidence' => true,
+                'evidence_status' => $evidence->status,
                 'citations' => [],
             ];
         }
 
-        // 3. Build bounded context from retrieved chunks
-        $built = $this->contextBuilder->build($retrieved);
+        // Stage 5: Build bounded context from accepted, reranked chunks & generate grounded answer
+        $built = $this->contextBuilder->build($evidence->acceptedChunks);
         $usedChunks = $built['used_chunks'];
 
-        $systemPrompt = 'You are the STT Company Document Intelligence Assistant. '
-            . 'Answer the employee\'s question using ONLY the provided [SOURCE N] excerpts from authorized company documents. '
-            . 'Cite sources inline using [SOURCE N] format (for example: [SOURCE 1]). '
-            . 'If the provided sources do not contain enough information to answer the question, explicitly say so and do not invent policies, numbers, or citations.';
-
+        $systemPrompt = $this->ragPipeline->buildGroundedSystemPrompt($analysis, $evidence);
         $prompt = "Authorized Document Excerpts:\n\n{$built['context']}\n\n"
             . "Employee Question: {$trimmedQuestion}";
 
@@ -116,18 +156,25 @@ class DocumentAssistant
             systemPrompt: $systemPrompt,
             maxOutputTokens: 1200,
             userIdentifier: 'user:' . $user->id,
+            requestId: $requestId,
         );
 
         $response = $this->aiService->generate($request);
 
-        // 4. Validate citations strictly against retrieved chunks
-        $citations = $this->citationBuilder->buildValidatedCitations($response->content, $usedChunks);
-        $citationArrays = array_map(static fn ($c): array => $c->toArray(), $citations);
+        // Stage 6: Validate language consistency, abstention detection, and strict source citations
+        $validation = $this->responseValidator->validate(
+            rawAnswer: $response->content,
+            analysis: $analysis,
+            evidence: $evidence,
+            usedChunks: $usedChunks,
+        );
+
+        $citationArrays = array_map(static fn ($c): array => $c->toArray(), $validation->citations);
 
         $assistantMessage = AIMessage::create([
             'conversation_id' => $conversation->id,
             'role' => AIMessage::ROLE_ASSISTANT,
-            'content' => trim($response->content),
+            'content' => $validation->answer,
             'provider_response_id' => $response->providerResponseId,
             'input_tokens' => $response->inputTokens,
             'output_tokens' => $response->outputTokens,
@@ -135,19 +182,46 @@ class DocumentAssistant
             'status' => AIMessage::STATUS_COMPLETED,
             'metadata' => [
                 'module' => 'document_intelligence',
-                'insufficient_evidence' => false,
+                'insufficient_evidence' => $validation->insufficientEvidence,
+                'evidence_status' => $validation->insufficientEvidence ? 'insufficient' : $evidence->status,
+                'response_language' => $analysis->responseLanguage,
                 'sources' => $citationArrays,
+                'rag' => [
+                    'request_id' => $requestId,
+                    'detected_language' => $analysis->detectedLanguage,
+                    'intent' => $analysis->intent,
+                    'main_entity' => $analysis->mainEntity,
+                    'evidence_status' => $validation->insufficientEvidence ? 'insufficient' : $evidence->status,
+                    'language_compliant' => $validation->languageCompliant,
+                ],
             ],
         ]);
 
         $conversation->forceFill(['last_message_at' => now()])->save();
         $this->usageService->recordSuccess($user, $conversation, $assistantMessage, $response);
 
+        $this->diagnostics->record(
+            requestId: $requestId,
+            entryPoint: 'document_assistant',
+            user: $user,
+            conversation: $conversation,
+            message: $assistantMessage,
+            analysis: $analysis,
+            retrievedCandidates: $retrieved,
+            evidence: $evidence,
+            validation: $validation,
+            finalCitations: $validation->citations,
+            durationMs: (int) round((microtime(true) - $startedAt) * 1000),
+            generationInputTokens: (int) ($response->inputTokens ?? 0),
+            generationOutputTokens: (int) ($response->outputTokens ?? 0),
+        );
+
         return [
             'conversation_uuid' => $conversation->uuid,
             'message_id' => $assistantMessage->id,
             'answer' => $assistantMessage->content,
-            'insufficient_evidence' => false,
+            'insufficient_evidence' => $validation->insufficientEvidence,
+            'evidence_status' => $validation->insufficientEvidence ? 'insufficient' : $evidence->status,
             'citations' => $citationArrays,
             'usage' => [
                 'input_tokens' => $response->inputTokens,

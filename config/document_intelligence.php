@@ -31,8 +31,25 @@ return [
 
     'retrieval' => [
         'top_k' => (int) env('DI_RETRIEVAL_TOP_K', 6),
+        'candidate_pool_size' => (int) env('DI_RETRIEVAL_CANDIDATE_POOL_SIZE', 12),
         'min_score_threshold' => (float) env('DI_RETRIEVAL_MIN_SCORE', 0.18),
         'max_context_tokens' => (int) env('DI_RETRIEVAL_MAX_CONTEXT_TOKENS', 3500),
+        'weights' => [
+            'semantic' => (float) env('DI_RETRIEVAL_WEIGHT_SEMANTIC', 0.55),
+            'keyword' => (float) env('DI_RETRIEVAL_WEIGHT_KEYWORD', 0.25),
+            'title' => (float) env('DI_RETRIEVAL_WEIGHT_TITLE', 0.20),
+            'fulltext_boost' => (float) env('DI_RETRIEVAL_FULLTEXT_BOOST', 0.15),
+        ],
+    ],
+
+    'rag' => [
+        'llm_rerank_enabled' => filter_var(env('DI_RAG_LLM_RERANK_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'rerank_min_score' => (float) env('DI_RAG_RERANK_MIN_SCORE', 0.55),
+        'partial_min_score' => (float) env('DI_RAG_PARTIAL_MIN_SCORE', 0.40),
+        'max_final_chunks' => (int) env('DI_RAG_MAX_FINAL_CHUNKS', 4),
+        'contact_match_penalty' => (float) env('DI_RAG_CONTACT_MATCH_PENALTY', 0.35),
+        'diagnostics_enabled' => filter_var(env('DI_RAG_DIAGNOSTICS_ENABLED', true), FILTER_VALIDATE_BOOL),
+        'diagnostics_log_query_preview' => filter_var(env('DI_RAG_DIAGNOSTICS_LOG_QUERY_PREVIEW', true), FILTER_VALIDATE_BOOL),
     ],
 
     'embeddings' => [

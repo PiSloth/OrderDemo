@@ -7,6 +7,9 @@ use App\AI\Analysis\Services\AIAnalysisOrchestrator;
 use App\AI\Exceptions\AIProviderException;
 use App\DocumentIntelligence\Assistant\CitationBuilder;
 use App\DocumentIntelligence\Contracts\VectorSearchInterface;
+use App\DocumentIntelligence\RAG\RagDiagnosticsService;
+use App\DocumentIntelligence\RAG\RagPipelineService;
+use App\DocumentIntelligence\RAG\ResponseValidatorService;
 use App\DocumentIntelligence\Retrieval\ContextBuilder;
 use App\Models\AI\AIConversation;
 use App\Models\AI\AIMessage;
@@ -33,6 +36,9 @@ class ConversationService
         protected VectorSearchInterface $vectorSearch,
         protected ContextBuilder $documentContextBuilder,
         protected CitationBuilder $citationBuilder,
+        protected RagPipelineService $ragPipeline,
+        protected ResponseValidatorService $ragResponseValidator,
+        protected RagDiagnosticsService $ragDiagnostics,
     ) {}
 
     public function listForUser(User $user, int $perPage = 20): LengthAwarePaginator
@@ -120,7 +126,7 @@ class ConversationService
 
         $businessContext = $this->businessMetrics->buildCompactContextForUser($user, (string) $userMessage->content);
         $analysisOutcome = $this->analysisOrchestrator->resolveAndRun($user, (string) $userMessage->content, $conversation);
-        $driveContext = $this->buildSttDriveContext($user, (string) $userMessage->content);
+        $driveContext = $this->buildSttDriveContext($user, (string) $userMessage->content, $analysisOutcome !== null);
         $combinedContext = trim(implode("\n\n", array_filter([
             $businessContext,
             $analysisOutcome['context_block'] ?? null,
@@ -167,30 +173,56 @@ class ConversationService
             throw $e;
         }
 
-        $assistantMessage = DB::transaction(function () use ($conversation, $aiResponse, $resolvedModel, $routing, $optimized, $analysisOutcome, $driveContext) {
+        $ragValidation = null;
+        $assistantMessage = DB::transaction(function () use ($conversation, $aiResponse, $resolvedModel, $routing, $optimized, $analysisOutcome, $driveContext, &$ragValidation) {
             $sources = [];
-            if (! empty($driveContext['used_chunks'])) {
-                $citations = $this->citationBuilder->buildValidatedCitations($aiResponse->content, $driveContext['used_chunks']);
-                $sources = array_map(static fn ($c) => $c->toArray(), $citations);
+            $finalContent = $aiResponse->content;
+            $ragMeta = null;
+
+            if (! empty($driveContext['rag_context'])) {
+                $ragCtx = $driveContext['rag_context'];
+                if (! empty($driveContext['used_chunks'])) {
+                    $ragValidation = $this->ragResponseValidator->validate(
+                        rawAnswer: $aiResponse->content,
+                        analysis: $ragCtx['analysis'],
+                        evidence: $ragCtx['evidence'],
+                        usedChunks: $driveContext['used_chunks'],
+                    );
+                    $finalContent = $ragValidation->answer;
+                    $sources = array_map(static fn ($c) => $c->toArray(), $ragValidation->citations);
+                    $ragMeta = [
+                        'evidence_status' => $ragValidation->insufficientEvidence ? 'insufficient' : $ragCtx['evidence']->status,
+                        'detected_language' => $ragCtx['analysis']->detectedLanguage,
+                        'response_language' => $ragCtx['analysis']->responseLanguage,
+                        'language_compliant' => $ragValidation->languageCompliant,
+                    ];
+                } else {
+                    $ragMeta = [
+                        'evidence_status' => $ragCtx['evidence']->status,
+                        'detected_language' => $ragCtx['analysis']->detectedLanguage,
+                        'response_language' => $ragCtx['analysis']->responseLanguage,
+                    ];
+                }
             }
 
             $message = AIMessage::create([
                 'conversation_id' => $conversation->id,
                 'role' => AIMessage::ROLE_ASSISTANT,
-                'content' => $aiResponse->content,
+                'content' => $finalContent,
                 'provider_response_id' => $aiResponse->providerResponseId,
                 'input_tokens' => $aiResponse->inputTokens,
                 'output_tokens' => $aiResponse->outputTokens,
                 'cached_tokens' => $aiResponse->cachedTokens,
                 'status' => AIMessage::STATUS_COMPLETED,
-                'metadata' => array_merge($aiResponse->metadata, [
+                'metadata' => array_merge($aiResponse->metadata, array_filter([
                     'finish_reason' => $aiResponse->finishReason,
                     'summary_used' => $optimized['summary_used'],
                     'complexity' => $routing['complexity'],
                     'routed_automatically' => $routing['routed_automatically'],
                     'analysis_report' => $analysisOutcome ? $analysisOutcome['result']->toArray() : null,
                     'sources' => $sources,
-                ]),
+                    'rag' => $ragMeta,
+                ], static fn ($v, $k) => $v !== null || in_array($k, ['analysis_report', 'sources', 'summary_used', 'routed_automatically'], true), ARRAY_FILTER_USE_BOTH)),
             ]);
 
             $conversation->forceFill([
@@ -201,6 +233,25 @@ class ConversationService
 
             return $message;
         });
+
+        if (! empty($driveContext['rag_context'])) {
+            $ragCtx = $driveContext['rag_context'];
+            $this->ragDiagnostics->record(
+                requestId: $requestId,
+                entryPoint: 'workspace_chat',
+                user: $user,
+                conversation: $conversation,
+                message: $assistantMessage,
+                analysis: $ragCtx['analysis'],
+                retrievedCandidates: $ragCtx['retrieved'],
+                evidence: $ragCtx['evidence'],
+                validation: $ragValidation,
+                finalCitations: $ragValidation?->citations ?? [],
+                durationMs: (int) round((microtime(true) - $startedAt) * 1000),
+                generationInputTokens: (int) ($aiResponse->inputTokens ?? 0),
+                generationOutputTokens: (int) ($aiResponse->outputTokens ?? 0),
+            );
+        }
 
         $this->usageService->recordSuccess(
             user: $user,
@@ -247,7 +298,7 @@ class ConversationService
 
         $businessContext = $this->businessMetrics->buildCompactContextForUser($user, (string) $userMessage->content);
         $analysisOutcome = $this->analysisOrchestrator->resolveAndRun($user, (string) $userMessage->content, $conversation);
-        $driveContext = $this->buildSttDriveContext($user, (string) $userMessage->content);
+        $driveContext = $this->buildSttDriveContext($user, (string) $userMessage->content, $analysisOutcome !== null);
         $combinedContext = trim(implode("\n\n", array_filter([
             $businessContext,
             $analysisOutcome['context_block'] ?? null,
@@ -256,21 +307,14 @@ class ConversationService
 
         $optimized = $this->contextService->buildOptimizedContext($user, $conversation, $combinedContext);
 
-        $streamSources = [];
-        if (! empty($driveContext['used_chunks'])) {
-            $streamSources = array_map(
-                static fn ($c) => $c->toArray(),
-                $this->citationBuilder->buildValidatedCitations('', $driveContext['used_chunks'])
-            );
-        }
-
+        // Do not attach pre-generation sources; validate strictly against the final streamed content on completion.
         $assistantMessage = AIMessage::create([
             'conversation_id' => $conversation->id,
             'role' => AIMessage::ROLE_ASSISTANT,
             'content' => '',
             'status' => AIMessage::STATUS_STREAMING,
             'metadata' => [
-                'sources' => $streamSources,
+                'sources' => [],
                 'summary_used' => $optimized['summary_used'],
                 'complexity' => $routing['complexity'],
                 'analysis_report' => $analysisOutcome ? $analysisOutcome['result']->toArray() : null,
@@ -341,17 +385,69 @@ class ConversationService
             ? AIMessage::STATUS_CANCELLED
             : AIMessage::STATUS_COMPLETED;
 
+        $validatedSources = [];
+        $finalStreamContent = $aiResponse->content;
+        $ragValidation = null;
+        $ragMeta = null;
+
+        if (! empty($driveContext['rag_context'])) {
+            $ragCtx = $driveContext['rag_context'];
+            if (! empty($driveContext['used_chunks']) && ! $aiResponse->cancelled) {
+                $ragValidation = $this->ragResponseValidator->validate(
+                    rawAnswer: $aiResponse->content,
+                    analysis: $ragCtx['analysis'],
+                    evidence: $ragCtx['evidence'],
+                    usedChunks: $driveContext['used_chunks'],
+                );
+                $finalStreamContent = $ragValidation->answer;
+                $validatedSources = array_map(static fn ($c) => $c->toArray(), $ragValidation->citations);
+                $ragMeta = [
+                    'evidence_status' => $ragValidation->insufficientEvidence ? 'insufficient' : $ragCtx['evidence']->status,
+                    'detected_language' => $ragCtx['analysis']->detectedLanguage,
+                    'response_language' => $ragCtx['analysis']->responseLanguage,
+                    'language_compliant' => $ragValidation->languageCompliant,
+                ];
+            } else {
+                $ragMeta = [
+                    'evidence_status' => $ragCtx['evidence']->status,
+                    'detected_language' => $ragCtx['analysis']->detectedLanguage,
+                    'response_language' => $ragCtx['analysis']->responseLanguage,
+                ];
+            }
+        }
+
         $assistantMessage->forceFill([
-            'content' => $aiResponse->content,
+            'content' => $finalStreamContent,
             'provider_response_id' => $aiResponse->providerResponseId,
             'input_tokens' => $aiResponse->inputTokens,
             'output_tokens' => $aiResponse->outputTokens,
             'cached_tokens' => $aiResponse->cachedTokens,
             'status' => $finalStatus,
-            'metadata' => array_merge($assistantMessage->metadata ?? [], $aiResponse->metadata, [
+            'metadata' => array_merge($assistantMessage->metadata ?? [], $aiResponse->metadata, array_filter([
                 'finish_reason' => $aiResponse->finishReason,
-            ]),
+                'sources' => $validatedSources,
+                'rag' => $ragMeta,
+            ], static fn ($v, $k) => $v !== null || $k === 'sources', ARRAY_FILTER_USE_BOTH)),
         ])->save();
+
+        if (! empty($driveContext['rag_context'])) {
+            $ragCtx = $driveContext['rag_context'];
+            $this->ragDiagnostics->record(
+                requestId: $streamRequestId,
+                entryPoint: 'workspace_chat',
+                user: $user,
+                conversation: $conversation,
+                message: $assistantMessage,
+                analysis: $ragCtx['analysis'],
+                retrievedCandidates: $ragCtx['retrieved'],
+                evidence: $ragCtx['evidence'],
+                validation: $ragValidation,
+                finalCitations: $ragValidation?->citations ?? [],
+                durationMs: (int) round((microtime(true) - $streamStartedAt) * 1000),
+                generationInputTokens: (int) ($aiResponse->inputTokens ?? 0),
+                generationOutputTokens: (int) ($aiResponse->outputTokens ?? 0),
+            );
+        }
 
         $conversation->forceFill([
             'model' => $resolvedModel,
@@ -475,35 +571,83 @@ class ConversationService
 
     /**
      * Retrieve relevant AI-enabled STT Drive documents (uploaded files & Live Word SOPs)
-     * for AI Chat context when the stt_drive_documents dataset is enabled in Allowed Database Registry.
+     * through the controlled 6-stage RAG pipeline when `stt_drive_documents` is enabled.
      *
-     * @return array{context_block: ?string, used_chunks: array<int, \App\DocumentIntelligence\DTOs\RetrievedChunkDTO>}
+     * @return array{
+     *   context_block: ?string,
+     *   used_chunks: array<int, \App\DocumentIntelligence\DTOs\RetrievedChunkDTO>,
+     *   rag_context: ?array<string, mixed>
+     * }
      */
-    protected function buildSttDriveContext(User $user, string $prompt): array
+    protected function buildSttDriveContext(User $user, string $prompt, bool $hasBusinessAnalysis = false): array
     {
         if (! $this->datasetRegistry->isEnabled('stt_drive_documents')) {
-            return ['context_block' => null, 'used_chunks' => []];
+            return ['context_block' => null, 'used_chunks' => [], 'rag_context' => null];
         }
 
         $trimmed = trim($prompt);
         if (mb_strlen($trimmed, 'UTF-8') < 3) {
-            return ['context_block' => null, 'used_chunks' => []];
+            return ['context_block' => null, 'used_chunks' => [], 'rag_context' => null];
         }
 
         try {
-            $retrieved = $this->vectorSearch->search($user, $trimmed, [], 4);
-            if ($retrieved === []) {
-                return ['context_block' => null, 'used_chunks' => []];
+            $pipeline = $this->ragPipeline->retrieveAndAssess($user, $trimmed, [], 10);
+            $analysis = $pipeline['analysis'];
+            $retrieved = $pipeline['retrieved'];
+            $evidence = $pipeline['evidence'];
+
+            $ragContext = [
+                'analysis' => $analysis,
+                'retrieved' => $retrieved,
+                'evidence' => $evidence,
+            ];
+
+            if ($evidence->isInsufficient()) {
+                // Never inject irrelevant chunks. If this is an internal company procedure inquiry
+                // and no local DB analysis ran, instruct the assistant to abstain cleanly in the user's language.
+                if (! $hasBusinessAnalysis && $analysis->isCompanyProcedureQuery) {
+                    $langPolicy = $this->ragPipeline->languagePolicy()->systemPromptInstruction(
+                        responseLanguage: $analysis->responseLanguage,
+                        detectedLanguage: $analysis->detectedLanguage,
+                        explicitOverride: $analysis->explicitLanguageOverride,
+                    );
+
+                    return [
+                        'context_block' => "COMPANY KNOWLEDGE BASE STATUS: INSUFFICIENT EVIDENCE.\n"
+                            . "No authorized company document directly establishes the procedure or policy requested by the employee.\n"
+                            . "Do NOT invent internal company procedures, approval steps, email addresses, or policies, and do NOT substitute a different subject's procedure.\n"
+                            . "Clearly inform the employee that the company knowledge base does not contain sufficient documentation for this request and advise confirming with the responsible department.\n\n"
+                            . $langPolicy,
+                        'used_chunks' => [],
+                        'rag_context' => $ragContext,
+                    ];
+                }
+
+                return ['context_block' => null, 'used_chunks' => [], 'rag_context' => $ragContext];
             }
 
-            $built = $this->documentContextBuilder->build($retrieved);
+            $built = $this->documentContextBuilder->build($evidence->acceptedChunks);
             if (trim($built['context']) === '') {
-                return ['context_block' => null, 'used_chunks' => []];
+                return ['context_block' => null, 'used_chunks' => [], 'rag_context' => $ragContext];
             }
+
+            $langPolicy = $this->ragPipeline->languagePolicy()->systemPromptInstruction(
+                responseLanguage: $analysis->responseLanguage,
+                detectedLanguage: $analysis->detectedLanguage,
+                explicitOverride: $analysis->explicitLanguageOverride,
+            );
+
+            $partialNote = $evidence->isPartiallySufficient()
+                ? "\nPARTIAL EVIDENCE: Only answer facts directly supported by the excerpts below and clearly state what is missing ({$evidence->missingInformation}).\n"
+                : '';
 
             return [
-                'context_block' => "AUTHORIZED STT DRIVE DOCUMENTS (AI-enabled company SOPs & files — use these to answer policy/procedure/document questions and cite [SOURCE N] when referenced):\n\n" . $built['context'],
+                'context_block' => "AUTHORIZED STT DRIVE DOCUMENTS (use ONLY facts directly supporting the employee's requested subject and action; never substitute a different procedure; cite [SOURCE N] ONLY when directly supported):\n"
+                    . $partialNote . "\n"
+                    . $built['context'] . "\n\n"
+                    . $langPolicy,
                 'used_chunks' => $built['used_chunks'],
+                'rag_context' => $ragContext,
             ];
         } catch (Throwable $e) {
             Log::warning('STT Drive AI context retrieval failed; continuing without document context', [
@@ -511,7 +655,7 @@ class ConversationService
                 'message' => $e->getMessage(),
             ]);
 
-            return ['context_block' => null, 'used_chunks' => []];
+            return ['context_block' => null, 'used_chunks' => [], 'rag_context' => null];
         }
     }
 }

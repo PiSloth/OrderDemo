@@ -10,13 +10,17 @@ class CitationBuilder
 {
     /**
      * Validate cited source indices referenced in the AI answer against the actual retrieved chunks.
+     * Supports single `[SOURCE 1]` and grouped `[SOURCE 2, 3, 5]` / `[SOURCE 1, SOURCE 2]` tags.
      * Any hallucinated index not present in $retrievedChunks is strictly discarded.
      *
      * @param  array<int, RetrievedChunkDTO>  $retrievedChunks
      * @return array<int, CitationDTO>
      */
-    public function buildValidatedCitations(string $answerText, array $retrievedChunks): array
-    {
+    public function buildValidatedCitations(
+        string $answerText,
+        array $retrievedChunks,
+        bool $allowFallbackWhenUncited = false
+    ): array {
         if ($retrievedChunks === []) {
             return [];
         }
@@ -26,21 +30,21 @@ class CitationBuilder
             $byIndex[$item->sourceIndex] = $item;
         }
 
+        $referencedIndices = $this->extractReferencedIndices($answerText);
         $citedIndices = [];
-        if (preg_match_all('/\[SOURCE\s+(\d+)\]/i', $answerText, $matches)) {
-            foreach ($matches[1] as $rawIdx) {
-                $idx = (int) $rawIdx;
-                if (isset($byIndex[$idx])) {
-                    $citedIndices[$idx] = true;
-                }
+        foreach ($referencedIndices as $idx) {
+            if (isset($byIndex[$idx])) {
+                $citedIndices[$idx] = true;
             }
         }
 
-        // If the model grounded its answer in the retrieved sources without explicit [SOURCE N] tags,
-        // include the top retrieved verified chunks so the user can always inspect the exact sources.
-        $selectedItems = $citedIndices !== []
-            ? array_values(array_intersect_key($byIndex, $citedIndices))
-            : array_slice($retrievedChunks, 0, min(3, count($retrievedChunks)));
+        if ($citedIndices !== []) {
+            $selectedItems = array_values(array_intersect_key($byIndex, $citedIndices));
+        } elseif ($allowFallbackWhenUncited) {
+            $selectedItems = array_slice($retrievedChunks, 0, min(3, count($retrievedChunks)));
+        } else {
+            return [];
+        }
 
         return array_map(static fn (RetrievedChunkDTO $item): CitationDTO => new CitationDTO(
             sourceIndex: $item->sourceIndex,
@@ -50,8 +54,101 @@ class CitationBuilder
             versionNumber: (int) $item->revision->version,
             pageNumber: $item->chunk->page_number,
             sectionTitle: $item->chunk->section_title,
-            excerpt: Str::limit(preg_replace('/\s+/u', ' ', trim($item->chunk->content)) ?? '', 220, '...'),
-            relevanceScore: $item->score,
+            excerpt: Str::limit(preg_replace('/\s+/u', ' ', trim((string) $item->chunk->content)) ?? '', 220, '...'),
+            relevanceScore: $item->effectiveScore(),
         ), $selectedItems);
+    }
+
+    /**
+     * Return any cited [SOURCE N] indices that do not exist in $retrievedChunks.
+     *
+     * @param  array<int, RetrievedChunkDTO>  $retrievedChunks
+     * @return array<int, int>
+     */
+    public function findInvalidIndices(string $answerText, array $retrievedChunks): array
+    {
+        $valid = [];
+        foreach ($retrievedChunks as $item) {
+            $valid[$item->sourceIndex] = true;
+        }
+
+        $invalid = [];
+        foreach ($this->extractReferencedIndices($answerText) as $idx) {
+            if (! isset($valid[$idx])) {
+                $invalid[$idx] = $idx;
+            }
+        }
+
+        return array_values($invalid);
+    }
+
+    /**
+     * Remove hallucinated [SOURCE N] references from the answer text while preserving valid markers.
+     *
+     * @param  array<int, RetrievedChunkDTO>  $retrievedChunks
+     */
+    public function stripInvalidSourceMarkers(string $answerText, array $retrievedChunks): string
+    {
+        $valid = [];
+        foreach ($retrievedChunks as $item) {
+            $valid[$item->sourceIndex] = true;
+        }
+
+        $sanitized = preg_replace_callback(
+            '/\[SOURCE\s*\d+(?:\s*,\s*(?:SOURCE\s*)?\d+)*\]/iu',
+            static function (array $matches) use ($valid): string {
+                preg_match_all('/\d+/', $matches[0], $nums);
+                $kept = [];
+                foreach ($nums[0] ?? [] as $raw) {
+                    $idx = (int) $raw;
+                    if (isset($valid[$idx])) {
+                        $kept[$idx] = $idx;
+                    }
+                }
+
+                if ($kept === []) {
+                    return '';
+                }
+
+                if (count($kept) === 1) {
+                    $single = reset($kept);
+
+                    return "[SOURCE {$single}]";
+                }
+
+                return '[SOURCE ' . implode(', ', array_values($kept)) . ']';
+            },
+            $answerText
+        ) ?? $answerText;
+
+        // Clean up double spaces left behind before punctuation
+        $sanitized = preg_replace('/[ \t]{2,}/', ' ', $sanitized) ?? $sanitized;
+        $sanitized = preg_replace('/\s+([.,;!?])/', '$1', $sanitized) ?? $sanitized;
+
+        return trim($sanitized);
+    }
+
+    /**
+     * Extract all numeric source indices referenced in `[SOURCE 1]` or `[SOURCE 2, 3, 5]` tags.
+     *
+     * @return array<int, int>
+     */
+    public function extractReferencedIndices(string $answerText): array
+    {
+        if (! preg_match_all('/\[SOURCE\s*\d+(?:\s*,\s*(?:SOURCE\s*)?\d+)*\]/iu', $answerText, $groupMatches)) {
+            return [];
+        }
+
+        $indices = [];
+        foreach ($groupMatches[0] as $tag) {
+            if (preg_match_all('/\d+/', $tag, $nums)) {
+                foreach ($nums[0] as $raw) {
+                    $idx = (int) $raw;
+                    $indices[$idx] = $idx;
+                }
+            }
+        }
+
+        return array_values($indices);
     }
 }
