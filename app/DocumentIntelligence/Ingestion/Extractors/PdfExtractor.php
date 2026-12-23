@@ -4,12 +4,21 @@ namespace App\DocumentIntelligence\Ingestion\Extractors;
 
 use App\DocumentIntelligence\Contracts\DocumentExtractorInterface;
 use App\DocumentIntelligence\DTOs\ExtractedDocument;
-use App\DocumentIntelligence\DTOs\ExtractedPage;
+use App\DocumentIntelligence\Ingestion\DocumentStructureAnalyzer;
+use App\DocumentIntelligence\Ingestion\MyanmarTextEncodingService;
 use RuntimeException;
 use Smalot\PdfParser\Parser;
 
 class PdfExtractor implements DocumentExtractorInterface
 {
+    public function __construct(
+        protected ?DocumentStructureAnalyzer $structureAnalyzer = null,
+        protected ?MyanmarTextEncodingService $encodingService = null,
+    ) {
+        $this->structureAnalyzer ??= new DocumentStructureAnalyzer;
+        $this->encodingService ??= new MyanmarTextEncodingService;
+    }
+
     public function supportedExtensions(): array
     {
         return ['pdf'];
@@ -29,7 +38,7 @@ class PdfExtractor implements DocumentExtractorInterface
         $pdf = $parser->parseFile($absoluteFilePath);
         $rawPages = $pdf->getPages();
 
-        $extractedPages = [];
+        $collected = [];
         $pageNum = 0;
 
         foreach ($rawPages as $page) {
@@ -43,28 +52,34 @@ class PdfExtractor implements DocumentExtractorInterface
                 continue;
             }
 
-            $heading = $this->detectFirstHeading($text);
-            $extractedPages[] = new ExtractedPage($pageNum, $heading, $text);
+            $collected[] = [
+                'page_number' => $pageNum,
+                'text' => $text,
+            ];
         }
 
-        if ($extractedPages === []) {
+        if ($collected === []) {
             throw new RuntimeException('No selectable text found in this PDF. Scanned image PDFs require OCR before AI indexing.');
         }
 
+        $analyzed = $this->structureAnalyzer->cleanAndAnalyzePages($collected);
+        $pages = $analyzed['pages'];
+
+        $sampleText = implode("\n\n", array_map(static fn ($p): string => $p->text, array_slice($pages, 0, 10)));
+        $encodingInfo = $this->encodingService->inspect($sampleText);
+
         return new ExtractedDocument(
-            pages: $extractedPages,
+            pages: $pages,
             pageCount: max(1, $pageNum),
+            metadata: [],
+            extractionMetadata: [
+                'stripped_header_footer_lines' => $analyzed['stripped_header_footer_lines'],
+                'headings_detected' => $analyzed['headings_detected'],
+                'detected_language' => $encodingInfo['language'],
+                'detected_encoding' => $encodingInfo['encoding'],
+                'encoding_warnings' => $encodingInfo['warnings'],
+            ],
         );
-    }
-
-    protected function detectFirstHeading(string $pageText): ?string
-    {
-        $firstLine = trim(strtok($pageText, "\n") ?: '');
-        if ($firstLine !== '' && mb_strlen($firstLine) >= 3 && mb_strlen($firstLine) <= 120) {
-            return $firstLine;
-        }
-
-        return null;
     }
 
     protected function sanitizeUtf8(string $text): string

@@ -54,6 +54,12 @@ class DocumentIngestionAndIndexingTest extends TestCase
             'https://generativelanguage.googleapis.com/v1beta/models/*:embedContent' => Http::response([
                 'embedding' => ['values' => [0.1, 0.2, 0.3, 0.4]],
             ], 200),
+            'https://generativelanguage.googleapis.com/v1beta/models/*:batchEmbedContents' => Http::response([
+                'embeddings' => [
+                    ['values' => [0.1, 0.2, 0.3, 0.4]],
+                    ['values' => [0.2, 0.3, 0.4, 0.5]],
+                ],
+            ], 200),
         ]);
 
         $user = $this->createUser();

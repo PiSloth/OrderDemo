@@ -4,6 +4,9 @@ namespace App\DocumentIntelligence\DTOs;
 
 final readonly class CitationDTO
 {
+    /**
+     * @param  array<int, string>  $sectionPath
+     */
     public function __construct(
         public int $sourceIndex,
         public int $chunkId,
@@ -14,6 +17,8 @@ final readonly class CitationDTO
         public ?string $sectionTitle,
         public string $excerpt,
         public float $relevanceScore,
+        public ?int $pageEnd = null,
+        public array $sectionPath = [],
     ) {}
 
     /**
@@ -28,7 +33,9 @@ final readonly class CitationDTO
             'document_title' => $this->documentTitle,
             'version' => $this->versionNumber,
             'page_number' => $this->pageNumber,
+            'page_end' => $this->pageEnd,
             'section_title' => $this->sectionTitle,
+            'section_path' => $this->sectionPath,
             'excerpt' => $this->excerpt,
             'relevance_score' => round($this->relevanceScore, 3),
         ];

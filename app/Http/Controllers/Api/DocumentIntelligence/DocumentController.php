@@ -60,6 +60,7 @@ class DocumentController extends Controller
             ->with([
                 'department:id,name',
                 'currentRevision:id,company_document_id,version,file_extension,indexing_status,indexing_error,indexed_at',
+                'activeIndexedRevision:id,company_document_id,version,indexing_status,indexed_at,activated_at',
                 'revisions' => fn ($q) => $q
                     ->select(['id', 'company_document_id', 'version', 'indexing_status', 'indexed_at'])
                     ->where('indexing_status', CompanyDocumentRevision::INDEXING_COMPLETED)
@@ -120,6 +121,8 @@ class DocumentController extends Controller
                 'file_extension' => $currentRev?->file_extension,
                 'current_version' => $currentVersion,
                 'indexed_version' => $indexedVersion,
+                'active_indexed_revision_id' => $doc->active_indexed_revision_id,
+                'active_indexed_version' => $doc->activeIndexedRevision ? (int) $doc->activeIndexedRevision->version : null,
                 'indexing_status' => $status,
                 'indexing_error' => $currentRev?->indexing_error,
                 'reason' => $reason,
@@ -424,10 +427,16 @@ XML;
             'general_access_role' => ['sometimes', 'string', 'in:viewer,commenter,editor'],
             'limited_access' => ['sometimes', 'boolean'],
             'ai_enabled' => ['sometimes', 'boolean'],
+            'ai_document_type' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'ai_subject' => ['sometimes', 'nullable', 'string', 'max:120'],
             'live_edit_enabled' => ['sometimes', 'boolean'],
             'effective_date' => ['nullable', 'date'],
             'review_date' => ['nullable', 'date'],
         ]);
+
+        if (array_key_exists('ai_document_type', $validated) || array_key_exists('ai_subject', $validated)) {
+            $validated['ai_classification_verified'] = true;
+        }
 
         if (array_key_exists('folder_id', $validated) && (int) ($validated['folder_id'] ?? 0) !== (int) ($doc->folder_id ?? 0) && ! empty($validated['folder_id'])) {
             $targetFolder = CompanyDocumentFolder::find($validated['folder_id']);

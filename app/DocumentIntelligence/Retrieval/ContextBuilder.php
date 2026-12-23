@@ -34,10 +34,22 @@ class ContextBuilder
                 "Document: {$normalizedItem->document->title}",
                 "Version: v{$normalizedItem->revision->version}",
             ];
-            if ($normalizedItem->chunk->page_number !== null) {
-                $metaParts[] = "Page: {$normalizedItem->chunk->page_number}";
+            $chunkMeta = is_array($normalizedItem->chunk->metadata) ? $normalizedItem->chunk->metadata : [];
+            $pageStart = $chunkMeta['page_start'] ?? $normalizedItem->chunk->page_number;
+            $pageEnd = $chunkMeta['page_end'] ?? $pageStart;
+            if ($pageStart !== null) {
+                if ($pageEnd !== null && (int) $pageEnd > (int) $pageStart) {
+                    $metaParts[] = "Pages: {$pageStart}-{$pageEnd}";
+                } else {
+                    $metaParts[] = "Page: {$pageStart}";
+                }
             }
-            if ($normalizedItem->chunk->section_title !== null && trim($normalizedItem->chunk->section_title) !== '') {
+            $sectionPath = is_array($chunkMeta['section_path'] ?? null)
+                ? array_values(array_filter($chunkMeta['section_path'], static fn ($s) => is_string($s) && trim($s) !== ''))
+                : [];
+            if ($sectionPath !== []) {
+                $metaParts[] = 'Section: ' . implode(' > ', $sectionPath);
+            } elseif ($normalizedItem->chunk->section_title !== null && trim($normalizedItem->chunk->section_title) !== '') {
                 $metaParts[] = "Section: {$normalizedItem->chunk->section_title}";
             }
 

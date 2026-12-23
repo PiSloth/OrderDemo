@@ -13,6 +13,16 @@ class GeminiEmbeddingProvider implements EmbeddingProviderInterface
 
     protected const MAX_RETRIES = 4;
 
+    /**
+     * @var array<string, mixed>
+     */
+    protected array $lastBatchStats = [
+        'batches_sent' => 0,
+        'retried_batches' => 0,
+        'failed_batches' => 0,
+        'dimensions' => 0,
+    ];
+
     public function name(): string
     {
         return 'gemini';
@@ -21,6 +31,14 @@ class GeminiEmbeddingProvider implements EmbeddingProviderInterface
     public function model(): string
     {
         return (string) config('document_intelligence.embeddings.gemini_model', 'gemini-embedding-001');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function lastBatchStats(): array
+    {
+        return $this->lastBatchStats;
     }
 
     public function embed(string $text): array
@@ -40,17 +58,32 @@ class GeminiEmbeddingProvider implements EmbeddingProviderInterface
             throw new RuntimeException('Gemini embedding response did not contain a vector.');
         }
 
-        return array_map(static fn ($v): float => (float) $v, $values);
+        $vector = array_map(static fn ($v): float => (float) $v, $values);
+        $this->lastBatchStats = [
+            'batches_sent' => 1,
+            'retried_batches' => 0,
+            'failed_batches' => 0,
+            'dimensions' => count($vector),
+        ];
+
+        return $vector;
     }
 
     /**
-     * Embed multiple texts in batches via Gemini :batchEmbedContents to drastically reduce RPM usage.
+     * Embed multiple texts in batches via Gemini :batchEmbedContents honoring configurable batch & token limits.
      *
-     * @param  array<int, string>  $texts
-     * @return array<int, array<int, float>>
+     * @param  array<int|string, string>  $texts
+     * @return array<int|string, array<int, float>>
      */
     public function embedBatch(array $texts): array
     {
+        $this->lastBatchStats = [
+            'batches_sent' => 0,
+            'retried_batches' => 0,
+            'failed_batches' => 0,
+            'dimensions' => 0,
+        ];
+
         if ($texts === []) {
             return [];
         }
@@ -63,9 +96,14 @@ class GeminiEmbeddingProvider implements EmbeddingProviderInterface
 
         $model = $this->model();
         $url = $this->baseUrl() . '/models/' . rawurlencode($model) . ':batchEmbedContents';
-        $results = [];
+        $maxBatchSize = max(1, min(self::MAX_BATCH_SIZE, (int) config('document_intelligence.embeddings.batch_size', self::MAX_BATCH_SIZE)));
+        $maxBatchTokens = max(500, (int) config('document_intelligence.embeddings.max_batch_tokens', 24000));
 
-        foreach (array_chunk($texts, self::MAX_BATCH_SIZE, true) as $batch) {
+        $subBatches = $this->splitIntoTokenAwareBatches($texts, $maxBatchSize, $maxBatchTokens);
+        $results = [];
+        $expectedDimensions = null;
+
+        foreach ($subBatches as $batch) {
             $keys = array_keys($batch);
             $requests = [];
             foreach ($batch as $text) {
@@ -77,23 +115,70 @@ class GeminiEmbeddingProvider implements EmbeddingProviderInterface
                 ];
             }
 
+            $this->lastBatchStats['batches_sent']++;
             $response = $this->postWithRetry($url, ['requests' => $requests]);
             $embeddings = data_get($response->json(), 'embeddings');
 
             if (! is_array($embeddings) || count($embeddings) !== count($keys)) {
+                $this->lastBatchStats['failed_batches']++;
                 throw new RuntimeException('Gemini batch embedding response count did not match request count.');
             }
 
             foreach ($keys as $idx => $originalKey) {
                 $values = $embeddings[$idx]['values'] ?? null;
                 if (! is_array($values) || $values === []) {
+                    $this->lastBatchStats['failed_batches']++;
                     throw new RuntimeException('Gemini batch embedding item did not contain a vector.');
                 }
-                $results[$originalKey] = array_map(static fn ($v): float => (float) $v, $values);
+
+                $vector = array_map(static fn ($v): float => (float) $v, $values);
+                $dims = count($vector);
+
+                if ($expectedDimensions === null) {
+                    $expectedDimensions = $dims;
+                } elseif ($dims !== $expectedDimensions) {
+                    $this->lastBatchStats['failed_batches']++;
+                    throw new RuntimeException("Gemini embedding dimension mismatch: expected {$expectedDimensions}, got {$dims}.");
+                }
+
+                $results[$originalKey] = $vector;
             }
         }
 
+        $this->lastBatchStats['dimensions'] = (int) ($expectedDimensions ?? 0);
+
         return $results;
+    }
+
+    /**
+     * @param  array<int|string, string>  $texts
+     * @return array<int, array<int|string, string>>
+     */
+    protected function splitIntoTokenAwareBatches(array $texts, int $maxBatchSize, int $maxBatchTokens): array
+    {
+        $batches = [];
+        $current = [];
+        $currentTokens = 0;
+
+        foreach ($texts as $key => $text) {
+            $str = (string) $text;
+            $estimated = max(1, (int) ceil(mb_strlen($str, 'UTF-8') / 2.5)) + 10;
+
+            if ($current !== [] && (count($current) >= $maxBatchSize || ($currentTokens + $estimated) > $maxBatchTokens)) {
+                $batches[] = $current;
+                $current = [];
+                $currentTokens = 0;
+            }
+
+            $current[$key] = $str;
+            $currentTokens += $estimated;
+        }
+
+        if ($current !== []) {
+            $batches[] = $current;
+        }
+
+        return $batches;
     }
 
     protected function baseUrl(): string
@@ -112,6 +197,7 @@ class GeminiEmbeddingProvider implements EmbeddingProviderInterface
         }
 
         $timeout = (int) config('document_intelligence.embeddings.timeout', 30);
+        $maxRetries = max(0, (int) config('document_intelligence.embeddings.retry_times', self::MAX_RETRIES));
         $backoffSeconds = [2, 5, 10, 20];
         $attempt = 0;
 
@@ -129,12 +215,14 @@ class GeminiEmbeddingProvider implements EmbeddingProviderInterface
             $status = $response->status();
             $retryable = in_array($status, [429, 503, 504], true);
 
-            if (! $retryable || $attempt >= self::MAX_RETRIES) {
+            if (! $retryable || $attempt >= $maxRetries) {
+                $this->lastBatchStats['failed_batches']++;
                 $detail = data_get($response->json(), 'error.message');
                 $suffix = is_string($detail) && $detail !== '' ? ' (' . mb_substr($detail, 0, 180) . ')' : '';
                 throw new RuntimeException("Gemini embedding request failed with status {$status}.{$suffix}");
             }
 
+            $this->lastBatchStats['retried_batches']++;
             $retryAfter = (int) $response->header('Retry-After');
             $delay = $retryAfter > 0
                 ? min($retryAfter, 30)

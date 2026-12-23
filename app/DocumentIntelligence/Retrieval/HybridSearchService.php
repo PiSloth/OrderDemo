@@ -12,6 +12,7 @@ use App\DocumentIntelligence\WordDocs\WordDocumentPermissionService;
 use App\Models\CompanyDocument;
 use App\Models\CompanyDocumentRevision;
 use App\Models\DocumentIntelligence\CompanyDocumentChunk;
+use App\Models\DocumentIntelligence\CompanyDocumentEmbedding;
 use App\Models\DocumentIntelligence\CompanyWordDocument;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -40,8 +41,11 @@ class HybridSearchService implements VectorSearchInterface
     }
 
     /**
-     * Permission-scoped hybrid retrieval using QueryAnalysisDTO for email-masked lexical scoring,
-     * title/section scoring, MySQL FULLTEXT boost, and semantic vector fusion.
+     * Permission-scoped scalable hybrid retrieval (NO 600-chunk ceiling):
+     * - Resolves authorized `active_indexed_revision_id` (falling back to current completed revision).
+     * - Track A: SQL Lexical candidates (MySQL FULLTEXT + targeted LIKE for Burmese/short tokens/title).
+     * - Track B: Memory-safe chunked vector scan across ALL authorized embeddings (`chunkById`).
+     * - Track C: Hydrates only the deduplicated union pool, fuses scores + soft classification boost.
      *
      * @param  array<string, mixed>  $filters  Optional document_uuid, department_id, category_id
      * @return array<int, RetrievedChunkDTO>
@@ -57,7 +61,7 @@ class HybridSearchService implements VectorSearchInterface
             return [];
         }
 
-        // 1. MANDATORY PRE-FILTER: Find ONLY authorized, approved, ai_enabled document IDs first.
+        // 1. MANDATORY PRE-FILTER: Find ONLY authorized, approved, ai_enabled documents first.
         $docQuery = CompanyDocument::query()->select([
             'company_documents.id',
             'company_documents.folder_id',
@@ -71,6 +75,10 @@ class HybridSearchService implements VectorSearchInterface
             'company_documents.limited_access',
             'company_documents.security_controls',
             'company_documents.current_revision_id',
+            'company_documents.active_indexed_revision_id',
+            'company_documents.ai_document_type',
+            'company_documents.ai_subject',
+            'company_documents.ai_primary_language',
         ]);
         $this->permissionService->scopeViewable($docQuery, $user, true);
 
@@ -88,20 +96,13 @@ class HybridSearchService implements VectorSearchInterface
             ->with(['permissions', 'accessRemovals'])
             ->get();
 
-        $authorizedDocIds = $candidateDocs
+        $authorizedDocs = $candidateDocs
             ->filter(fn (CompanyDocument $d): bool => $this->permissionService->canSummarize($user, $d))
-            ->pluck('id')
-            ->all();
+            ->values();
 
-        $authorizedRevisionIds = $authorizedDocIds === []
-            ? []
-            : CompanyDocumentRevision::query()
-                ->whereIn('company_document_id', $authorizedDocIds)
-                ->where('is_current', true)
-                ->where('status', CompanyDocument::STATUS_APPROVED)
-                ->where('indexing_status', CompanyDocumentRevision::INDEXING_COMPLETED)
-                ->pluck('id')
-                ->all();
+        // Version-safe active revision resolution:
+        // Prefer `active_indexed_revision_id` (so failed v2 uploads never hide live v1).
+        $authorizedRevisionIds = $this->resolveAuthorizedRevisionIds($authorizedDocs);
 
         $keywords = $analysis->contextualTerms !== []
             ? $analysis->contextualTerms
@@ -113,10 +114,13 @@ class HybridSearchService implements VectorSearchInterface
         $wKeyword = (float) config('document_intelligence.retrieval.weights.keyword', 0.25);
         $wTitle = (float) config('document_intelligence.retrieval.weights.title', 0.20);
         $wFulltext = (float) config('document_intelligence.retrieval.weights.fulltext_boost', 0.15);
+        $lexicalLimit = max(10, (int) config('document_intelligence.retrieval.lexical_candidate_limit', 40));
+        $semanticLimit = max(10, (int) config('document_intelligence.retrieval.semantic_candidate_limit', 40));
+        $softBoostMax = max(0.0, (float) config('document_intelligence.retrieval.classification_soft_boost', 0.10));
 
         $scored = [];
 
-        // 2. Search authorized file-based CompanyDocument chunks (hybrid semantic + fulltext + masked lexical + title)
+        // 2. Two-track scalable retrieval over authorized file-based CompanyDocument chunks
         if ($authorizedRevisionIds !== []) {
             $queryVector = null;
             try {
@@ -127,91 +131,109 @@ class HybridSearchService implements VectorSearchInterface
                 ]);
             }
 
-            $fulltextScores = $this->fetchFullTextScores($authorizedRevisionIds, $analysis->normalizedQuery);
+            // Track A: SQL Lexical candidates (MySQL FULLTEXT + targeted LIKE for Burmese/short tokens/title)
+            $fulltextScores = $this->fetchFullTextScores($authorizedRevisionIds, $analysis->normalizedQuery, $lexicalLimit);
+            $lexicalChunkIds = $this->fetchLexicalCandidateChunkIds($authorizedRevisionIds, $keywords, $explicitEmails, $lexicalLimit);
 
-            $chunks = CompanyDocumentChunk::query()
-                ->with([
-                    'document:id,uuid,title,department_id,status,visibility,ai_enabled',
-                    'revision:id,uuid,company_document_id,version,status,is_current,indexing_status',
-                    'embedding:id,chunk_id,vector',
-                ])
-                ->whereIn('company_document_revision_id', $authorizedRevisionIds)
-                ->limit(600)
-                ->get();
+            // Track B: Memory-safe chunked vector scan across ALL authorized embeddings
+            $semanticScores = $queryVector !== null
+                ? $this->fetchTopSemanticScores($authorizedRevisionIds, $queryVector, $semanticLimit)
+                : [];
 
-            foreach ($chunks as $chunk) {
-                if (! $chunk->document || ! $chunk->revision) {
-                    continue;
-                }
+            // Track C: Deduplicated union pool (typically <= 80 chunks)
+            $candidateChunkIds = array_values(array_unique(array_merge(
+                array_map('intval', array_keys($fulltextScores)),
+                array_map('intval', $lexicalChunkIds),
+                array_map('intval', array_keys($semanticScores)),
+            )));
 
-                $docTitle = (string) ($chunk->document->title ?? '');
-                $sectionTitle = (string) ($chunk->section_title ?? '');
+            if ($candidateChunkIds !== []) {
+                $chunks = CompanyDocumentChunk::query()
+                    ->with([
+                        'document:id,uuid,title,department_id,status,visibility,ai_enabled,ai_document_type,ai_subject,ai_primary_language',
+                        'revision:id,uuid,company_document_id,version,status,is_current,indexing_status',
+                    ])
+                    ->whereIn('id', $candidateChunkIds)
+                    ->whereIn('company_document_revision_id', $authorizedRevisionIds)
+                    ->get();
 
-                $maskedKeywordScore = $this->keywordScore(
-                    content: (string) $chunk->content,
-                    sectionTitle: $sectionTitle,
-                    keywords: $keywords,
-                    explicitEmails: $explicitEmails,
-                    maskContactNoise: true,
-                );
+                foreach ($chunks as $chunk) {
+                    if (! $chunk->document || ! $chunk->revision) {
+                        continue;
+                    }
 
-                $rawKeywordScore = $this->keywordScore(
-                    content: (string) $chunk->content,
-                    sectionTitle: $sectionTitle,
-                    keywords: $keywords,
-                    explicitEmails: $explicitEmails,
-                    maskContactNoise: false,
-                );
+                    $docTitle = (string) ($chunk->document->title ?? '');
+                    $metaSectionPath = is_array($chunk->metadata['section_path'] ?? null)
+                        ? implode(' > ', array_filter($chunk->metadata['section_path'], 'is_string'))
+                        : '';
+                    $sectionTitle = $metaSectionPath !== ''
+                        ? $metaSectionPath
+                        : (string) ($chunk->section_title ?? '');
 
-                $titleScore = $this->titleScore($docTitle, $sectionTitle, $keywords, $explicitEmails);
-                $fulltextScore = (float) ($fulltextScores[$chunk->id] ?? 0.0);
+                    $maskedKeywordScore = $this->keywordScore(
+                        content: (string) $chunk->content,
+                        sectionTitle: $sectionTitle,
+                        keywords: $keywords,
+                        explicitEmails: $explicitEmails,
+                        maskContactNoise: true,
+                    );
 
-                $matchedOnlyContactInfo = $rawKeywordScore > 0.0
-                    && $maskedKeywordScore < $rawKeywordScore
-                    && $maskedKeywordScore <= 0.25
-                    && $titleScore === 0.0
-                    && $explicitEmails === [];
+                    $rawKeywordScore = $this->keywordScore(
+                        content: (string) $chunk->content,
+                        sectionTitle: $sectionTitle,
+                        keywords: $keywords,
+                        explicitEmails: $explicitEmails,
+                        maskContactNoise: false,
+                    );
 
-                $semanticScore = 0.0;
-                $hasVector = $queryVector !== null
-                    && $chunk->embedding
-                    && is_array($chunk->embedding->vector)
-                    && $chunk->embedding->vector !== [];
+                    $titleScore = $this->titleScore($docTitle, $sectionTitle, $keywords, $explicitEmails);
+                    $fulltextScore = (float) ($fulltextScores[$chunk->id] ?? 0.0);
 
-                if ($hasVector) {
-                    $semanticScore = max(0.0, $this->embeddingService->cosineSimilarity($queryVector, $chunk->embedding->vector));
-                }
+                    $matchedOnlyContactInfo = $rawKeywordScore > 0.0
+                        && $maskedKeywordScore < $rawKeywordScore
+                        && $maskedKeywordScore <= 0.25
+                        && $titleScore === 0.0
+                        && $explicitEmails === [];
 
-                if ($hasVector) {
-                    $baseScore = ($semanticScore * $wSemantic)
-                        + ($maskedKeywordScore * $wKeyword)
-                        + ($titleScore * $wTitle);
-                    $finalScore = min(1.0, $baseScore + ($fulltextScore * $wFulltext));
-                    $matchType = ($maskedKeywordScore > 0.0 || $titleScore > 0.0 || $fulltextScore > 0.0)
-                        ? 'hybrid'
-                        : 'semantic';
-                } else {
-                    $finalScore = min(1.0, ($maskedKeywordScore * 0.60) + ($titleScore * 0.40) + ($fulltextScore * $wFulltext));
-                    $matchType = 'keyword';
-                }
+                    $hasVector = array_key_exists($chunk->id, $semanticScores);
+                    $semanticScore = $hasVector ? (float) $semanticScores[$chunk->id] : 0.0;
 
-                // Controlled explicit email bonus ONLY when the user explicitly queried that email address
-                if ($explicitEmails !== [] && $this->containsAnyExplicitEmail((string) $chunk->content, $explicitEmails)) {
-                    $finalScore = min(1.0, $finalScore + 0.15);
-                }
+                    if ($queryVector !== null && $hasVector) {
+                        $baseScore = ($semanticScore * $wSemantic)
+                            + ($maskedKeywordScore * $wKeyword)
+                            + ($titleScore * $wTitle);
+                        $finalScore = min(1.0, $baseScore + ($fulltextScore * $wFulltext));
+                        $matchType = ($maskedKeywordScore > 0.0 || $titleScore > 0.0 || $fulltextScore > 0.0)
+                            ? 'hybrid'
+                            : 'semantic';
+                    } else {
+                        $finalScore = min(1.0, ($maskedKeywordScore * 0.60) + ($titleScore * 0.40) + ($fulltextScore * $wFulltext));
+                        $matchType = 'keyword';
+                    }
 
-                if ($finalScore >= $minScore) {
-                    $scored[] = [
-                        'chunk' => $chunk,
-                        'document' => $chunk->document,
-                        'revision' => $chunk->revision,
-                        'score' => $finalScore,
-                        'matchType' => $matchType,
-                        'semanticScore' => $semanticScore,
-                        'keywordScore' => $maskedKeywordScore,
-                        'titleScore' => $titleScore,
-                        'matchedOnlyContactInfo' => $matchedOnlyContactInfo,
-                    ];
+                    // Controlled explicit email bonus ONLY when the user explicitly queried that email address
+                    if ($explicitEmails !== [] && $this->containsAnyExplicitEmail((string) $chunk->content, $explicitEmails)) {
+                        $finalScore = min(1.0, $finalScore + 0.15);
+                    }
+
+                    // Soft document classification boost (never a hard filter!)
+                    if ($softBoostMax > 0.0 && ! $matchedOnlyContactInfo) {
+                        $finalScore = min(1.0, $finalScore + $this->classificationSoftBoost($chunk->document, $analysis, $softBoostMax));
+                    }
+
+                    if ($finalScore >= $minScore) {
+                        $scored[] = [
+                            'chunk' => $chunk,
+                            'document' => $chunk->document,
+                            'revision' => $chunk->revision,
+                            'score' => $finalScore,
+                            'matchType' => $matchType,
+                            'semanticScore' => $semanticScore,
+                            'keywordScore' => $maskedKeywordScore,
+                            'titleScore' => $titleScore,
+                            'matchedOnlyContactInfo' => $matchedOnlyContactInfo,
+                        ];
+                    }
                 }
             }
         }
@@ -248,12 +270,164 @@ class HybridSearchService implements VectorSearchInterface
     }
 
     /**
+     * Resolve authorized revision IDs using `active_indexed_revision_id` first (version-safe zero downtime),
+     * falling back to `is_current = true` completed approved revisions for documents not yet backfilled.
+     *
+     * @param  \Illuminate\Support\Collection<int, CompanyDocument>  $authorizedDocs
+     * @return array<int, int>
+     */
+    protected function resolveAuthorizedRevisionIds($authorizedDocs): array
+    {
+        if ($authorizedDocs->isEmpty()) {
+            return [];
+        }
+
+        $activeRevCandidates = [];
+        $fallbackDocIds = [];
+
+        foreach ($authorizedDocs as $doc) {
+            if ($doc->active_indexed_revision_id) {
+                $activeRevCandidates[] = (int) $doc->active_indexed_revision_id;
+            } else {
+                $fallbackDocIds[] = (int) $doc->id;
+            }
+        }
+
+        $revIds = [];
+
+        if ($activeRevCandidates !== []) {
+            $validActive = CompanyDocumentRevision::query()
+                ->whereIn('id', array_values(array_unique($activeRevCandidates)))
+                ->where('indexing_status', CompanyDocumentRevision::INDEXING_COMPLETED)
+                ->pluck('id')
+                ->all();
+
+            foreach ($validActive as $id) {
+                $revIds[] = (int) $id;
+            }
+        }
+
+        if ($fallbackDocIds !== []) {
+            $fallbackRevs = CompanyDocumentRevision::query()
+                ->whereIn('company_document_id', $fallbackDocIds)
+                ->where('is_current', true)
+                ->where('status', CompanyDocument::STATUS_APPROVED)
+                ->where('indexing_status', CompanyDocumentRevision::INDEXING_COMPLETED)
+                ->pluck('id')
+                ->all();
+
+            foreach ($fallbackRevs as $id) {
+                $revIds[] = (int) $id;
+            }
+        }
+
+        return array_values(array_unique($revIds));
+    }
+
+    /**
+     * Memory-safe chunked vector similarity scan across ALL authorized embeddings (`chunkById`).
+     * Eliminates the legacy 600-chunk ceiling without holding all JSON vectors in PHP memory.
+     *
+     * @param  array<int, int>  $authorizedRevisionIds
+     * @param  array<int, float>  $queryVector
+     * @return array<int, float>  chunk_id => cosine similarity (top $limit)
+     */
+    protected function fetchTopSemanticScores(array $authorizedRevisionIds, array $queryVector, int $limit = 40): array
+    {
+        if ($authorizedRevisionIds === [] || $queryVector === []) {
+            return [];
+        }
+
+        $batchSize = max(50, (int) config('document_intelligence.retrieval.vector_scan_batch_size', 200));
+        $limit = max(1, $limit);
+        $top = [];
+        $embeddingService = $this->embeddingService;
+
+        CompanyDocumentEmbedding::query()
+            ->select(['id', 'chunk_id', 'vector'])
+            ->whereIn('company_document_revision_id', $authorizedRevisionIds)
+            ->orderBy('id')
+            ->chunkById($batchSize, function ($rows) use (&$top, $queryVector, $limit, $embeddingService): void {
+                foreach ($rows as $row) {
+                    $vec = $row->vector;
+                    if (! is_array($vec) || $vec === []) {
+                        continue;
+                    }
+
+                    $sim = max(0.0, $embeddingService->cosineSimilarity($queryVector, $vec));
+                    if ($sim <= 0.0) {
+                        continue;
+                    }
+
+                    $top[(int) $row->chunk_id] = $sim;
+                }
+
+                // Periodically prune to bound memory usage even across tens of thousands of chunks
+                if (count($top) > ($limit * 2)) {
+                    arsort($top, SORT_NUMERIC);
+                    $top = array_slice($top, 0, $limit, true);
+                }
+            });
+
+        if ($top === []) {
+            return [];
+        }
+
+        arsort($top, SORT_NUMERIC);
+
+        return array_slice($top, 0, $limit, true);
+    }
+
+    /**
+     * Scoped SQL lexical candidate finder (LIKE on content, section_title, document title)
+     * ensuring Burmese Unicode terms and short ASCII terms are recalled across arbitrarily large corpora.
+     *
+     * @param  array<int, int>  $authorizedRevisionIds
+     * @param  array<int, string>  $keywords
+     * @param  array<int, string>  $explicitEmails
+     * @return array<int, int>
+     */
+    protected function fetchLexicalCandidateChunkIds(
+        array $authorizedRevisionIds,
+        array $keywords,
+        array $explicitEmails,
+        int $limit = 40
+    ): array {
+        $terms = array_values(array_unique(array_filter(array_merge($explicitEmails, $keywords), static fn (string $t): bool => mb_strlen(trim($t), 'UTF-8') >= 2)));
+        $terms = array_slice($terms, 0, 8);
+
+        if ($authorizedRevisionIds === [] || $terms === []) {
+            return [];
+        }
+
+        try {
+            return DB::table('company_document_chunks as c')
+                ->join('company_documents as d', 'd.id', '=', 'c.company_document_id')
+                ->whereIn('c.company_document_revision_id', $authorizedRevisionIds)
+                ->where(function ($q) use ($terms): void {
+                    foreach ($terms as $term) {
+                        $like = '%' . addcslashes(trim($term), '%_\\') . '%';
+                        $q->orWhere('c.content', 'like', $like)
+                            ->orWhere('c.section_title', 'like', $like)
+                            ->orWhere('d.title', 'like', $like);
+                    }
+                })
+                ->limit(max(1, $limit))
+                ->pluck('c.id')
+                ->map(static fn ($id): int => (int) $id)
+                ->all();
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    /**
      * Query MySQL FULLTEXT index (`cdc_content_fulltext`) when available on the active DB driver.
      *
      * @param  array<int, int>  $authorizedRevisionIds
      * @return array<int, float>  chunk_id => normalized 0..1 score
      */
-    protected function fetchFullTextScores(array $authorizedRevisionIds, string $normalizedQuery): array
+    protected function fetchFullTextScores(array $authorizedRevisionIds, string $normalizedQuery, int $limit = 40): array
     {
         if ($authorizedRevisionIds === [] || mb_strlen(trim($normalizedQuery), 'UTF-8') < 3) {
             return [];
@@ -271,7 +445,7 @@ class HybridSearchService implements VectorSearchInterface
                 ->whereIn('company_document_revision_id', $authorizedRevisionIds)
                 ->whereRaw('MATCH(content) AGAINST(? IN NATURAL LANGUAGE MODE) > 0', [$normalizedQuery])
                 ->orderByDesc('ft_score')
-                ->limit(40)
+                ->limit(max(1, $limit))
                 ->get();
 
             if ($rows->isEmpty()) {
@@ -288,6 +462,37 @@ class HybridSearchService implements VectorSearchInterface
         } catch (Throwable) {
             return [];
         }
+    }
+
+    /**
+     * Soft document classification boost when a document's subject/type aligns with query intent.
+     * NEVER acts as a hard exclusion filter.
+     */
+    protected function classificationSoftBoost(CompanyDocument $document, QueryAnalysisDTO $analysis, float $maxBoost): float
+    {
+        $boost = 0.0;
+        $docSubject = mb_strtolower((string) ($document->ai_subject ?? ''), 'UTF-8');
+        $docType = mb_strtolower((string) ($document->ai_document_type ?? ''), 'UTF-8');
+        $entity = mb_strtolower($analysis->mainEntity, 'UTF-8');
+
+        if ($docSubject !== '' && $entity !== '' && $entity !== 'general_topic') {
+            if ($docSubject === $entity || (str_starts_with($entity, 'comparison:') && str_contains($entity, $docSubject))) {
+                $boost += $maxBoost * 0.70;
+            }
+        }
+
+        $expectedTypes = match ($analysis->intent) {
+            QueryAnalysisDTO::INTENT_PROCEDURE => ['request_procedure', 'procedure'],
+            QueryAnalysisDTO::INTENT_SETUP => ['technical_guide', 'procedure'],
+            QueryAnalysisDTO::INTENT_POLICY => ['policy', 'handbook'],
+            default => [],
+        };
+
+        if ($docType !== '' && in_array($docType, $expectedTypes, true)) {
+            $boost += $maxBoost * 0.30;
+        }
+
+        return min($maxBoost, $boost);
     }
 
     /**

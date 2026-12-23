@@ -21,6 +21,23 @@ class EmbeddingService
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    public function lastBatchStats(): array
+    {
+        if (method_exists($this->provider, 'lastBatchStats')) {
+            return $this->provider->lastBatchStats();
+        }
+
+        return [
+            'batches_sent' => 0,
+            'retried_batches' => 0,
+            'failed_batches' => 0,
+            'dimensions' => 0,
+        ];
+    }
+
+    /**
      * @return array<int, float>
      */
     public function embed(string $text): array

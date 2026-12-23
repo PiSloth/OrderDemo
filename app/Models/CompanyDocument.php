@@ -107,6 +107,7 @@ class CompanyDocument extends Model
         'department_id',
         'owner_id',
         'current_revision_id',
+        'active_indexed_revision_id',
         'source_type',
         'status',
         'visibility',
@@ -132,6 +133,10 @@ class CompanyDocument extends Model
         'lock_reason',
         'share_token',
         'ai_enabled',
+        'ai_document_type',
+        'ai_subject',
+        'ai_primary_language',
+        'ai_classification_verified',
         'live_edit_enabled',
         'onlyoffice_revision',
         'announced_at',
@@ -150,6 +155,7 @@ class CompanyDocument extends Model
         'effective_date' => 'date',
         'review_date' => 'date',
         'ai_enabled' => 'boolean',
+        'ai_classification_verified' => 'boolean',
         'live_edit_enabled' => 'boolean',
         'limited_access' => 'boolean',
         'security_controls' => 'array',
@@ -168,6 +174,7 @@ class CompanyDocument extends Model
         'locked_at' => 'datetime',
         'onlyoffice_revision' => 'integer',
         'current_revision_id' => 'integer',
+        'active_indexed_revision_id' => 'integer',
     ];
 
     public function department(): BelongsTo
@@ -208,6 +215,11 @@ class CompanyDocument extends Model
     public function currentRevision(): BelongsTo
     {
         return $this->belongsTo(CompanyDocumentRevision::class, 'current_revision_id');
+    }
+
+    public function activeIndexedRevision(): BelongsTo
+    {
+        return $this->belongsTo(CompanyDocumentRevision::class, 'active_indexed_revision_id');
     }
 
     public function permissions(): HasMany

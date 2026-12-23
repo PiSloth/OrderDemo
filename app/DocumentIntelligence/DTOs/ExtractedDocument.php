@@ -7,11 +7,13 @@ final readonly class ExtractedDocument
     /**
      * @param  array<int, ExtractedPage>  $pages
      * @param  array<string, mixed>  $metadata
+     * @param  array<string, mixed>  $extractionMetadata
      */
     public function __construct(
         public array $pages,
         public ?int $pageCount = null,
         public array $metadata = [],
+        public array $extractionMetadata = [],
     ) {}
 
     public function fullText(): string

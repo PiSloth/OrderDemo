@@ -46,17 +46,28 @@ class CitationBuilder
             return [];
         }
 
-        return array_map(static fn (RetrievedChunkDTO $item): CitationDTO => new CitationDTO(
-            sourceIndex: $item->sourceIndex,
-            chunkId: (int) $item->chunk->id,
-            documentUuid: (string) $item->document->uuid,
-            documentTitle: (string) $item->document->title,
-            versionNumber: (int) $item->revision->version,
-            pageNumber: $item->chunk->page_number,
-            sectionTitle: $item->chunk->section_title,
-            excerpt: Str::limit(preg_replace('/\s+/u', ' ', trim((string) $item->chunk->content)) ?? '', 220, '...'),
-            relevanceScore: $item->effectiveScore(),
-        ), $selectedItems);
+        return array_map(static function (RetrievedChunkDTO $item): CitationDTO {
+            $meta = is_array($item->chunk->metadata) ? $item->chunk->metadata : [];
+            $pageStart = $meta['page_start'] ?? $item->chunk->page_number;
+            $pageEnd = $meta['page_end'] ?? $pageStart;
+            $sectionPath = is_array($meta['section_path'] ?? null)
+                ? array_values(array_filter($meta['section_path'], static fn ($s) => is_string($s) && trim($s) !== ''))
+                : [];
+
+            return new CitationDTO(
+                sourceIndex: $item->sourceIndex,
+                chunkId: (int) $item->chunk->id,
+                documentUuid: (string) $item->document->uuid,
+                documentTitle: (string) $item->document->title,
+                versionNumber: (int) $item->revision->version,
+                pageNumber: $pageStart !== null ? (int) $pageStart : null,
+                sectionTitle: $item->chunk->section_title,
+                excerpt: Str::limit(preg_replace('/\s+/u', ' ', trim((string) $item->chunk->content)) ?? '', 220, '...'),
+                relevanceScore: $item->effectiveScore(),
+                pageEnd: $pageEnd !== null ? (int) $pageEnd : null,
+                sectionPath: $sectionPath,
+            );
+        }, $selectedItems);
     }
 
     /**
