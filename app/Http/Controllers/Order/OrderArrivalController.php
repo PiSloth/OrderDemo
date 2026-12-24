@@ -46,6 +46,7 @@ class OrderArrivalController extends Controller
                 'arrival.receivedBranch:id,name',
                 'arrival.receivedLocation:id,name',
                 'arrival.createdBy:id,name',
+                'arrival.supplierPurchaseOrders:id,spo_number,status',
                 'product:id,odoo_reference,product_name,item_name,gold_type,category,length,image_path',
                 'mappings.order:id,order_number,branch_id,status_id',
                 'mappings.order.branch:id,name',
@@ -98,6 +99,15 @@ class OrderArrivalController extends Controller
                     'received_location_name' => $arrival?->receivedLocation?->name ?? '-',
                     'arrival_remark' => $arrival?->remark,
                     'created_by_name' => $arrival?->createdBy?->name ?? '-',
+                    'spo_links' => ($arrival?->supplierPurchaseOrders ?? collect())
+                        ->map(fn (SupplierPurchaseOrder $spo) => [
+                            'id' => $spo->id,
+                            'spo_number' => $spo->spo_number,
+                            'status' => $spo->status,
+                            'is_fully_closed' => (bool) ($spo->pivot?->is_fully_closed ?? false),
+                        ])
+                        ->values()
+                        ->all(),
                     'product_id' => $line->product_id,
                     'odoo_reference' => $line->product?->odoo_reference,
                     'product_name' => $line->product?->product_name ?? 'Product',
@@ -247,12 +257,15 @@ class OrderArrivalController extends Controller
         if (!empty($prefillSpoIds)) {
             $spos = SupplierPurchaseOrder::query()
                 ->whereIn('id', $prefillSpoIds)
+                ->where(fn ($q) => $q->whereNull('status')->orWhere('status', '!=', 'arrived'))
                 ->with([
                     'lines' => fn ($q) => $q->where(fn ($sub) => $sub->whereNull('line_status')->orWhereNotIn('line_status', ['closed', 'canceled'])),
                     'lines.product:id,odoo_reference,product_name,item_name,length,image_path,details,category,gold_type',
                 ])
                 ->orderBy('id')
                 ->get();
+
+            $prefillSpoIds = $spos->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
 
             if ($spos->isNotEmpty()) {
                 if ($prefillSupplierId === '') {
@@ -310,8 +323,27 @@ class OrderArrivalController extends Controller
             }
         }
 
+        $openSpos = SupplierPurchaseOrder::query()
+            ->where(fn ($q) => $q->whereNull('status')->orWhere('status', '!=', 'arrived'))
+            ->with('supplier:id,name')
+            ->latest('ordered_at')
+            ->limit(200)
+            ->get()
+            ->map(fn (SupplierPurchaseOrder $spo) => [
+                'id' => $spo->id,
+                'spo_number' => $spo->spo_number,
+                'supplier_id' => $spo->supplier_id,
+                'supplier_name' => $spo->supplier?->name ?? '-',
+                'status' => $spo->status ?? 'ordered',
+                'total_qty' => (int) ($spo->total_qty ?? 0),
+                'total_grams' => (float) ($spo->total_grams ?? 0),
+                'ordered_date' => $spo->ordered_at?->format('Y-m-d'),
+            ])
+            ->values();
+
         return Inertia::render('Orders/ArrivalList', [
             'issuedSpos' => $issuedSpos,
+            'openSpos' => $openSpos,
             'estimatedArrivalsByDate' => $estimatedArrivalsByDate,
             'orderedSummary' => [
                 'spo_count' => $issuedSpos->count(),
@@ -331,6 +363,7 @@ class OrderArrivalController extends Controller
                 'supplier_id' => $prefillSupplierId,
                 'remark' => $prefillSpo !== '' ? "SPO: {$prefillSpo}" : '',
                 'spo_number' => $prefillSpo,
+                'spo_ids' => $prefillSpoIds,
                 'lines' => $prefillLines,
             ],
             'filters' => [
@@ -439,6 +472,7 @@ class OrderArrivalController extends Controller
             'receivedBranch:id,name',
             'receivedLocation:id,name',
             'createdBy:id,name',
+            'supplierPurchaseOrders:id,spo_number,status',
             'lines.product:id,odoo_reference,product_name,item_name,gold_type,category,length,image_path',
             'lines.mappings.order:id,order_number,branch_id,status_id',
             'lines.mappings.order.branch:id,name',
@@ -491,6 +525,15 @@ class OrderArrivalController extends Controller
                 'received_branch' => $arrival->receivedBranch?->only(['id', 'name']),
                 'received_location' => $arrival->receivedLocation?->only(['id', 'name']),
                 'created_by' => $arrival->createdBy?->only(['id', 'name']),
+                'supplier_purchase_orders' => $arrival->supplierPurchaseOrders
+                    ->map(fn (SupplierPurchaseOrder $spo) => [
+                        'id' => $spo->id,
+                        'spo_number' => $spo->spo_number,
+                        'status' => $spo->status,
+                        'is_fully_closed' => (bool) ($spo->pivot?->is_fully_closed ?? false),
+                    ])
+                    ->values()
+                    ->all(),
             ],
             'lines' => $lines,
         ]);
@@ -507,6 +550,11 @@ class OrderArrivalController extends Controller
             'received_branch_id' => ['required', 'integer', 'exists:branches,id'],
             'received_location_id' => ['required', 'integer', 'exists:locations,id'],
             'remark' => ['nullable', 'string', 'max:2000'],
+            'supplier_purchase_order_ids' => ['nullable', 'array'],
+            'supplier_purchase_order_ids.*' => ['integer', 'exists:supplier_purchase_orders,id'],
+            'close_spo_ids' => ['nullable', 'array'],
+            'close_spo_ids.*' => ['integer', 'exists:supplier_purchase_orders,id'],
+            'fully_close_spos' => ['nullable', 'boolean'],
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.product_id' => ['required', 'integer', 'exists:products,id'],
             'lines.*.weight_min' => ['nullable', 'numeric', 'min:0'],
@@ -526,10 +574,29 @@ class OrderArrivalController extends Controller
             }
         }
 
+        $linkedSpoIds = array_values(array_unique(array_map('intval', $validated['supplier_purchase_order_ids'] ?? [])));
+        $closeSpoIds = array_key_exists('close_spo_ids', $validated)
+            ? array_values(array_unique(array_map('intval', $validated['close_spo_ids'] ?? [])))
+            : (!empty($validated['fully_close_spos']) ? $linkedSpoIds : []);
+
+        if (!empty($linkedSpoIds)) {
+            $alreadyClosed = SupplierPurchaseOrder::query()
+                ->whereIn('id', $linkedSpoIds)
+                ->where('status', 'arrived')
+                ->pluck('spo_number')
+                ->all();
+
+            if (!empty($alreadyClosed)) {
+                return response()->json([
+                    'message' => 'Cannot reference fully closed Supplier PO(s): ' . implode(', ', $alreadyClosed) . '.',
+                ], 422);
+            }
+        }
+
         $user = $request->user();
         $remark = trim((string) ($validated['remark'] ?? ''));
 
-        $arrival = DB::transaction(function () use ($validated, $user, $remark) {
+        $arrival = DB::transaction(function () use ($validated, $user, $remark, $linkedSpoIds, $closeSpoIds) {
             $arrival = ProductArrival::create([
                 'arrival_number' => ProductArrival::generateArrivalNumber(),
                 'supplier_id' => (int) $validated['supplier_id'],
@@ -539,6 +606,27 @@ class OrderArrivalController extends Controller
                 'remark' => $remark !== '' ? $remark : null,
                 'created_by_user_id' => $user?->id,
             ]);
+
+            if (!empty($linkedSpoIds)) {
+                $closeSet = array_flip($closeSpoIds);
+                $pivotData = [];
+                $spos = SupplierPurchaseOrder::query()
+                    ->whereIn('id', $linkedSpoIds)
+                    ->lockForUpdate()
+                    ->get();
+
+                foreach ($spos as $spo) {
+                    $shouldClose = isset($closeSet[(int) $spo->id]);
+                    $pivotData[$spo->id] = ['is_fully_closed' => $shouldClose];
+                    if ($shouldClose) {
+                        $spo->update(['status' => 'arrived']);
+                    } elseif (($spo->status ?? 'ordered') === 'ordered') {
+                        $spo->update(['status' => 'partial_arrived']);
+                    }
+                }
+
+                $arrival->supplierPurchaseOrders()->sync($pivotData);
+            }
 
             foreach ($validated['lines'] as $lineInput) {
                 $arrivedQty = (int) $lineInput['arrived_qty'];

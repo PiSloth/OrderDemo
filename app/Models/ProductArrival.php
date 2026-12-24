@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ProductArrival extends Model
@@ -55,5 +56,15 @@ class ProductArrival extends Model
     public function lines(): HasMany
     {
         return $this->hasMany(ProductArrivalLine::class, 'product_arrival_id');
+    }
+
+    public function supplierPurchaseOrders(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            SupplierPurchaseOrder::class,
+            'product_arrival_supplier_purchase_order',
+            'product_arrival_id',
+            'supplier_purchase_order_id'
+        )->withPivot('is_fully_closed')->withTimestamps();
     }
 }

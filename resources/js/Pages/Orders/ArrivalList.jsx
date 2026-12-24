@@ -147,6 +147,7 @@ function formatGramRange(minW, maxW) {
 
 export default function ArrivalList({
     issuedSpos = [],
+    openSpos = [],
     estimatedArrivalsByDate = [],
     orderedSummary = { spo_count: 0, total_qty: 0, total_grams: 0 },
     arrivalLines = [],
@@ -278,16 +279,21 @@ export default function ArrivalList({
         });
     };
 
+    const selectableOnPage = useMemo(
+        () => paginatedIssuedSpos.filter((s) => s.status !== 'arrived'),
+        [paginatedIssuedSpos]
+    );
+
     const allOnPageSelected =
-        paginatedIssuedSpos.length > 0 && paginatedIssuedSpos.every((s) => selectedSpoIds.has(s.id));
+        selectableOnPage.length > 0 && selectableOnPage.every((s) => selectedSpoIds.has(s.id));
 
     const toggleSelectAllOnPage = () => {
         setSelectedSpoIds((prev) => {
             const next = new Set(prev);
             if (allOnPageSelected) {
-                paginatedIssuedSpos.forEach((s) => next.delete(s.id));
+                selectableOnPage.forEach((s) => next.delete(s.id));
             } else {
-                paginatedIssuedSpos.forEach((s) => next.add(s.id));
+                selectableOnPage.forEach((s) => next.add(s.id));
             }
             return next;
         });
@@ -319,6 +325,11 @@ export default function ArrivalList({
     const [receivedBranchId, setReceivedBranchId] = useState(defaults.received_branch_id || '');
     const [receivedLocationId, setReceivedLocationId] = useState(defaults.received_location_id || '');
     const [remark, setRemark] = useState(defaults.remark || '');
+    const [selectedFormSpoIds, setSelectedFormSpoIds] = useState(() =>
+        Array.isArray(defaults.spo_ids) ? defaults.spo_ids.map((id) => Number(id)) : []
+    );
+    const [spoCloseModalOpen, setSpoCloseModalOpen] = useState(false);
+    const [closeSpoIdsInModal, setCloseSpoIdsInModal] = useState(() => new Set());
     const [formLines, setFormLines] = useState(() => {
         if (Array.isArray(defaults.lines) && defaults.lines.length > 0) {
             return defaults.lines.map((l, idx) => ({
@@ -356,11 +367,18 @@ export default function ArrivalList({
     }, [filters.tab]);
 
     useEffect(() => {
-        if (!defaults?.spo_number && (!Array.isArray(defaults?.lines) || defaults.lines.length === 0)) {
+        if (
+            !defaults?.spo_number &&
+            (!Array.isArray(defaults?.spo_ids) || defaults.spo_ids.length === 0) &&
+            (!Array.isArray(defaults?.lines) || defaults.lines.length === 0)
+        ) {
             return;
         }
         if (defaults.supplier_id) setSupplierId(defaults.supplier_id);
         if (defaults.remark) setRemark(defaults.remark);
+        if (Array.isArray(defaults.spo_ids)) {
+            setSelectedFormSpoIds(defaults.spo_ids.map((id) => Number(id)));
+        }
         if (Array.isArray(defaults.lines) && defaults.lines.length > 0) {
             setFormLines(
                 defaults.lines.map((l, idx) => ({
@@ -375,7 +393,7 @@ export default function ArrivalList({
                 }))
             );
         }
-    }, [defaults?.spo_number, defaults?.supplier_id, defaults?.remark, defaults?.lines]);
+    }, [defaults?.spo_number, defaults?.spo_ids, defaults?.supplier_id, defaults?.remark, defaults?.lines]);
 
     useEffect(() => {
         if (search === (filters.search || '')) return;
@@ -469,6 +487,61 @@ export default function ArrivalList({
         setFormLines((prev) => (prev.length <= 1 ? prev : prev.filter((l) => l.key !== key)));
     };
 
+    const availableOpenSposForForm = useMemo(() => {
+        const selectedSet = new Set(selectedFormSpoIds);
+        return openSpos.filter((s) => {
+            if (selectedSet.has(Number(s.id))) return false;
+            if (supplierId && Number(s.supplier_id) !== Number(supplierId)) return false;
+            return true;
+        });
+    }, [openSpos, selectedFormSpoIds, supplierId]);
+
+    const selectedFormSpoObjects = useMemo(() => {
+        const byId = new Map(openSpos.map((s) => [Number(s.id), s]));
+        return selectedFormSpoIds.map((id) => byId.get(Number(id))).filter(Boolean);
+    }, [openSpos, selectedFormSpoIds]);
+
+    const executeSaveArrival = async (closeSpoIds = []) => {
+        setSubmittingForm(true);
+        try {
+            const payload = {
+                supplier_id: Number(supplierId),
+                arrival_date: arrivalDate,
+                received_branch_id: Number(receivedBranchId),
+                received_location_id: Number(receivedLocationId),
+                remark: remark.trim() || null,
+                supplier_purchase_order_ids: selectedFormSpoIds,
+                close_spo_ids: closeSpoIds,
+                lines: formLines.map((l) => ({
+                    product_id: Number(l.product_id),
+                    weight_min: l.weight_min === '' ? null : Number(l.weight_min),
+                    weight_max: l.weight_max === '' ? null : Number(l.weight_max),
+                    arrived_qty: Number(l.arrived_qty),
+                    return_qty: Number(l.return_qty || 0),
+                    note: l.note.trim() || null,
+                })),
+            };
+
+            const res = await axios.post('/order/arrivals', payload);
+            toast.success(res.data?.message || 'Arrival recorded.');
+            setSpoCloseModalOpen(false);
+            setCloseSpoIdsInModal(new Set());
+            setSelectedFormSpoIds([]);
+            setRemark('');
+            setFormLines([createEmptyArrivalLine()]);
+            setActiveTab('list');
+            router.reload({ preserveScroll: true });
+        } catch (err) {
+            const msg =
+                err.response?.data?.message ||
+                Object.values(err.response?.data?.errors || {}).flat()[0] ||
+                'Failed to record arrival.';
+            toast.error(msg);
+        } finally {
+            setSubmittingForm(false);
+        }
+    };
+
     const handleSubmitArrival = async (e) => {
         e.preventDefault();
         if (!supplierId) {
@@ -488,39 +561,14 @@ export default function ArrivalList({
             return;
         }
 
-        setSubmittingForm(true);
-        try {
-            const payload = {
-                supplier_id: Number(supplierId),
-                arrival_date: arrivalDate,
-                received_branch_id: Number(receivedBranchId),
-                received_location_id: Number(receivedLocationId),
-                remark: remark.trim() || null,
-                lines: formLines.map((l) => ({
-                    product_id: Number(l.product_id),
-                    weight_min: l.weight_min === '' ? null : Number(l.weight_min),
-                    weight_max: l.weight_max === '' ? null : Number(l.weight_max),
-                    arrived_qty: Number(l.arrived_qty),
-                    return_qty: Number(l.return_qty || 0),
-                    note: l.note.trim() || null,
-                })),
-            };
-
-            const res = await axios.post('/order/arrivals', payload);
-            toast.success(res.data?.message || 'Arrival recorded.');
-            setRemark('');
-            setFormLines([createEmptyArrivalLine()]);
-            setActiveTab('list');
-            router.reload({ preserveScroll: true });
-        } catch (err) {
-            const msg =
-                err.response?.data?.message ||
-                Object.values(err.response?.data?.errors || {}).flat()[0] ||
-                'Failed to record arrival.';
-            toast.error(msg);
-        } finally {
-            setSubmittingForm(false);
+        // If one or more Supplier POs are referenced, ask the user whether to fully close them
+        if (selectedFormSpoIds.length > 0) {
+            setCloseSpoIdsInModal(new Set(selectedFormSpoIds));
+            setSpoCloseModalOpen(true);
+            return;
         }
+
+        await executeSaveArrival([]);
     };
 
     const handleMapOrderLine = async (orderLine) => {
@@ -859,6 +907,7 @@ export default function ArrivalList({
                                                     ? String(spo.expected_arrival_date).slice(0, 10)
                                                     : null);
                                             const isSelected = selectedSpoIds.has(spo.id);
+                                            const isFullyClosed = spo.status === 'arrived';
                                             return (
                                                 <tr
                                                     key={spo.id}
@@ -870,8 +919,14 @@ export default function ArrivalList({
                                                         <input
                                                             type="checkbox"
                                                             checked={isSelected}
-                                                            onChange={() => toggleSpoSelection(spo.id)}
-                                                            className="rounded border-stone-300 text-indigo-600 focus:ring-indigo-500"
+                                                            disabled={isFullyClosed}
+                                                            title={
+                                                                isFullyClosed
+                                                                    ? 'Fully closed — no remaining arrival reference'
+                                                                    : 'Select for multi-line receive'
+                                                            }
+                                                            onChange={() => !isFullyClosed && toggleSpoSelection(spo.id)}
+                                                            className="rounded border-stone-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-35 disabled:cursor-not-allowed"
                                                         />
                                                     </td>
                                                     <td className="px-4 py-3 font-bold text-indigo-700 dark:text-indigo-300 whitespace-nowrap">
@@ -930,13 +985,23 @@ export default function ArrivalList({
                                                                 <FileText className="w-3.5 h-3.5" />
                                                                 Order Slip
                                                             </Link>
-                                                            <Link
-                                                                href={`/order/arrivals?tab=form&spo_id=${spo.id}${spo.supplier_id ? `&supplier_id=${spo.supplier_id}` : ''}${spo.spo_number ? `&spo=${encodeURIComponent(spo.spo_number)}` : ''}`}
-                                                                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
-                                                            >
-                                                                Receive / Return
-                                                                <ArrowRight className="w-3.5 h-3.5" />
-                                                            </Link>
+                                                            {isFullyClosed ? (
+                                                                <span
+                                                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold"
+                                                                    title="Fully closed — no remaining arrival reference"
+                                                                >
+                                                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                                                    Closed
+                                                                </span>
+                                                            ) : (
+                                                                <Link
+                                                                    href={`/order/arrivals?tab=form&spo_id=${spo.id}${spo.supplier_id ? `&supplier_id=${spo.supplier_id}` : ''}${spo.spo_number ? `&spo=${encodeURIComponent(spo.spo_number)}` : ''}`}
+                                                                    className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+                                                                >
+                                                                    Receive / Return
+                                                                    <ArrowRight className="w-3.5 h-3.5" />
+                                                                </Link>
+                                                            )}
                                                         </div>
                                                     </td>
                                                 </tr>
@@ -1032,6 +1097,73 @@ export default function ArrivalList({
                                         {locations.map((loc) => (
                                             <option key={loc.id} value={loc.id}>
                                                 {loc.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+
+                            {/* Linked Supplier Order Numbers (Multi-SPO reference) */}
+                            <div className="space-y-2 pt-1 border-t border-stone-100 dark:border-slate-800">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                        Referenced Supplier Order Numbers (SPO) — Optional
+                                    </label>
+                                    <span className="text-[11px] text-slate-400">
+                                        Only open (non-closed) SPOs can be referenced
+                                    </span>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {selectedFormSpoObjects.map((spo) => (
+                                        <span
+                                            key={spo.id}
+                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-xs font-semibold text-indigo-700 dark:text-indigo-300"
+                                        >
+                                            <FileCheck2 className="w-3.5 h-3.5" />
+                                            <span>{spo.spo_number}</span>
+                                            <span className="text-[10px] font-normal text-indigo-500">
+                                                ({spo.total_qty} pcs)
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setSelectedFormSpoIds((prev) =>
+                                                        prev.filter((id) => Number(id) !== Number(spo.id))
+                                                    )
+                                                }
+                                                className="ml-0.5 rounded p-0.5 hover:bg-indigo-200/70 dark:hover:bg-indigo-900"
+                                                title="Remove SPO reference"
+                                            >
+                                                <X className="w-3 h-3" />
+                                            </button>
+                                        </span>
+                                    ))}
+
+                                    <select
+                                        value=""
+                                        onChange={(e) => {
+                                            const chosenId = Number(e.target.value);
+                                            if (!chosenId) return;
+                                            setSelectedFormSpoIds((prev) =>
+                                                prev.includes(chosenId) ? prev : [...prev, chosenId]
+                                            );
+                                            const chosen = openSpos.find((s) => Number(s.id) === chosenId);
+                                            if (chosen && !supplierId && chosen.supplier_id) {
+                                                setSupplierId(String(chosen.supplier_id));
+                                            }
+                                        }}
+                                        className="h-8 px-2.5 text-xs rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                                    >
+                                        <option value="">
+                                            {availableOpenSposForForm.length > 0
+                                                ? '+ Add Supplier PO Number...'
+                                                : 'No more open SPOs available'}
+                                        </option>
+                                        {availableOpenSposForForm.map((spo) => (
+                                            <option key={spo.id} value={spo.id}>
+                                                {spo.spo_number} · {spo.supplier_name} ({spo.total_qty} pcs
+                                                {spo.status === 'partial_arrived' ? ' · Partial' : ''})
                                             </option>
                                         ))}
                                     </select>
@@ -1383,6 +1515,25 @@ export default function ArrivalList({
                                                                         {line.arrival_number}
                                                                     </Link>
                                                                 </div>
+                                                                {Array.isArray(line.spo_links) && line.spo_links.length > 0 && (
+                                                                    <div className="flex flex-wrap gap-1">
+                                                                        {line.spo_links.map((sl) => (
+                                                                            <Link
+                                                                                key={sl.id}
+                                                                                href={`/order/arrivals/spo/${sl.id}/slip`}
+                                                                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60 text-[10px] font-semibold hover:underline"
+                                                                                title={
+                                                                                    sl.is_fully_closed || sl.status === 'arrived'
+                                                                                        ? `${sl.spo_number} (Fully Closed)`
+                                                                                        : sl.spo_number
+                                                                                }
+                                                                            >
+                                                                                <FileCheck2 className="w-2.5 h-2.5" />
+                                                                                {sl.spo_number}
+                                                                            </Link>
+                                                                        ))}
+                                                                    </div>
+                                                                )}
                                                                 <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                                                                     <Truck className="w-3 h-3 text-slate-400" />
                                                                     <span>{line.supplier_name}</span>
@@ -1855,6 +2006,127 @@ export default function ArrivalList({
                               </div>
                           </aside>
                       </>,
+                      document.body
+                  )
+                : null}
+
+            {/* Ask Fully Close Modal when creating an Arrival with linked Supplier PO(s) */}
+            {spoCloseModalOpen && typeof document !== 'undefined'
+                ? createPortal(
+                      <div className="fixed inset-0 z-[1500] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+                          <div className="w-full max-w-lg rounded-2xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+                              <div className="px-5 py-4 border-b border-stone-200 dark:border-slate-800 flex items-start justify-between gap-3">
+                                  <div>
+                                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                                          Fully Close Supplier PO(s) for This Arrival?
+                                      </h3>
+                                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                                          Checked Supplier POs will be marked as <strong>Fully Closed (Arrived)</strong> and removed from future arrival references.
+                                      </p>
+                                  </div>
+                                  <button
+                                      type="button"
+                                      disabled={submittingForm}
+                                      onClick={() => setSpoCloseModalOpen(false)}
+                                      className="p-1 rounded-lg text-slate-400 hover:bg-stone-100 dark:hover:bg-slate-800"
+                                  >
+                                      <X className="w-4 h-4" />
+                                  </button>
+                              </div>
+
+                              <div className="p-5 space-y-2.5 max-h-72 overflow-y-auto">
+                                  {selectedFormSpoObjects.map((spo) => {
+                                      const checked = closeSpoIdsInModal.has(Number(spo.id));
+                                      return (
+                                          <label
+                                              key={spo.id}
+                                              className={`flex items-center justify-between gap-3 rounded-xl border p-3 cursor-pointer transition ${
+                                                  checked
+                                                      ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/30'
+                                                      : 'border-stone-200 dark:border-slate-700 bg-stone-50/50 dark:bg-slate-800/50'
+                                              }`}
+                                          >
+                                              <div className="flex items-center gap-2.5 min-w-0">
+                                                  <input
+                                                      type="checkbox"
+                                                      checked={checked}
+                                                      onChange={() => {
+                                                          setCloseSpoIdsInModal((prev) => {
+                                                              const next = new Set(prev);
+                                                              const id = Number(spo.id);
+                                                              if (next.has(id)) next.delete(id);
+                                                              else next.add(id);
+                                                              return next;
+                                                          });
+                                                      }}
+                                                      className="rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
+                                                  />
+                                                  <div className="min-w-0">
+                                                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                                          {spo.spo_number}
+                                                      </div>
+                                                      <div className="text-[11px] text-slate-500 truncate">
+                                                          {spo.supplier_name} · {spo.total_qty} pcs ·{' '}
+                                                          {Number(spo.total_grams || 0).toLocaleString()} g
+                                                      </div>
+                                                  </div>
+                                              </div>
+                                              <span
+                                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                                                      checked
+                                                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                                  }`}
+                                              >
+                                                  {checked ? 'Fully Close' : 'Keep Open (Partial)'}
+                                              </span>
+                                          </label>
+                                      );
+                                  })}
+                              </div>
+
+                              <div className="px-5 py-3.5 border-t border-stone-200 dark:border-slate-800 bg-stone-50/70 dark:bg-slate-800/40 flex flex-wrap items-center justify-end gap-2">
+                                  <AppButton
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={submittingForm}
+                                      onClick={() => setSpoCloseModalOpen(false)}
+                                  >
+                                      Cancel
+                                  </AppButton>
+                                  <AppButton
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      disabled={submittingForm}
+                                      onClick={() => executeSaveArrival([])}
+                                  >
+                                      Keep All Open (Partial)
+                                  </AppButton>
+                                  <AppButton
+                                      type="button"
+                                      variant="primary"
+                                      size="sm"
+                                      disabled={submittingForm}
+                                      leftIcon={
+                                          submittingForm ? (
+                                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                          ) : (
+                                              <CheckCircle2 className="w-3.5 h-3.5" />
+                                          )
+                                      }
+                                      onClick={() => executeSaveArrival(Array.from(closeSpoIdsInModal))}
+                                  >
+                                      {submittingForm
+                                          ? 'Saving...'
+                                          : closeSpoIdsInModal.size > 0
+                                            ? `Save & Close (${closeSpoIdsInModal.size})`
+                                            : 'Save Arrival'}
+                                  </AppButton>
+                              </div>
+                          </div>
+                      </div>,
                       document.body
                   )
                 : null}

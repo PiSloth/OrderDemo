@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class SupplierPurchaseOrder extends Model
@@ -81,5 +82,15 @@ class SupplierPurchaseOrder extends Model
     public function lines(): HasMany
     {
         return $this->hasMany(OrderLine::class, 'supplier_purchase_order_id');
+    }
+
+    public function arrivals(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            ProductArrival::class,
+            'product_arrival_supplier_purchase_order',
+            'supplier_purchase_order_id',
+            'product_arrival_id'
+        )->withPivot('is_fully_closed')->withTimestamps();
     }
 }

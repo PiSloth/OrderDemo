@@ -223,6 +223,27 @@ export default function ArrivalSlip({ arrival, lines = [] }) {
                             </div>
                         </div>
 
+                        {Array.isArray(arrival?.supplier_purchase_orders) &&
+                            arrival.supplier_purchase_orders.length > 0 && (
+                                <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 px-3.5 py-2 text-xs text-slate-800 flex flex-wrap items-center gap-2">
+                                    <span className="font-bold text-indigo-900">Supplier Order Numbers:</span>
+                                    {arrival.supplier_purchase_orders.map((spo) => (
+                                        <Link
+                                            key={spo.id}
+                                            href={`/order/arrivals/spo/${spo.id}/slip`}
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-indigo-200 text-indigo-700 font-bold hover:underline print:border-slate-300 print:text-slate-900 print:no-underline"
+                                        >
+                                            {spo.spo_number}
+                                            {spo.is_fully_closed && (
+                                                <span className="text-[10px] font-semibold text-emerald-700">
+                                                    (Closed)
+                                                </span>
+                                            )}
+                                        </Link>
+                                    ))}
+                                </div>
+                            )}
+
                         {arrival?.remark && (
                             <div className="rounded-lg border border-sky-200 bg-sky-50/70 px-3.5 py-2.5 text-xs text-slate-800">
                                 <span className="font-bold text-sky-900">Remark: </span>
