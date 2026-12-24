@@ -815,6 +815,10 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAIAdmin::class])
     ->get('/ai/usage-dashboard', [\App\Http\Controllers\AI\AIUsageDashboardController::class, 'index'])
     ->name('ai.usage-dashboard');
 
+Route::middleware(['auth', \App\Http\Middleware\EnsureAIAdmin::class])
+    ->get('/ai/learning-center', [\App\Http\Controllers\AI\AILearningCenterController::class, 'index'])
+    ->name('ai.learning-center');
+
 Route::middleware(['auth', \App\Http\Middleware\EnsureAIAccess::class])
     ->prefix('ai/meetings')
     ->name('ai.meetings.')

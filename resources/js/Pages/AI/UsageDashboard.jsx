@@ -176,6 +176,13 @@ export default function UsageDashboard({
                         <span className="hidden sm:inline">Refresh</span>
                     </button>
                     <Link
+                        href="/ai/learning-center"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800"
+                    >
+                        <Sparkles className="h-3.5 w-3.5 text-blue-500" />
+                        <span>AI Learning Center</span>
+                    </Link>
+                    <Link
                         href="/ai"
                         className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 dark:hover:bg-blue-500"
                     >

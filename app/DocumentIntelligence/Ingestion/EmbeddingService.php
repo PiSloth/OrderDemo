@@ -70,6 +70,25 @@ class EmbeddingService
     }
 
     /**
+     * Embed a single batch with zero blocking sleep() retries (used by background queue batch jobs).
+     *
+     * @param  array<int|string, string>  $texts
+     * @return array<int|string, array<int, float>>
+     */
+    public function embedBatchSingleAttempt(array $texts): array
+    {
+        if ($texts === []) {
+            return [];
+        }
+
+        if (method_exists($this->provider, 'embedBatchSingleAttempt')) {
+            return $this->provider->embedBatchSingleAttempt($texts);
+        }
+
+        return $this->embedMany($texts);
+    }
+
+    /**
      * Compute cosine similarity between two equal-length float vectors.
      *
      * @param  array<int, float>  $a

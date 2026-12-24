@@ -13,6 +13,7 @@ final readonly class EvidenceAssessmentDTO
     /**
      * @param  array<int, RetrievedChunkDTO>  $acceptedChunks
      * @param  array<int, array<string, mixed>>  $rejectedCandidates
+     * @param  array<string, mixed>  $judgeDiagnostics
      */
     public function __construct(
         public string $status,
@@ -23,6 +24,8 @@ final readonly class EvidenceAssessmentDTO
         public bool $usedLlmJudge = false,
         public int $judgeInputTokens = 0,
         public int $judgeOutputTokens = 0,
+        public string $judgeStatus = 'skipped',
+        public array $judgeDiagnostics = [],
     ) {}
 
     public function isSufficient(): bool

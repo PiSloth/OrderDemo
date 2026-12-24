@@ -38,6 +38,8 @@ class ChunkingService
         $currentSectionPath = [];
         $currentSectionTitle = null;
         $currentSectionKey = null;
+        $currentProvenance = [];
+        $currentExtractionMethod = null;
 
         $flush = function () use (
             &$chunks,
@@ -47,6 +49,7 @@ class ChunkingService
             &$bufferPageEnd,
             &$currentSectionPath,
             &$currentSectionTitle,
+            &$currentProvenance,
             $documentTitle,
             $defaultEncoding
         ): void {
@@ -68,6 +71,7 @@ class ChunkingService
                 content: $trimmed,
                 documentTitle: $documentTitle,
                 defaultEncoding: $defaultEncoding,
+                provenance: $currentProvenance,
             );
 
             $buffer = '';
@@ -93,14 +97,23 @@ class ChunkingService
 
             $sectionChanged = $respectSections && $buffer !== '' && $sectionKey !== $currentSectionKey;
             $pageChanged = ! $crossPageEnabled && $buffer !== '' && $page->pageNumber !== $bufferPageEnd;
+            $provenanceChanged = $buffer !== '' && $currentExtractionMethod !== null && $page->extractionMethod !== $currentExtractionMethod;
 
-            if ($sectionChanged || $pageChanged) {
+            if ($sectionChanged || $pageChanged || $provenanceChanged) {
                 $flush();
             }
 
             $currentSectionPath = $sectionPath;
             $currentSectionTitle = $sectionTitle;
             $currentSectionKey = $sectionKey;
+            $currentExtractionMethod = $page->extractionMethod;
+            $currentProvenance = [
+                'extraction_method' => $page->extractionMethod,
+                'detected_encoding' => $page->detectedEncoding,
+                'extraction_quality' => $page->extractionQuality,
+                'validation_status' => $page->validationStatus,
+                'quality_score' => $page->qualityScore,
+            ];
 
             $paragraphs = preg_split('/\n{2,}/', $text) ?: [$text];
 
@@ -141,6 +154,7 @@ class ChunkingService
                                 content: $slice,
                                 documentTitle: $documentTitle,
                                 defaultEncoding: $defaultEncoding,
+                                provenance: $currentProvenance,
                             );
                         }
                         $step = max(100, $targetChars - $overlapChars);
@@ -202,6 +216,7 @@ class ChunkingService
 
     /**
      * @param  array<int, string>  $sectionPath
+     * @param  array<string, mixed>  $provenance
      */
     protected function makeChunk(
         int $index,
@@ -212,6 +227,7 @@ class ChunkingService
         string $content,
         ?string $documentTitle,
         string $defaultEncoding,
+        array $provenance = [],
     ): DocumentChunkDTO {
         $trimmed = trim($this->sanitizeUtf8($content));
         $cleanTitle = $sectionTitle !== null ? trim($this->sanitizeUtf8($sectionTitle)) : null;
@@ -226,6 +242,11 @@ class ChunkingService
             ? $encodingInfo['encoding']
             : ($defaultEncoding !== '' ? $defaultEncoding : 'ascii');
 
+        $detectedEncoding = (string) ($provenance['detected_encoding'] ?? $encoding);
+        $extractionMethod = (string) ($provenance['extraction_method'] ?? 'text');
+        $extractionQuality = (string) ($provenance['extraction_quality'] ?? 'good');
+        $validationStatus = (string) ($provenance['validation_status'] ?? 'passed');
+
         $metadata = array_filter([
             'document_title' => $documentTitle !== null && trim($documentTitle) !== '' ? trim($documentTitle) : null,
             'section_path' => $cleanPath,
@@ -233,6 +254,10 @@ class ChunkingService
             'page_end' => $resolvedPageEnd,
             'language' => $encodingInfo['language'],
             'encoding' => $encoding,
+            'extraction_method' => $extractionMethod,
+            'detected_encoding' => $detectedEncoding,
+            'extraction_quality' => $extractionQuality,
+            'validation_status' => $validationStatus,
         ], static fn ($v) => $v !== null);
 
         return new DocumentChunkDTO(

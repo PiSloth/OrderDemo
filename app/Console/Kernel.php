@@ -12,8 +12,13 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
-        // Drain queued jobs (e.g. Document Intelligence AI indexing, calendar sync) on shared hosting without Supervisor
-        $schedule->command('queue:work --stop-when-empty --tries=2 --timeout=180 --max-time=50')
+        // Drain queued jobs (extraction + rate-limited Gemini embeddings) on shared hosting without Supervisor
+        $schedule->command('queue:work --queue=default,gemini-embedding --stop-when-empty --tries=3 --timeout=180 --max-time=50')
+            ->everyMinute()
+            ->withoutOverlapping();
+
+        // Recover stale batches and dispatch next ready Gemini embedding batch respecting global RPM limiter
+        $schedule->command('di:dispatch-embedding-batches')
             ->everyMinute()
             ->withoutOverlapping();
 

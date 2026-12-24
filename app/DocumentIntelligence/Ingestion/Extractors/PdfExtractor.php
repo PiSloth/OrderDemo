@@ -16,9 +16,11 @@ class PdfExtractor implements DocumentExtractorInterface
     public function __construct(
         protected ?DocumentStructureAnalyzer $structureAnalyzer = null,
         protected ?MyanmarTextEncodingService $encodingService = null,
+        protected ?PdfVisionExtractor $visionExtractor = null,
     ) {
         $this->structureAnalyzer ??= new DocumentStructureAnalyzer;
         $this->encodingService ??= new MyanmarTextEncodingService;
+        $this->visionExtractor ??= new PdfVisionExtractor;
     }
 
     public function supportedExtensions(): array
@@ -58,7 +60,94 @@ class PdfExtractor implements DocumentExtractorInterface
             throw new RuntimeException('No selectable text found in this PDF. Scanned image PDFs require OCR before AI indexing.');
         }
 
-        $analyzed = $this->structureAnalyzer->cleanAndAnalyzePages($collected);
+        // Page-level Burmese & extraction quality validation (NEVER blindly auto-converts Zawgyi)
+        $pagesPassed = 0;
+        $pagesDegraded = 0;
+        $pagesPoor = 0;
+        $pagesVisionExtracted = 0;
+        $pagesVisionFailed = 0;
+        $visionDurationMs = 0;
+        $failingPageNumbers = [];
+        $qualityByPage = [];
+
+        foreach ($collected as $idx => $entry) {
+            $pNum = (int) $entry['page_number'];
+            $q = $this->encodingService->assessPageQuality((string) $entry['text'], $pNum);
+            $qualityByPage[$idx] = $q;
+
+            if ($q['extraction_quality'] === 'good') {
+                $pagesPassed++;
+            } elseif ($q['extraction_quality'] === 'degraded') {
+                $pagesDegraded++;
+            } else {
+                $pagesPoor++;
+                if ($q['needs_vision_fallback']) {
+                    $failingPageNumbers[] = $pNum;
+                }
+            }
+        }
+
+        // Selective opt-in Gemini Vision fallback ONLY for pages failing text extraction validation
+        $visionEnabled = $this->visionExtractor->isEnabled();
+        if ($visionEnabled && $failingPageNumbers !== []) {
+            $visionStarted = microtime(true);
+            $visionResults = $this->visionExtractor->extractPages($absoluteFilePath, $failingPageNumbers);
+            $visionDurationMs = (int) round((microtime(true) - $visionStarted) * 1000);
+
+            foreach ($collected as $idx => &$entry) {
+                $pNum = (int) $entry['page_number'];
+                if (! in_array($pNum, $failingPageNumbers, true)) {
+                    continue;
+                }
+
+                $vis = $visionResults[$pNum] ?? null;
+                if ($vis === null || trim((string) ($vis['text'] ?? '')) === '') {
+                    $pagesVisionFailed++;
+                    continue;
+                }
+
+                $visQuality = $this->encodingService->assessPageQuality((string) $vis['text'], $pNum);
+                $oldScore = (float) ($qualityByPage[$idx]['quality_score'] ?? 0.0);
+
+                // Replace raw text ONLY when Vision strictly improves quality or passes validation
+                if ($visQuality['validation_status'] === 'passed' || $visQuality['quality_score'] > $oldScore) {
+                    $entry['text'] = $this->normalizePageText((string) $vis['text']);
+                    $visQuality['validation_status'] = 'recovered_via_vision';
+                    $entry['extraction_method'] = 'gemini_vision';
+                    $qualityByPage[$idx] = $visQuality;
+                    $pagesVisionExtracted++;
+                } else {
+                    $pagesVisionFailed++;
+                }
+            }
+            unset($entry);
+        }
+
+        // Attach per-page provenance and drop any remaining empty/scanned pages
+        $usablePages = [];
+        foreach ($collected as $idx => $entry) {
+            $trimmedText = trim((string) $entry['text']);
+            if ($trimmedText === '') {
+                continue;
+            }
+            $q = $qualityByPage[$idx];
+            $usablePages[] = [
+                'page_number' => (int) $entry['page_number'],
+                'text' => $trimmedText,
+                'extraction_method' => (string) ($entry['extraction_method'] ?? $extractorUsed),
+                'detected_encoding' => (string) ($q['detected_encoding'] ?? 'unicode'),
+                'language' => (string) ($q['language'] ?? 'en'),
+                'extraction_quality' => (string) ($q['extraction_quality'] ?? 'good'),
+                'validation_status' => (string) ($q['validation_status'] ?? 'passed'),
+                'quality_score' => (float) ($q['quality_score'] ?? 1.0),
+            ];
+        }
+
+        if ($usablePages === []) {
+            throw new RuntimeException('No selectable text found in this PDF. Scanned image PDFs require OCR before AI indexing.');
+        }
+
+        $analyzed = $this->structureAnalyzer->cleanAndAnalyzePages($usablePages);
         $pages = $analyzed['pages'];
 
         $sampleText = implode("\n\n", array_map(static fn ($p): string => $p->text, array_slice($pages, 0, 10)));
@@ -75,6 +164,13 @@ class PdfExtractor implements DocumentExtractorInterface
                 'detected_language' => $encodingInfo['language'],
                 'detected_encoding' => $encodingInfo['encoding'],
                 'encoding_warnings' => $encodingInfo['warnings'],
+                'pages_passed' => $pagesPassed,
+                'pages_degraded' => $pagesDegraded,
+                'pages_poor' => $pagesPoor,
+                'pages_vision_extracted' => $pagesVisionExtracted,
+                'pages_vision_failed' => $pagesVisionFailed,
+                'vision_enabled' => $visionEnabled,
+                'vision_duration_ms' => $visionDurationMs,
             ],
         );
     }
@@ -138,14 +234,9 @@ class PdfExtractor implements DocumentExtractorInterface
 
         $collected = [];
         foreach ($rawSplits as $idx => $rawText) {
-            $text = $this->normalizePageText($rawText);
-            if ($text === '') {
-                continue;
-            }
-
             $collected[] = [
                 'page_number' => $idx + 1,
-                'text' => $text,
+                'text' => $this->normalizePageText($rawText),
             ];
         }
 
@@ -170,14 +261,9 @@ class PdfExtractor implements DocumentExtractorInterface
 
         foreach ($rawPages as $page) {
             $pageNum++;
-            $text = $this->normalizePageText((string) $page->getText());
-            if ($text === '') {
-                continue;
-            }
-
             $collected[] = [
                 'page_number' => $pageNum,
-                'text' => $text,
+                'text' => $this->normalizePageText((string) $page->getText()),
             ];
         }
 

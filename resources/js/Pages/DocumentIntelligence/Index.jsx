@@ -4,6 +4,7 @@ import axios from 'axios';
 import toast, { Toaster } from 'react-hot-toast';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import RagFeedbackBar from '../../Components/AI/RagFeedbackBar';
 import {
     AlertCircle,
     Building2,
@@ -164,6 +165,8 @@ export default function Index({
     const [loadingBin, setLoadingBin] = useState(false);
     const [loadingDocs, setLoadingDocs] = useState(true);
     const [aiStatusData, setAiStatusData] = useState(null);
+    const [bulkDashboard, setBulkDashboard] = useState(null);
+    const [bulkActionBusy, setBulkActionBusy] = useState(false);
     const [loadingAiStatus, setLoadingAiStatus] = useState(false);
     const [reindexingUuid, setReindexingUuid] = useState(null);
     const [reindexingAll, setReindexingAll] = useState(false);
@@ -819,8 +822,14 @@ export default function Index({
     const refreshAiStatus = async () => {
         setLoadingAiStatus(true);
         try {
-            const res = await axios.get('/api/v1/di/documents/ai-indexing-status');
-            setAiStatusData(res.data?.data ?? null);
+            const [statusRes, dashRes] = await Promise.all([
+                axios.get('/api/v1/di/documents/ai-indexing-status'),
+                axios.get('/api/v1/di/indexing/dashboard').catch(() => null),
+            ]);
+            setAiStatusData(statusRes.data?.data ?? null);
+            if (dashRes?.data?.data) {
+                setBulkDashboard(dashRes.data.data);
+            }
         } catch {
             toast.error('Failed to refresh AI indexing status.');
         } finally {
@@ -832,8 +841,8 @@ export default function Index({
         if (reindexingUuid) return;
         setReindexingUuid(uuid);
         try {
-            await axios.post(`/api/v1/di/documents/${uuid}/reindex`);
-            toast.success(`Re-indexing queued for "${title}".`);
+            await axios.post(`/api/v1/di/documents/${uuid}/reindex`, { async: true, force_batch: true });
+            toast.success(`Background indexing queued for "${title}".`);
             await refreshAiStatus();
             fetchDocuments();
         } catch (err) {
@@ -847,19 +856,49 @@ export default function Index({
         const targets = (aiStatusData?.needs_reindex || []).filter((item) => item.can_manage);
         if (targets.length === 0 || reindexingAll) return;
         setReindexingAll(true);
-        let queued = 0;
         try {
-            for (const item of targets) {
-                try {
-                    await axios.post(`/api/v1/di/documents/${item.uuid}/reindex`);
-                    queued++;
-                } catch {}
-            }
-            toast.success(`Queued re-indexing for ${queued} file(s).`);
+            const res = await axios.post('/api/v1/di/indexing/sessions', {
+                document_uuids: targets.map((item) => item.uuid),
+            });
+            const data = res.data?.data;
+            toast.success(
+                res.data?.message || `Started bulk indexing session for ${data?.total_documents ?? targets.length} file(s).`
+            );
             await refreshAiStatus();
             fetchDocuments();
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Failed to start bulk indexing session.');
         } finally {
             setReindexingAll(false);
+        }
+    };
+
+    const handleBulkPauseResume = async (shouldPause) => {
+        if (bulkActionBusy) return;
+        setBulkActionBusy(true);
+        try {
+            const endpoint = shouldPause ? '/api/v1/di/indexing/pause' : '/api/v1/di/indexing/resume';
+            const res = await axios.post(endpoint);
+            toast.success(res.data?.message || (shouldPause ? 'Indexing paused.' : 'Indexing resumed.'));
+            await refreshAiStatus();
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Action failed.');
+        } finally {
+            setBulkActionBusy(false);
+        }
+    };
+
+    const handleRetryFailedBatches = async () => {
+        if (bulkActionBusy) return;
+        setBulkActionBusy(true);
+        try {
+            const res = await axios.post('/api/v1/di/indexing/retry-failed-batches');
+            toast.success(res.data?.message || 'Retried failed batches.');
+            await refreshAiStatus();
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Retry failed.');
+        } finally {
+            setBulkActionBusy(false);
         }
     };
 
@@ -1032,6 +1071,8 @@ export default function Index({
                     text: data?.answer || '',
                     insufficient: Boolean(data?.insufficient_evidence),
                     citations: data?.citations ?? [],
+                    diagnostic_id: data?.diagnostic_id ?? null,
+                    message_id: data?.message_id ?? null,
                 },
             ]);
         } catch (err) {
@@ -1448,6 +1489,13 @@ export default function Index({
                                                             ))}
                                                         </div>
                                                     )}
+                                                    {item.role === 'assistant' && item.diagnostic_id && (
+                                                        <RagFeedbackBar
+                                                            diagnosticId={item.diagnostic_id}
+                                                            messageId={item.message_id || null}
+                                                            compact
+                                                        />
+                                                    )}
                                                 </div>
                                             </div>
                                         ))
@@ -1779,6 +1827,84 @@ export default function Index({
                                                         </span>
                                                     )}
                                                 </div>
+
+                                                {/* Bulk Free-Tier Quota & Resumable Batch Monitor */}
+                                                {bulkDashboard && (
+                                                    <div className="mt-4 rounded-xl border border-stone-200/80 dark:border-slate-700/80 bg-white/90 dark:bg-slate-900/80 p-3.5 text-xs">
+                                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <span className="font-semibold text-slate-900 dark:text-white">
+                                                                    Rate-Limited Batch Queue
+                                                                </span>
+                                                                <span className="rounded-full bg-blue-50 dark:bg-blue-500/15 px-2 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300">
+                                                                    {bulkDashboard.rate_limiter?.provider} · {bulkDashboard.rate_limiter?.model}
+                                                                </span>
+                                                                {bulkDashboard.rate_limiter?.is_paused && (
+                                                                    <span className="rounded-full bg-amber-100 dark:bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                                                                        Paused{bulkDashboard.rate_limiter?.pause_reason ? ` (${bulkDashboard.rate_limiter.pause_reason})` : ''}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            {bulkDashboard.can_control && (
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={bulkActionBusy}
+                                                                        onClick={() => handleBulkPauseResume(!bulkDashboard.rate_limiter?.is_paused)}
+                                                                        className="rounded-lg border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-stone-50 disabled:opacity-50"
+                                                                    >
+                                                                        {bulkDashboard.rate_limiter?.is_paused ? 'Resume' : 'Pause'}
+                                                                    </button>
+                                                                    {bulkDashboard.summary?.batches?.failed > 0 && (
+                                                                        <button
+                                                                            type="button"
+                                                                            disabled={bulkActionBusy}
+                                                                            onClick={handleRetryFailedBatches}
+                                                                            className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+                                                                        >
+                                                                            Retry Failed Batches ({bulkDashboard.summary.batches.failed})
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                        </div>
+
+                                                        <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                                                            <div className="rounded-lg bg-stone-50 dark:bg-slate-800/70 px-2.5 py-1.5">
+                                                                <div className="text-slate-500 dark:text-slate-400">Chunks Embedded</div>
+                                                                <div className="font-semibold text-slate-900 dark:text-white tabular-nums">
+                                                                    {bulkDashboard.summary?.embedded_chunks ?? 0} / {bulkDashboard.summary?.total_chunks ?? 0}
+                                                                </div>
+                                                            </div>
+                                                            <div className="rounded-lg bg-stone-50 dark:bg-slate-800/70 px-2.5 py-1.5">
+                                                                <div className="text-slate-500 dark:text-slate-400">Quota (this min)</div>
+                                                                <div className="font-semibold text-slate-900 dark:text-white tabular-nums">
+                                                                    {bulkDashboard.rate_limiter?.window_consumed ?? 0} / {bulkDashboard.rate_limiter?.target_rpm ?? 90}
+                                                                </div>
+                                                            </div>
+                                                            <div className="rounded-lg bg-stone-50 dark:bg-slate-800/70 px-2.5 py-1.5">
+                                                                <div className="text-slate-500 dark:text-slate-400">Batches Pending / Retry</div>
+                                                                <div className="font-semibold text-slate-900 dark:text-white tabular-nums">
+                                                                    {(bulkDashboard.summary?.batches?.pending ?? 0) + (bulkDashboard.summary?.batches?.processing ?? 0)} / {bulkDashboard.summary?.batches?.retrying ?? 0}
+                                                                </div>
+                                                            </div>
+                                                            <div className="rounded-lg bg-stone-50 dark:bg-slate-800/70 px-2.5 py-1.5">
+                                                                <div className="text-slate-500 dark:text-slate-400">Estimated Remaining</div>
+                                                                <div className="font-semibold text-slate-900 dark:text-white tabular-nums">
+                                                                    {bulkDashboard.summary?.estimated_remaining_minutes > 0
+                                                                        ? `~${bulkDashboard.summary.estimated_remaining_minutes} min`
+                                                                        : 'Idle'}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        {bulkDashboard.summary?.last_error?.message && (
+                                                            <div className="mt-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200/80 dark:border-rose-800/60 px-2.5 py-1.5 text-[11px] text-rose-700 dark:text-rose-300 break-words">
+                                                                <strong>Last quota error:</strong> {bulkDashboard.summary.last_error.message}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
                                             </div>
 
                                             {/* Re-index Needed Files List */}

@@ -216,6 +216,22 @@ Route::prefix('v1/ai')
                     ->name('settings.show');
                 Route::put('/settings', [\App\Http\Controllers\Api\AI\AIAdminDashboardController::class, 'updateSettings'])
                     ->name('settings.update');
+
+                // AI Learning Center (administrator review, revision-pinned examples & release controls)
+                Route::prefix('learning')
+                    ->name('learning.')
+                    ->group(function () {
+                        Route::get('/summary', [\App\Http\Controllers\AI\AILearningCenterController::class, 'summary']);
+                        Route::get('/feedback', [\App\Http\Controllers\AI\AILearningCenterController::class, 'feedbackIndex']);
+                        Route::get('/feedback/{feedback}', [\App\Http\Controllers\AI\AILearningCenterController::class, 'inspect'])->whereNumber('feedback');
+                        Route::post('/feedback/{feedback}/approve', [\App\Http\Controllers\AI\AILearningCenterController::class, 'approve'])->whereNumber('feedback');
+                        Route::post('/feedback/{feedback}/reject', [\App\Http\Controllers\AI\AILearningCenterController::class, 'reject'])->whereNumber('feedback');
+                        Route::get('/examples', [\App\Http\Controllers\AI\AILearningCenterController::class, 'examplesIndex']);
+                        Route::post('/examples/{example}/publish', [\App\Http\Controllers\AI\AILearningCenterController::class, 'publish'])->whereNumber('example');
+                        Route::post('/examples/{example}/unpublish', [\App\Http\Controllers\AI\AILearningCenterController::class, 'unpublish'])->whereNumber('example');
+                        Route::post('/evaluate', [\App\Http\Controllers\AI\AILearningCenterController::class, 'evaluate']);
+                        Route::get('/export-dataset', [\App\Http\Controllers\AI\AILearningCenterController::class, 'exportDataset']);
+                    });
             });
     });
 
@@ -266,6 +282,23 @@ Route::prefix('v1/di')
             ->name('documents.index');
         Route::get('/documents/ai-indexing-status', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'aiIndexingStatus'])
             ->name('documents.ai-indexing-status');
+
+        Route::prefix('indexing')->name('indexing.')->group(function () {
+            Route::get('/dashboard', [\App\Http\Controllers\Api\DocumentIntelligence\BulkIndexingController::class, 'dashboard'])
+                ->name('dashboard');
+            Route::post('/estimate', [\App\Http\Controllers\Api\DocumentIntelligence\BulkIndexingController::class, 'estimate'])
+                ->name('estimate');
+            Route::post('/sessions', [\App\Http\Controllers\Api\DocumentIntelligence\BulkIndexingController::class, 'startSession'])
+                ->name('sessions.store');
+            Route::post('/pause', [\App\Http\Controllers\Api\DocumentIntelligence\BulkIndexingController::class, 'pause'])
+                ->name('pause');
+            Route::post('/resume', [\App\Http\Controllers\Api\DocumentIntelligence\BulkIndexingController::class, 'resume'])
+                ->name('resume');
+            Route::post('/retry-failed-batches', [\App\Http\Controllers\Api\DocumentIntelligence\BulkIndexingController::class, 'retryFailedBatches'])
+                ->name('retry-failed-batches');
+            Route::post('/retry-failed-documents', [\App\Http\Controllers\Api\DocumentIntelligence\BulkIndexingController::class, 'retryFailedDocuments'])
+                ->name('retry-failed-documents');
+        });
         Route::post('/documents', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'store'])
             ->name('documents.store');
         Route::post('/documents/create-blank', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentController::class, 'createBlank'])
@@ -468,6 +501,12 @@ Route::prefix('v1/di')
             Route::post('/qa/ask', [\App\Http\Controllers\Api\DocumentIntelligence\DocumentAssistantController::class, 'ask'])
                 ->name('qa.ask');
         });
+
+        // Lightweight employee RAG feedback (always pending review — never mutates production retrieval directly)
+        Route::post('/rag/feedback', [\App\Http\Controllers\Api\DocumentIntelligence\RagFeedbackController::class, 'store'])
+            ->name('rag.feedback.store');
+        Route::get('/rag/feedback/mine', [\App\Http\Controllers\Api\DocumentIntelligence\RagFeedbackController::class, 'mine'])
+            ->name('rag.feedback.mine');
     });
 
 // OnlyOffice server-to-server signed endpoints (called directly by docs.shwetatar.com)

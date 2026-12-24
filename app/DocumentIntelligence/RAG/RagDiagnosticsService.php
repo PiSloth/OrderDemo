@@ -101,6 +101,8 @@ class RagDiagnosticsService
                 'reranking_scores' => $rerankingScores,
                 'rejected_candidates' => $evidence->rejectedCandidates,
                 'evidence_status' => $evidence->status,
+                'judge_status' => $evidence->judgeStatus,
+                'judge_diagnostics' => $evidence->judgeDiagnostics !== [] ? $evidence->judgeDiagnostics : null,
                 'final_citations' => $citationSummary,
                 'validation_result' => $validation?->toTelemetryArray(),
                 'duration_ms' => max(0, $durationMs),

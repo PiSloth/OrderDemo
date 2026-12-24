@@ -392,11 +392,17 @@ export default function AIFloatingDrawer({ initialPage }) {
                         prev.map((m) =>
                             m.id === tempId
                                 ? {
-                                      id: `doc-ans-${Date.now()}`,
+                                      id: data?.message_id ?? `doc-ans-${Date.now()}`,
                                       role: 'assistant',
                                       content: data?.answer || '',
                                       citations: data?.citations ?? [],
                                       insufficient: Boolean(data?.insufficient_evidence),
+                                      metadata: {
+                                          rag: {
+                                              diagnostic_id: data?.diagnostic_id ?? null,
+                                              evidence_status: data?.evidence_status ?? null,
+                                          },
+                                      },
                                       status: 'completed',
                                   }
                                 : m

@@ -18,6 +18,7 @@ import {
     X,
 } from 'lucide-react';
 import AnalysisReportCard from './AnalysisReportCard';
+import RagFeedbackBar from './RagFeedbackBar';
 
 const QUICK_REFINEMENTS = [
     { label: 'Shorter', instruction: 'Make this more concise while preserving the core brand message.' },
@@ -589,6 +590,7 @@ export default function MessageBubble({
                 </div>
 
                 {!isFailed && !isMessageStreaming && message.content && (
+                    <div>
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 px-1 text-[11px] text-slate-400">
                         <button
                             type="button"
@@ -624,6 +626,15 @@ export default function MessageBubble({
                                 {message.input_tokens.toLocaleString()} in · {(message.output_tokens ?? 0).toLocaleString()} out
                             </span>
                         )}
+                    </div>
+                    {message.metadata?.rag?.diagnostic_id && (
+                        <div className="px-1">
+                            <RagFeedbackBar
+                                diagnosticId={message.metadata.rag.diagnostic_id}
+                                messageId={typeof message.id === 'number' ? message.id : null}
+                            />
+                        </div>
+                    )}
                     </div>
                 )}
             </div>

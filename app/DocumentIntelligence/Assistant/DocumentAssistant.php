@@ -118,7 +118,7 @@ class DocumentAssistant
 
             $conversation->forceFill(['last_message_at' => now()])->save();
 
-            $this->diagnostics->record(
+            $diagnostic = $this->diagnostics->record(
                 requestId: $requestId,
                 entryPoint: 'document_assistant',
                 user: $user,
@@ -132,12 +132,20 @@ class DocumentAssistant
                 durationMs: (int) round((microtime(true) - $startedAt) * 1000),
             );
 
+            if ($diagnostic) {
+                $meta = $assistantMessage->metadata ?? [];
+                $meta['rag']['diagnostic_id'] = $diagnostic->id;
+                $assistantMessage->forceFill(['metadata' => $meta])->save();
+            }
+
             return [
                 'conversation_uuid' => $conversation->uuid,
                 'message_id' => $assistantMessage->id,
+                'diagnostic_id' => $diagnostic?->id,
                 'answer' => $assistantMessage->content,
                 'insufficient_evidence' => true,
                 'evidence_status' => $evidence->status,
+                'judge_status' => $evidence->judgeStatus,
                 'citations' => [],
             ];
         }
@@ -200,7 +208,7 @@ class DocumentAssistant
         $conversation->forceFill(['last_message_at' => now()])->save();
         $this->usageService->recordSuccess($user, $conversation, $assistantMessage, $response);
 
-        $this->diagnostics->record(
+        $diagnostic = $this->diagnostics->record(
             requestId: $requestId,
             entryPoint: 'document_assistant',
             user: $user,
@@ -216,12 +224,20 @@ class DocumentAssistant
             generationOutputTokens: (int) ($response->outputTokens ?? 0),
         );
 
+        if ($diagnostic) {
+            $meta = $assistantMessage->metadata ?? [];
+            $meta['rag']['diagnostic_id'] = $diagnostic->id;
+            $assistantMessage->forceFill(['metadata' => $meta])->save();
+        }
+
         return [
             'conversation_uuid' => $conversation->uuid,
             'message_id' => $assistantMessage->id,
+            'diagnostic_id' => $diagnostic?->id,
             'answer' => $assistantMessage->content,
             'insufficient_evidence' => $validation->insufficientEvidence,
             'evidence_status' => $validation->insufficientEvidence ? 'insufficient' : $evidence->status,
+            'judge_status' => $evidence->judgeStatus,
             'citations' => $citationArrays,
             'usage' => [
                 'input_tokens' => $response->inputTokens,

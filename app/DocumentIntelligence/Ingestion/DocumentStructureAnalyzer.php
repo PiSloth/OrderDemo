@@ -42,6 +42,13 @@ class DocumentStructureAnalyzer
 
         foreach ($rawPages as $entry) {
             $pageNumber = (int) $entry['page_number'];
+            $extractionMethod = (string) ($entry['extraction_method'] ?? 'text');
+            $detectedEncoding = (string) ($entry['detected_encoding'] ?? 'unicode');
+            $language = (string) ($entry['language'] ?? 'en');
+            $extractionQuality = (string) ($entry['extraction_quality'] ?? 'good');
+            $validationStatus = (string) ($entry['validation_status'] ?? 'passed');
+            $qualityScore = (float) ($entry['quality_score'] ?? 1.0);
+
             $lines = preg_split("/\r\n|\n|\r/", (string) $entry['text']) ?: [];
             $cleanedLines = $this->stripPageBoilerplate($lines, $repeatingHeaderFooters, $stripEnabled, $strippedCount);
 
@@ -67,6 +74,12 @@ class DocumentStructureAnalyzer
                             sectionTitle: $path !== [] ? implode(' > ', $path) : $documentTitle,
                             text: $blockText,
                             sectionPath: $path,
+                            extractionMethod: $extractionMethod,
+                            detectedEncoding: $detectedEncoding,
+                            language: $language,
+                            extractionQuality: $extractionQuality,
+                            validationStatus: $validationStatus,
+                            qualityScore: $qualityScore,
                         );
                         $currentBlockLines = [];
                     }
@@ -98,6 +111,12 @@ class DocumentStructureAnalyzer
                     sectionTitle: $path !== [] ? implode(' > ', $path) : $documentTitle,
                     text: $finalBlockText,
                     sectionPath: $path,
+                    extractionMethod: $extractionMethod,
+                    detectedEncoding: $detectedEncoding,
+                    language: $language,
+                    extractionQuality: $extractionQuality,
+                    validationStatus: $validationStatus,
+                    qualityScore: $qualityScore,
                 );
             }
         }

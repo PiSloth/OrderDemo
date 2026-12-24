@@ -8,6 +8,7 @@ use App\DocumentIntelligence\Ingestion\ChunkingService;
 use App\DocumentIntelligence\Ingestion\DocumentStructureAnalyzer;
 use App\DocumentIntelligence\Ingestion\Extractors\PdfExtractor;
 use App\DocumentIntelligence\Ingestion\MyanmarTextEncodingService;
+use App\DocumentIntelligence\Ingestion\Providers\GeminiEmbeddingProvider;
 use App\DocumentIntelligence\Ingestion\Providers\OpenAIEmbeddingProvider;
 use Illuminate\Http\Client\Request as HttpClientRequest;
 use Illuminate\Support\Facades\Http;
@@ -246,5 +247,74 @@ class DocumentStructureAndChunkingUnitTest extends TestCase
         $ref = new \ReflectionMethod(PdfExtractor::class, 'extractRawPagesViaPdftotext');
         $ref->setAccessible(true);
         $this->assertNull($ref->invoke($extractor, __FILE__));
+    }
+
+    public function test_gemini_embedding_429_surfaces_sanitized_quota_details_and_fails_fast_on_hard_quota(): void
+    {
+        $fakeKey = 'AIzaTestSecretKeyShouldNeverLeak987654';
+        config()->set('ai.providers.gemini.api_key', $fakeKey);
+        config()->set('ai.providers.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta');
+        config()->set('document_intelligence.embeddings.gemini_model', 'gemini-embedding-001');
+        config()->set('document_intelligence.embeddings.retry_times', 3);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/*:embedContent' => Http::response([
+                'error' => [
+                    'code' => 429,
+                    'status' => 'RESOURCE_EXHAUSTED',
+                    'message' => "You exceeded your current quota for key {$fakeKey}. Please check your plan and billing details.",
+                    'details' => [
+                        [
+                            '@type' => 'type.googleapis.com/google.rpc.QuotaFailure',
+                            'violations' => [
+                                [
+                                    'quotaMetric' => 'generativelanguage.googleapis.com/embed_content_free_tier_requests',
+                                    'quotaId' => 'EmbedContentRequestsPerDayPerProjectPerModel-FreeTier',
+                                    'quotaValue' => '0',
+                                    'quotaDimensions' => [
+                                        'location' => 'global',
+                                        'model' => 'gemini-embedding-001',
+                                    ],
+                                ],
+                            ],
+                        ],
+                        [
+                            '@type' => 'type.googleapis.com/google.rpc.RetryInfo',
+                            'retryDelay' => '42s',
+                        ],
+                    ],
+                ],
+            ], 429),
+        ]);
+
+        $provider = new GeminiEmbeddingProvider;
+        $caught = null;
+        try {
+            $provider->embed('test chunk');
+        } catch (RuntimeException $e) {
+            $caught = $e;
+        }
+
+        $this->assertNotNull($caught);
+        $msg = $caught->getMessage();
+        $this->assertStringContainsString('status 429', $msg);
+        $this->assertStringContainsString('RESOURCE_EXHAUSTED', $msg);
+        $this->assertStringContainsString('model=gemini-embedding-001', $msg);
+        $this->assertStringContainsString('quotaId=EmbedContentRequestsPerDayPerProjectPerModel-FreeTier', $msg);
+        $this->assertStringContainsString('quotaMetric=generativelanguage.googleapis.com/embed_content_free_tier_requests', $msg);
+        $this->assertStringContainsString('quotaValue=0', $msg);
+        $this->assertStringContainsString('retryDelay=42s', $msg);
+        $this->assertStringNotContainsString($fakeKey, $msg);
+        $this->assertStringContainsString('[REDACTED]', $msg);
+
+        // Structured diagnostics preserved for indexing_metadata
+        $diag = $provider->lastErrorDiagnostics();
+        $this->assertIsArray($diag);
+        $this->assertSame('42s', $diag['retry_delay']);
+        $this->assertCount(1, $diag['violations']);
+        $this->assertArrayHasKey('last_error', $provider->lastBatchStats());
+
+        // Hard daily / zero-limit quota MUST fail fast (1 request, zero retry loop)
+        Http::assertSentCount(1);
     }
 }

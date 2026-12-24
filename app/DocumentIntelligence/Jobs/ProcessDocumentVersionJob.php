@@ -21,6 +21,7 @@ class ProcessDocumentVersionJob implements ShouldQueue
 
     public function __construct(
         public readonly int $revisionId,
+        public readonly bool $forceBatchMode = false,
     ) {}
 
     public function handle(IndexingService $indexingService): void
@@ -67,7 +68,17 @@ class ProcessDocumentVersionJob implements ShouldQueue
             }
         });
 
-        $indexingService->indexRevision($revision);
+        $useBatchMode = $this->forceBatchMode
+            || ((bool) config('document_intelligence.embeddings.resumable_batch_mode', true) && config('queue.default') !== 'sync');
+
+        if ($useBatchMode) {
+            $prep = $indexingService->prepareRevisionBatches($revision);
+            if (! $prep['completed'] && $prep['batch_ids'] !== []) {
+                EmbedDocumentBatchJob::dispatch($prep['batch_ids'][0]);
+            }
+        } else {
+            $indexingService->indexRevision($revision);
+        }
         $completedInHandle = true;
     }
 

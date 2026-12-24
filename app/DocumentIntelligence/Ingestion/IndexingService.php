@@ -8,6 +8,7 @@ use App\Models\CompanyDocument;
 use App\Models\CompanyDocumentRevision;
 use App\Models\DocumentIntelligence\CompanyDocumentChunk;
 use App\Models\DocumentIntelligence\CompanyDocumentEmbedding;
+use App\Models\DocumentIntelligence\CompanyDocumentEmbeddingBatch;
 use App\Models\DocumentIntelligence\CompanyDocumentProcessingLog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -196,6 +197,13 @@ class IndexingService
                 'stripped_header_footer_lines' => (int) ($encodingMeta['stripped_header_footer_lines'] ?? 0),
                 'headings_detected' => (int) ($encodingMeta['headings_detected'] ?? 0),
                 'extractor' => (string) ($encodingMeta['extractor'] ?? 'default'),
+                'pages_passed' => (int) ($encodingMeta['pages_passed'] ?? 0),
+                'pages_degraded' => (int) ($encodingMeta['pages_degraded'] ?? 0),
+                'pages_poor' => (int) ($encodingMeta['pages_poor'] ?? 0),
+                'pages_vision_extracted' => (int) ($encodingMeta['pages_vision_extracted'] ?? 0),
+                'pages_vision_failed' => (int) ($encodingMeta['pages_vision_failed'] ?? 0),
+                'vision_enabled' => (bool) ($encodingMeta['vision_enabled'] ?? false),
+                'vision_duration_ms' => (int) ($encodingMeta['vision_duration_ms'] ?? 0),
                 'activated_at' => $activatedAt->toISOString(),
             ];
 
@@ -338,14 +346,402 @@ class IndexingService
             ->where('updated_at', '<', $cutoff)
             ->get();
 
+        $recovered = 0;
         foreach ($staleRevisions as $rev) {
+            // Do NOT abort revisions that are actively progressing via decoupled embedding batches
+            $hasActiveBatches = CompanyDocumentEmbeddingBatch::query()
+                ->where('company_document_revision_id', $rev->id)
+                ->whereIn('status', [
+                    CompanyDocumentEmbeddingBatch::STATUS_PENDING,
+                    CompanyDocumentEmbeddingBatch::STATUS_PROCESSING,
+                    CompanyDocumentEmbeddingBatch::STATUS_RETRYING,
+                    CompanyDocumentEmbeddingBatch::STATUS_PAUSED,
+                ])
+                ->exists();
+
+            if ($hasActiveBatches) {
+                continue;
+            }
+
             $this->markRevisionFailed(
                 $rev,
                 "Indexing timed out or worker terminated unexpectedly after exceeding {$minutes} minutes. Please re-index."
             );
+            $recovered++;
         }
 
-        return $staleRevisions->count();
+        return $recovered;
+    }
+
+    /**
+     * Decoupled Phase 1 for Free-Tier Bulk Indexing:
+     * Extract text, chunk, copy reusable SHA-256 vectors (matching provider+model+dimensions),
+     * persist chunks, and create persistent `CompanyDocumentEmbeddingBatch` rows ONLY for unembedded chunks.
+     * NEVER deletes completed batches or alters `active_indexed_revision_id` until finalized.
+     *
+     * @return array{completed: bool, batch_ids: array<int, int>, total_chunks: int, reused_chunks: int}
+     */
+    public function prepareRevisionBatches(CompanyDocumentRevision $revision): array
+    {
+        $startedAt = microtime(true);
+        $document = $revision->document;
+        if (! $document) {
+            throw new RuntimeException('Parent document not found for revision.');
+        }
+
+        if (! $document->ai_enabled) {
+            $revision->forceFill([
+                'indexing_status' => CompanyDocumentRevision::INDEXING_SKIPPED,
+                'indexing_error' => null,
+            ])->save();
+
+            return ['completed' => true, 'batch_ids' => [], 'total_chunks' => 0, 'reused_chunks' => 0];
+        }
+
+        $provider = $this->embeddingService->providerName();
+        $model = $this->embeddingService->modelName();
+
+        // Idempotent resume: if batches already exist for this revision, never duplicate or re-extract!
+        $existingBatches = CompanyDocumentEmbeddingBatch::query()
+            ->where('company_document_revision_id', $revision->id)
+            ->orderBy('batch_number')
+            ->get();
+
+        if ($existingBatches->isNotEmpty()) {
+            $pendingIds = $existingBatches
+                ->where('status', '!=', CompanyDocumentEmbeddingBatch::STATUS_COMPLETED)
+                ->pluck('id')
+                ->map(static fn ($id): int => (int) $id)
+                ->values()
+                ->all();
+
+            if ($pendingIds === []) {
+                $this->finalizeAndActivateRevision($revision);
+
+                return [
+                    'completed' => true,
+                    'batch_ids' => [],
+                    'total_chunks' => CompanyDocumentChunk::where('company_document_revision_id', $revision->id)->count(),
+                    'reused_chunks' => 0,
+                ];
+            }
+
+            return [
+                'completed' => false,
+                'batch_ids' => $pendingIds,
+                'total_chunks' => CompanyDocumentChunk::where('company_document_revision_id', $revision->id)->count(),
+                'reused_chunks' => 0,
+            ];
+        }
+
+        $revision->forceFill([
+            'indexing_status' => CompanyDocumentRevision::INDEXING_PROCESSING,
+            'indexing_error' => null,
+        ])->save();
+
+        $extractStarted = microtime(true);
+        $extracted = $this->extractRevisionContent($document, $revision);
+        $extractMs = (int) round((microtime(true) - $extractStarted) * 1000);
+        $this->logStage($revision, 'extract', 'completed', (int) ($extracted->pageCount ?? 0), $extractStarted);
+
+        $encodingMeta = $extracted->extractionMetadata;
+        if ($encodingMeta === []) {
+            $inspected = $this->encodingService->inspect($extracted->fullText());
+            $encodingMeta = [
+                'stripped_header_footer_lines' => 0,
+                'headings_detected' => 0,
+                'detected_language' => $inspected['language'],
+                'detected_encoding' => $inspected['encoding'],
+                'encoding_warnings' => $inspected['warnings'],
+            ];
+        }
+
+        $chunkStarted = microtime(true);
+        $chunks = $this->chunkingService->chunk($extracted, (string) $document->title);
+        if ($chunks === []) {
+            throw new RuntimeException('No indexable text chunks could be created from this document.');
+        }
+        $this->logStage($revision, 'chunk', 'completed', count($chunks), $chunkStarted);
+
+        // Reuse existing embeddings matching document + provider + model + valid dimensions + SHA-256 content_hash
+        $chunkHashes = array_values(array_unique(array_map(static fn ($c): string => $c->contentHash, $chunks)));
+        $reusableVectors = [];
+        if ($chunkHashes !== []) {
+            $existingRows = CompanyDocumentChunk::query()
+                ->join('company_document_embeddings as e', 'e.chunk_id', '=', 'company_document_chunks.id')
+                ->where('company_document_chunks.company_document_id', $document->id)
+                ->where('e.provider', $provider)
+                ->where('e.model', $model)
+                ->where('e.dimensions', '>', 0)
+                ->whereIn('company_document_chunks.content_hash', $chunkHashes)
+                ->get(['company_document_chunks.content_hash', 'e.vector', 'e.dimensions']);
+
+            foreach ($existingRows as $row) {
+                $vec = is_string($row->vector) ? json_decode($row->vector, true) : $row->vector;
+                if (is_array($vec) && $vec !== [] && count($vec) === (int) $row->dimensions) {
+                    $reusableVectors[(string) $row->content_hash] = $vec;
+                }
+            }
+        }
+
+        $classification = $this->classifierService->classify($document, $extracted, $chunks);
+        $batchSize = max(1, min(50, (int) config('document_intelligence.embeddings.batch_size', 50)));
+        $maxBatchTokens = max(500, (int) config('document_intelligence.embeddings.max_batch_tokens', 24000));
+        $maxAttempts = max(1, (int) config('document_intelligence.embeddings.max_batch_attempts', 8));
+
+        $reusedCount = 0;
+        $createdBatchIds = [];
+
+        DB::transaction(function () use (
+            $document,
+            $revision,
+            $extracted,
+            $chunks,
+            $reusableVectors,
+            $provider,
+            $model,
+            $batchSize,
+            $maxBatchTokens,
+            $maxAttempts,
+            $extractMs,
+            $encodingMeta,
+            $classification,
+            &$reusedCount,
+            &$createdBatchIds
+        ): void {
+            CompanyDocumentEmbedding::where('company_document_revision_id', $revision->id)->delete();
+            CompanyDocumentChunk::where('company_document_revision_id', $revision->id)->delete();
+
+            $unembeddedChunks = [];
+            foreach ($chunks as $dto) {
+                $chunkModel = CompanyDocumentChunk::create([
+                    'company_document_id' => $document->id,
+                    'company_document_revision_id' => $revision->id,
+                    'chunk_index' => $dto->chunkIndex,
+                    'page_number' => $dto->pageNumber,
+                    'section_title' => $dto->sectionTitle,
+                    'content' => $dto->content,
+                    'token_estimate' => $dto->tokenEstimate,
+                    'content_hash' => $dto->contentHash,
+                    'metadata' => $dto->metadata !== [] ? $dto->metadata : null,
+                ]);
+
+                if (isset($reusableVectors[$dto->contentHash])) {
+                    $vec = $reusableVectors[$dto->contentHash];
+                    CompanyDocumentEmbedding::create([
+                        'chunk_id' => $chunkModel->id,
+                        'company_document_id' => $document->id,
+                        'company_document_revision_id' => $revision->id,
+                        'provider' => $provider,
+                        'model' => $model,
+                        'dimensions' => count($vec),
+                        'vector' => $vec,
+                    ]);
+                    $reusedCount++;
+                } else {
+                    $unembeddedChunks[] = $chunkModel;
+                }
+            }
+
+            // Pack unembedded chunks into persistent token-aware batches (never exceeding 50 chunks)
+            $currentIds = [];
+            $currentTokens = 0;
+            $batchNumber = 1;
+
+            foreach ($unembeddedChunks as $chunkModel) {
+                $estTokens = max(1, (int) $chunkModel->token_estimate) + 10;
+                if ($currentIds !== [] && (count($currentIds) >= $batchSize || ($currentTokens + $estTokens) > $maxBatchTokens)) {
+                    $batch = CompanyDocumentEmbeddingBatch::create([
+                        'company_document_id' => $document->id,
+                        'company_document_revision_id' => $revision->id,
+                        'batch_number' => $batchNumber++,
+                        'chunk_ids' => $currentIds,
+                        'chunk_count' => count($currentIds),
+                        'provider' => $provider,
+                        'model' => $model,
+                        'status' => CompanyDocumentEmbeddingBatch::STATUS_PENDING,
+                        'attempts' => 0,
+                        'max_attempts' => $maxAttempts,
+                    ]);
+                    $createdBatchIds[] = (int) $batch->id;
+                    $currentIds = [];
+                    $currentTokens = 0;
+                }
+
+                $currentIds[] = (int) $chunkModel->id;
+                $currentTokens += $estTokens;
+            }
+
+            if ($currentIds !== []) {
+                $batch = CompanyDocumentEmbeddingBatch::create([
+                    'company_document_id' => $document->id,
+                    'company_document_revision_id' => $revision->id,
+                    'batch_number' => $batchNumber,
+                    'chunk_ids' => $currentIds,
+                    'chunk_count' => count($currentIds),
+                    'provider' => $provider,
+                    'model' => $model,
+                    'status' => CompanyDocumentEmbeddingBatch::STATUS_PENDING,
+                    'attempts' => 0,
+                    'max_attempts' => $maxAttempts,
+                ]);
+                $createdBatchIds[] = (int) $batch->id;
+            }
+
+            $revision->forceFill([
+                'page_count' => $extracted->pageCount,
+                'indexing_metadata' => [
+                    'mode' => 'resumable_batch',
+                    'extraction_duration_ms' => $extractMs,
+                    'total_pages' => (int) ($extracted->pageCount ?? 0),
+                    'total_chunks' => count($chunks),
+                    'reused_chunks' => $reusedCount,
+                    'pending_chunks' => count($unembeddedChunks),
+                    'total_batches' => count($createdBatchIds),
+                    'provider' => $provider,
+                    'model' => $model,
+                    'detected_language' => $encodingMeta['detected_language'] ?? $classification['ai_primary_language'],
+                    'detected_encoding' => $encodingMeta['detected_encoding'] ?? 'unicode',
+                    'encoding_warnings' => $encodingMeta['encoding_warnings'] ?? [],
+                    'stripped_header_footer_lines' => (int) ($encodingMeta['stripped_header_footer_lines'] ?? 0),
+                    'headings_detected' => (int) ($encodingMeta['headings_detected'] ?? 0),
+                    'extractor' => (string) ($encodingMeta['extractor'] ?? 'default'),
+                    'pages_passed' => (int) ($encodingMeta['pages_passed'] ?? 0),
+                    'pages_degraded' => (int) ($encodingMeta['pages_degraded'] ?? 0),
+                    'pages_poor' => (int) ($encodingMeta['pages_poor'] ?? 0),
+                    'pages_vision_extracted' => (int) ($encodingMeta['pages_vision_extracted'] ?? 0),
+                    'pages_vision_failed' => (int) ($encodingMeta['pages_vision_failed'] ?? 0),
+                    'vision_enabled' => (bool) ($encodingMeta['vision_enabled'] ?? false),
+                    'vision_duration_ms' => (int) ($encodingMeta['vision_duration_ms'] ?? 0),
+                ],
+            ])->save();
+
+            if (! $document->ai_classification_verified) {
+                CompanyDocument::withoutSyncingToSearch(function () use ($document, $classification): void {
+                    $document->forceFill([
+                        'ai_document_type' => $classification['ai_document_type'],
+                        'ai_subject' => $classification['ai_subject'],
+                        'ai_primary_language' => $classification['ai_primary_language'],
+                    ])->save();
+                });
+            }
+        });
+
+        // 100% SHA-256 hash reuse -> activate immediately with 0 embedding API calls!
+        if ($createdBatchIds === []) {
+            $this->finalizeAndActivateRevision($revision->fresh('document'));
+
+            return [
+                'completed' => true,
+                'batch_ids' => [],
+                'total_chunks' => count($chunks),
+                'reused_chunks' => $reusedCount,
+            ];
+        }
+
+        $this->logStage($revision, 'embed', 'started', count($createdBatchIds), $startedAt);
+
+        return [
+            'completed' => false,
+            'batch_ids' => $createdBatchIds,
+            'total_chunks' => count($chunks),
+            'reused_chunks' => $reusedCount,
+        ];
+    }
+
+    /**
+     * Validate every chunk in `$revision` has a uniform-dimension embedding, then atomically
+     * switch `company_documents.active_indexed_revision_id` to `$revision->id`.
+     */
+    public function finalizeAndActivateRevision(CompanyDocumentRevision $revision): bool
+    {
+        $document = $revision->document;
+        if (! $document) {
+            return false;
+        }
+
+        $totalChunks = CompanyDocumentChunk::query()
+            ->where('company_document_revision_id', $revision->id)
+            ->count();
+
+        if ($totalChunks === 0) {
+            return false;
+        }
+
+        $totalEmbeddings = CompanyDocumentEmbedding::query()
+            ->where('company_document_revision_id', $revision->id)
+            ->where('dimensions', '>', 0)
+            ->count();
+
+        if ($totalEmbeddings < $totalChunks) {
+            return false;
+        }
+
+        $distinctDims = CompanyDocumentEmbedding::query()
+            ->where('company_document_revision_id', $revision->id)
+            ->distinct()
+            ->pluck('dimensions')
+            ->all();
+
+        if (count($distinctDims) !== 1 || (int) $distinctDims[0] <= 0) {
+            return false;
+        }
+
+        $activatedAt = now();
+        $meta = is_array($revision->indexing_metadata) ? $revision->indexing_metadata : [];
+        $reused = (int) ($meta['reused_chunks'] ?? 0);
+        $meta['total_chunks'] = $totalChunks;
+        $meta['embedded_chunks'] = max(0, $totalChunks - $reused);
+        $meta['dimensions'] = (int) $distinctDims[0];
+        $meta['activated_at'] = $activatedAt->toISOString();
+
+        DB::transaction(function () use ($document, $revision, $activatedAt, $meta): void {
+            $revision->forceFill([
+                'indexing_status' => CompanyDocumentRevision::INDEXING_COMPLETED,
+                'indexing_error' => null,
+                'indexed_at' => $activatedAt,
+                'activated_at' => $activatedAt,
+                'indexing_metadata' => $meta,
+            ])->save();
+
+            if (($revision->is_current || (int) $document->current_revision_id === (int) $revision->id)
+                && $document->status === CompanyDocument::STATUS_APPROVED
+            ) {
+                CompanyDocument::withoutSyncingToSearch(function () use ($document, $revision): void {
+                    $document->forceFill([
+                        'active_indexed_revision_id' => $revision->id,
+                    ])->save();
+                });
+            }
+        });
+
+        $this->logStage($revision, 'index', 'completed', $totalChunks, microtime(true));
+
+        return true;
+    }
+
+    /**
+     * VPS restart recovery: reset batches stuck in `processing` back to `retrying`.
+     * NEVER touches completed batches.
+     */
+    public function recoverStaleBatches(?int $staleMinutes = null): int
+    {
+        $minutes = max(1, $staleMinutes ?? (int) config('document_intelligence.indexing.stale_processing_minutes', 10));
+        $cutoff = now()->subMinutes($minutes);
+
+        return CompanyDocumentEmbeddingBatch::query()
+            ->where('status', CompanyDocumentEmbeddingBatch::STATUS_PROCESSING)
+            ->where(function ($q) use ($cutoff): void {
+                $q->where('started_at', '<', $cutoff)
+                    ->orWhere(function ($q2) use ($cutoff): void {
+                        $q2->whereNull('started_at')->where('updated_at', '<', $cutoff);
+                    });
+            })
+            ->update([
+                'status' => CompanyDocumentEmbeddingBatch::STATUS_RETRYING,
+                'next_retry_at' => now(),
+                'updated_at' => now(),
+            ]);
     }
 
     protected function extractRevisionContent(CompanyDocument $document, CompanyDocumentRevision $revision): ExtractedDocument

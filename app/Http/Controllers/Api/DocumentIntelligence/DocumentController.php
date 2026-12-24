@@ -565,10 +565,11 @@ XML;
         ])->save();
 
         $runAsync = $request->boolean('async', false);
+        $forceBatch = $request->boolean('force_batch', $runAsync);
         if ($runAsync) {
-            ProcessDocumentVersionJob::dispatch($doc->currentRevision->id);
+            ProcessDocumentVersionJob::dispatch($doc->currentRevision->id, $forceBatch);
         } else {
-            ProcessDocumentVersionJob::dispatchSync($doc->currentRevision->id);
+            ProcessDocumentVersionJob::dispatchSync($doc->currentRevision->id, false);
         }
 
         $fresh = $this->documentService->findByUuidOrFail($doc->uuid);

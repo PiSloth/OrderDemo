@@ -236,7 +236,7 @@ class ConversationService
 
         if (! empty($driveContext['rag_context'])) {
             $ragCtx = $driveContext['rag_context'];
-            $this->ragDiagnostics->record(
+            $diagnostic = $this->ragDiagnostics->record(
                 requestId: $requestId,
                 entryPoint: 'workspace_chat',
                 user: $user,
@@ -251,6 +251,12 @@ class ConversationService
                 generationInputTokens: (int) ($aiResponse->inputTokens ?? 0),
                 generationOutputTokens: (int) ($aiResponse->outputTokens ?? 0),
             );
+
+            if ($diagnostic) {
+                $meta = $assistantMessage->metadata ?? [];
+                $meta['rag']['diagnostic_id'] = $diagnostic->id;
+                $assistantMessage->forceFill(['metadata' => $meta])->save();
+            }
         }
 
         $this->usageService->recordSuccess(
@@ -432,7 +438,7 @@ class ConversationService
 
         if (! empty($driveContext['rag_context'])) {
             $ragCtx = $driveContext['rag_context'];
-            $this->ragDiagnostics->record(
+            $diagnostic = $this->ragDiagnostics->record(
                 requestId: $streamRequestId,
                 entryPoint: 'workspace_chat',
                 user: $user,
@@ -447,6 +453,12 @@ class ConversationService
                 generationInputTokens: (int) ($aiResponse->inputTokens ?? 0),
                 generationOutputTokens: (int) ($aiResponse->outputTokens ?? 0),
             );
+
+            if ($diagnostic) {
+                $meta = $assistantMessage->metadata ?? [];
+                $meta['rag']['diagnostic_id'] = $diagnostic->id;
+                $assistantMessage->forceFill(['metadata' => $meta])->save();
+            }
         }
 
         $conversation->forceFill([

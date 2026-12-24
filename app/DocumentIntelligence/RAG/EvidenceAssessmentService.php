@@ -23,7 +23,9 @@ class EvidenceAssessmentService
      *   llm_reasoning: ?string,
      *   used_llm_judge: bool,
      *   judge_input_tokens: int,
-     *   judge_output_tokens: int
+     *   judge_output_tokens: int,
+     *   judge_status?: string,
+     *   judge_diagnostics?: array<string, mixed>
      * }  $rerankResult
      */
     public function assess(QueryAnalysisDTO $analysis, array $rerankResult): EvidenceAssessmentDTO
@@ -35,6 +37,8 @@ class EvidenceAssessmentService
         $llmReasoning = (string) ($rerankResult['llm_reasoning'] ?? '');
         $judgeIn = (int) ($rerankResult['judge_input_tokens'] ?? 0);
         $judgeOut = (int) ($rerankResult['judge_output_tokens'] ?? 0);
+        $judgeStatus = (string) ($rerankResult['judge_status'] ?? ($usedLlmJudge ? RerankingService::JUDGE_STATUS_SUCCESS : RerankingService::JUDGE_STATUS_SKIPPED));
+        $judgeDiagnostics = is_array($rerankResult['judge_diagnostics'] ?? null) ? $rerankResult['judge_diagnostics'] : [];
 
         $rerankMinScore = (float) config('document_intelligence.rag.rerank_min_score', 0.55);
         $partialMinScore = (float) config('document_intelligence.rag.partial_min_score', 0.40);
@@ -45,12 +49,22 @@ class EvidenceAssessmentService
 
         foreach ($ranked as $candidate) {
             $score = $candidate->effectiveScore();
-            $subjectOk = $candidate->directlyAddressesSubject !== false;
+            $subjectFlag = $candidate->directlyAddressesSubject;
 
-            if (! $subjectOk || $score < $partialMinScore) {
+            // Safe fallback: if a candidate was retained purely on semantic similarity with ZERO lexical/title overlap
+            // (`directlyAddressesSubject === null`), NEVER treat it as validated evidence when the LLM Judge did not succeed.
+            if ($subjectFlag === null) {
                 $rejected[] = $this->formatRejectedCandidate(
                     $candidate,
-                    $candidate->rejectReason ?? ($subjectOk ? 'below_relevance_threshold' : 'does_not_address_subject')
+                    'unverified_semantic_only_judge_' . $judgeStatus
+                );
+                continue;
+            }
+
+            if ($subjectFlag === false || $score < $partialMinScore) {
+                $rejected[] = $this->formatRejectedCandidate(
+                    $candidate,
+                    $candidate->rejectReason ?? ($subjectFlag ? 'below_relevance_threshold' : 'does_not_address_subject')
                 );
                 continue;
             }
@@ -73,6 +87,8 @@ class EvidenceAssessmentService
                 usedLlmJudge: $usedLlmJudge,
                 judgeInputTokens: $judgeIn,
                 judgeOutputTokens: $judgeOut,
+                judgeStatus: $judgeStatus,
+                judgeDiagnostics: $judgeDiagnostics,
             );
         }
 
@@ -91,6 +107,8 @@ class EvidenceAssessmentService
                 usedLlmJudge: true,
                 judgeInputTokens: $judgeIn,
                 judgeOutputTokens: $judgeOut,
+                judgeStatus: $judgeStatus,
+                judgeDiagnostics: $judgeDiagnostics,
             );
         }
 
@@ -134,6 +152,8 @@ class EvidenceAssessmentService
                     usedLlmJudge: $usedLlmJudge,
                     judgeInputTokens: $judgeIn,
                     judgeOutputTokens: $judgeOut,
+                    judgeStatus: $judgeStatus,
+                    judgeDiagnostics: $judgeDiagnostics,
                 );
             }
 
@@ -147,6 +167,8 @@ class EvidenceAssessmentService
                     usedLlmJudge: $usedLlmJudge,
                     judgeInputTokens: $judgeIn,
                     judgeOutputTokens: $judgeOut,
+                    judgeStatus: $judgeStatus,
+                    judgeDiagnostics: $judgeDiagnostics,
                 );
             }
         }
@@ -169,6 +191,8 @@ class EvidenceAssessmentService
                 usedLlmJudge: $usedLlmJudge,
                 judgeInputTokens: $judgeIn,
                 judgeOutputTokens: $judgeOut,
+                judgeStatus: $judgeStatus,
+                judgeDiagnostics: $judgeDiagnostics,
             );
         }
 
@@ -181,6 +205,8 @@ class EvidenceAssessmentService
             usedLlmJudge: $usedLlmJudge,
             judgeInputTokens: $judgeIn,
             judgeOutputTokens: $judgeOut,
+            judgeStatus: $judgeStatus,
+            judgeDiagnostics: $judgeDiagnostics,
         );
     }
 

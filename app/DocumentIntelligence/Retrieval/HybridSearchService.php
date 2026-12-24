@@ -6,6 +6,7 @@ use App\DocumentIntelligence\Contracts\VectorSearchInterface;
 use App\DocumentIntelligence\Documents\DocumentPermissionService;
 use App\DocumentIntelligence\DTOs\RetrievedChunkDTO;
 use App\DocumentIntelligence\Ingestion\EmbeddingService;
+use App\DocumentIntelligence\Learning\FeedbackRetrievalMemoryService;
 use App\DocumentIntelligence\RAG\DTOs\QueryAnalysisDTO;
 use App\DocumentIntelligence\RAG\QueryUnderstandingService;
 use App\DocumentIntelligence\WordDocs\WordDocumentPermissionService;
@@ -26,6 +27,7 @@ class HybridSearchService implements VectorSearchInterface
         protected EmbeddingService $embeddingService,
         protected WordDocumentPermissionService $wordPermissionService,
         protected QueryUnderstandingService $queryUnderstanding,
+        protected ?FeedbackRetrievalMemoryService $learningMemory = null,
     ) {}
 
     public function search(User $user, string $query, array $filters = [], int $topK = 6): array
@@ -140,11 +142,23 @@ class HybridSearchService implements VectorSearchInterface
                 ? $this->fetchTopSemanticScores($authorizedRevisionIds, $queryVector, $semanticLimit)
                 : [];
 
+            // Optional Phase 6: Gate-controlled feedback-driven retrieval memory (OFF by default)
+            $learningHints = [
+                'boosted_chunk_ids' => [],
+                'penalized_revision_refs' => [],
+                'matched_example_ids' => [],
+            ];
+            if ((bool) config('document_intelligence.learning.retrieval_enabled', false)) {
+                $memory = $this->learningMemory ?? app(FeedbackRetrievalMemoryService::class);
+                $learningHints = $memory->resolveForQuery($analysis, $authorizedRevisionIds, $queryVector);
+            }
+
             // Track C: Deduplicated union pool (typically <= 80 chunks)
             $candidateChunkIds = array_values(array_unique(array_merge(
                 array_map('intval', array_keys($fulltextScores)),
                 array_map('intval', $lexicalChunkIds),
                 array_map('intval', array_keys($semanticScores)),
+                array_map('intval', array_keys($learningHints['boosted_chunk_ids'])),
             )));
 
             if ($candidateChunkIds !== []) {
@@ -219,6 +233,18 @@ class HybridSearchService implements VectorSearchInterface
                     // Soft document classification boost (never a hard filter!)
                     if ($softBoostMax > 0.0 && ! $matchedOnlyContactInfo) {
                         $finalScore = min(1.0, $finalScore + $this->classificationSoftBoost($chunk->document, $analysis, $softBoostMax));
+                    }
+
+                    // Bounded feedback-learning prior (only approved+published, permission+revision+hash verified)
+                    $learningBoost = (float) ($learningHints['boosted_chunk_ids'][(int) $chunk->id] ?? 0.0);
+                    if ($learningBoost > 0.0) {
+                        $finalScore = min(1.0, $finalScore + $learningBoost);
+                    }
+
+                    $revRefKey = ((int) $chunk->company_document_id) . ':' . ((int) $chunk->company_document_revision_id);
+                    $learningPenalty = (float) ($learningHints['penalized_revision_refs'][$revRefKey] ?? 0.0);
+                    if ($learningPenalty > 0.0) {
+                        $finalScore = max(0.0, $finalScore - $learningPenalty);
                     }
 
                     if ($finalScore >= $minScore) {
