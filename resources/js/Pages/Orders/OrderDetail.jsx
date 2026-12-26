@@ -74,6 +74,7 @@ export default function OrderDetail({
     canViewSupplierInfo = false,
     canMapSupplier = false,
     canCancelOrder = false,
+    canCancelLine = false,
     suppliers = [],
     qualities = [],
     designs = [],
@@ -135,6 +136,29 @@ export default function OrderDetail({
     const [cancelModalOpen, setCancelModalOpen] = useState(false);
     const [cancelReason, setCancelReason] = useState('');
     const [cancelingOrder, setCancelingOrder] = useState(false);
+
+    // Cancel Single Order Line Modal (available when PO status is New #1)
+    const [cancelLineTarget, setCancelLineTarget] = useState(null);
+    const [cancelLineReason, setCancelLineReason] = useState('');
+    const [cancelingLine, setCancelingLine] = useState(false);
+
+    const handleCancelLine = async () => {
+        if (!cancelLineTarget || cancelingLine) return;
+        setCancelingLine(true);
+        try {
+            const res = await axios.post(`/order/orders/${order.id}/lines/${cancelLineTarget.id}/cancel`, {
+                cancel_reason: cancelLineReason.trim() || null,
+            });
+            toast.success(res.data?.message || 'Order line canceled.');
+            setCancelLineTarget(null);
+            setCancelLineReason('');
+            router.reload({ preserveScroll: true });
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to cancel order line.');
+        } finally {
+            setCancelingLine(false);
+        }
+    };
 
     // Traditional Direct Advance Modal (when no Todo owner exists and user has next-state permission)
     const [advanceModalOpen, setAdvanceModalOpen] = useState(false);
@@ -1104,10 +1128,11 @@ export default function OrderDetail({
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                                 {(order.lines || []).map((line) => {
+                                    const isLineCanceled = line.line_status === 'canceled';
                                     const edits = lineEdits[line.id] || {};
                                     const renderEditableNumber = (field, fallbackVal) => {
                                         const val = edits[field] !== undefined ? edits[field] : fallbackVal ?? '';
-                                        if (!canEditField(field)) {
+                                        if (isLineCanceled || !canEditField(field)) {
                                             return <span className="font-medium">{fallbackVal ?? '-'}</span>;
                                         }
                                         return (
@@ -1123,7 +1148,13 @@ export default function OrderDetail({
 
                                     return (
                                         <React.Fragment key={line.id}>
-                                            <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                                            <tr
+                                                className={
+                                                    isLineCanceled
+                                                        ? 'bg-rose-50/40 dark:bg-rose-950/20 opacity-65'
+                                                        : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                                                }
+                                            >
                                                 <td className="px-4 py-3">
                                                     <div className="flex items-center gap-2.5">
                                                         {line.product?.image_path ? (
@@ -1167,7 +1198,7 @@ export default function OrderDetail({
                                                             return (
                                                                 <div className="min-w-0 flex-1">
                                                                     <div className="font-semibold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
-                                                                        <span>
+                                                                        <span className={isLineCanceled ? 'line-through text-slate-500 dark:text-slate-400' : ''}>
                                                                             {line.product?.length && (
                                                                                 <span className="inline-flex items-center px-1.5 py-0.5 mr-1 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-[10px] font-bold">
                                                                                     {line.product.length}
@@ -1180,6 +1211,12 @@ export default function OrderDetail({
                                                                             )}
                                                                             {line.product_name_snapshot || line.product?.product_name || 'Product'}
                                                                         </span>
+                                                                        {isLineCanceled && (
+                                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/60">
+                                                                                <XCircle className="w-3 h-3" />
+                                                                                Canceled
+                                                                            </span>
+                                                                        )}
                                                                         {canReassignProduct && assigningLineId !== line.id && (
                                                                             <button
                                                                                 type="button"
@@ -1343,13 +1380,27 @@ export default function OrderDetail({
                                                     </td>
                                                 )}
                                                 <td className="px-3 py-3 text-right whitespace-nowrap space-x-2">
-                                                    {canViewSupplierInfo && canMapSupplier && (
+                                                    {canViewSupplierInfo && canMapSupplier && !isLineCanceled && (
                                                         <button
                                                             type="button"
                                                             onClick={() => setSupplierModalLineId(line.id)}
                                                             className="text-indigo-600 hover:underline font-medium"
                                                         >
                                                             Supplier
+                                                        </button>
+                                                    )}
+                                                    {Number(order.status_id) === 1 && canCancelLine && !isLineCanceled && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setCancelLineTarget(line);
+                                                                setCancelLineReason('');
+                                                            }}
+                                                            className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 hover:underline font-semibold"
+                                                            title="Cancel this order line"
+                                                        >
+                                                            <XCircle className="w-3.5 h-3.5" />
+                                                            Cancel
                                                         </button>
                                                     )}
                                                     <button
@@ -2104,6 +2155,65 @@ export default function OrderDetail({
                     supplierProducts={supplierProducts}
                 />
             )}
+
+            {/* Cancel Single Order Line Confirmation Modal */}
+            {cancelLineTarget &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                    <div className="fixed inset-0 z-[1500] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+                        <div className="w-full max-w-md rounded-2xl border border-stone-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden">
+                            <div className="px-5 py-4 border-b border-stone-200 dark:border-slate-800">
+                                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                                    <XCircle className="w-4 h-4 text-rose-600" />
+                                    Cancel Order Line
+                                </h3>
+                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                                    Cancel{' '}
+                                    <strong className="text-slate-800 dark:text-slate-200">
+                                        {cancelLineTarget.product_name_snapshot ||
+                                            cancelLineTarget.product?.product_name ||
+                                            `Line #${cancelLineTarget.id}`}
+                                    </strong>{' '}
+                                    from {order.order_number || `Order #${order.id}`}?
+                                </p>
+                            </div>
+                            <div className="p-5 space-y-2">
+                                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                    Reason (Optional)
+                                </label>
+                                <textarea
+                                    rows={3}
+                                    value={cancelLineReason}
+                                    onChange={(e) => setCancelLineReason(e.target.value)}
+                                    placeholder="Why is this line being canceled?"
+                                    className="w-full rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-rose-500/30"
+                                />
+                            </div>
+                            <div className="px-5 py-3.5 border-t border-stone-200 dark:border-slate-800 bg-stone-50/70 dark:bg-slate-800/40 flex items-center justify-end gap-2">
+                                <AppButton
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={cancelingLine}
+                                    onClick={() => setCancelLineTarget(null)}
+                                >
+                                    Keep Line
+                                </AppButton>
+                                <AppButton
+                                    type="button"
+                                    variant="danger"
+                                    size="sm"
+                                    disabled={cancelingLine}
+                                    leftIcon={<XCircle className="w-3.5 h-3.5" />}
+                                    onClick={handleCancelLine}
+                                >
+                                    {cancelingLine ? 'Canceling...' : 'Confirm Cancel Line'}
+                                </AppButton>
+                            </div>
+                        </div>
+                    </div>,
+                    document.body
+                )}
         </AppLayout>
     );
 }

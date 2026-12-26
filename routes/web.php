@@ -212,6 +212,7 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::post('/orders/{order}/approved-suppliers', [\App\Http\Controllers\Order\OrderDetailController::class, 'approveSupplier'])->name('orders.approved_suppliers.store');
     Route::post('/orders/{order}/lines/{line}/supplier-mapping', [\App\Http\Controllers\Order\OrderDetailController::class, 'syncSupplierMapping'])->name('orders.lines.supplier_mapping.sync');
     Route::post('/orders/{order}/lines/{line}/assign-product', [\App\Http\Controllers\Order\OrderDetailController::class, 'assignLineProduct'])->name('orders.lines.assign_product');
+    Route::post('/orders/{order}/lines/{line}/cancel', [\App\Http\Controllers\Order\OrderDetailController::class, 'cancelLine'])->name('orders.lines.cancel');
 
     Route::get('/analysis', [\App\Http\Controllers\Order\OrderAnalysisController::class, 'index'])->name('orders.analysis');
     Route::get('/approvals', [\App\Http\Controllers\Order\OrderApprovalController::class, 'index'])->name('orders.approvals.index');

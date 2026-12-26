@@ -183,6 +183,11 @@ class OrderDetailController extends Controller
             'canViewSupplierInfo' => $canViewSupplierInfo,
             'canMapSupplier' => $canMapSupplier,
             'canCancelOrder' => (bool) ($user && $user->can('order.cancel')),
+            'canCancelLine' => (bool) (
+                $currentStatusId === 1
+                && $user
+                && ($user->can('order.cancel') || $user->can('order.draft') || $user->can('order.confirm'))
+            ),
             'suppliers' => $suppliers,
             'qualities' => $canViewSupplierInfo ? Quality::orderBy('name')->get(['id', 'name']) : [],
             'designs' => $canViewSupplierInfo ? Design::orderBy('name')->get(['id', 'name']) : [],
@@ -710,6 +715,144 @@ class OrderDetailController extends Controller
 
         return response()->json([
             'message' => 'Order canceled successfully.',
+        ]);
+    }
+
+    /**
+     * Cancel a single OrderLine inside a PO (allowed when PO is New #1 or Confirmed #2).
+     * If all lines of the PO become canceled, the parent PO is automatically marked Canceled (#8).
+     */
+    public function cancelLine(Request $request, Order $order, OrderLine $line): JsonResponse
+    {
+        if ((int) $line->order_id !== (int) $order->id) {
+            abort(404, 'Order line does not belong to this order.');
+        }
+
+        $user = $request->user();
+        $statusId = (int) $order->status_id;
+
+        $canCancelLine = (bool) (
+            $user && (
+                $user->can('order.cancel')
+                || ($statusId === 1 && ($user->can('order.draft') || $user->can('order.confirm')))
+                || ($statusId === 2 && ($user->can('order.request') || $user->can('order.confirm')))
+            )
+        );
+
+        if (!$canCancelLine) {
+            return response()->json([
+                'message' => 'You do not have permission to cancel this order line.',
+            ], 403);
+        }
+
+        if (!in_array($statusId, [1, 2], true)) {
+            return response()->json([
+                'message' => 'Individual order lines can only be canceled when the order is in New or Confirmed status.',
+            ], 422);
+        }
+
+        if ($line->line_status === 'canceled') {
+            return response()->json([
+                'message' => 'This order line is already canceled.',
+            ], 422);
+        }
+
+        if ($line->line_status === 'closed') {
+            return response()->json([
+                'message' => 'Closed order lines cannot be canceled.',
+            ], 422);
+        }
+
+        $validated = $request->validate([
+            'cancel_reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $reason = trim((string) ($validated['cancel_reason'] ?? ''));
+
+        $orderCanceled = false;
+
+        DB::transaction(function () use ($order, $line, $user, $reason, $statusId, &$orderCanceled) {
+            $oldQty = $line->effectiveQty();
+            $productLabel = $line->product_name_snapshot ?: ($line->product?->product_name ?: "Line #{$line->id}");
+
+            $nextNote = $line->note;
+            if ($reason !== '') {
+                $nextNote = $nextNote ? "{$nextNote} | Canceled: {$reason}" : "Canceled: {$reason}";
+            }
+
+            $line->update([
+                'line_status' => 'canceled',
+                'note' => $nextNote,
+            ]);
+
+            OrderLineQtyHistory::create([
+                'order_line_id' => $line->id,
+                'stage' => 'canceled',
+                'old_qty' => $oldQty,
+                'new_qty' => 0,
+                'diff_qty' => -$oldQty,
+                'changed_by_user_id' => $user?->id,
+                'remark' => 'Line canceled' . ($reason !== '' ? ": {$reason}" : ''),
+            ]);
+
+            OrderHistory::create([
+                'order_id' => $order->id,
+                'user_id' => $user?->id,
+                'status_id' => $statusId,
+                'content' => "Order line ({$productLabel}) canceled by {$user->name}" . ($reason !== '' ? ": {$reason}" : '.'),
+                'validator_remark' => $reason !== '' ? $reason : null,
+            ]);
+
+            // If all lines of this PO are now canceled, cancel the parent PO automatically
+            $order->load('lines');
+            $allLinesCanceled = $order->lines->isNotEmpty()
+                && $order->lines->every(fn (OrderLine $l) => $l->line_status === 'canceled');
+
+            if ($allLinesCanceled) {
+                $orderCanceled = true;
+                $orderReason = $reason !== '' ? "All lines canceled ({$reason})" : 'All order lines canceled.';
+
+                $order->update([
+                    'status_id' => 8,
+                    'is_scheduled' => false,
+                    'validator_remark' => $orderReason,
+                    'validated_by_user_id' => $user?->id,
+                    'validated_at' => now(),
+                ]);
+
+                OrderHistory::create([
+                    'order_id' => $order->id,
+                    'user_id' => $user?->id,
+                    'status_id' => 8,
+                    'content' => 'Order automatically canceled because all lines were canceled.',
+                    'validator_remark' => $orderReason,
+                ]);
+
+                $openRefs = $order->todoReferences()->with('todo.status')->get();
+                $closedStatus = \App\Models\TodoStatus::where('status', 'like', '%close%')
+                    ->orWhere('status', 'like', '%complete%')
+                    ->orWhere('status', 'like', '%cancel%')
+                    ->first();
+
+                foreach ($openRefs as $ref) {
+                    $todo = $ref->todo;
+                    if ($todo && !$todo->isClosed()) {
+                        $todo->update([
+                            'todo_status_id' => $closedStatus?->id ?? $todo->todo_status_id,
+                            'closed_by_user_id' => $user?->id,
+                            'closed_at' => now(),
+                            'closing_remark' => "Auto-closed: {$orderReason}",
+                        ]);
+                    }
+                }
+            }
+        });
+
+        return response()->json([
+            'message' => $orderCanceled
+                ? 'Order line canceled. All lines were canceled, so the order has been marked Canceled.'
+                : 'Order line has been canceled.',
+            'order_canceled' => $orderCanceled,
+            'line_id' => $line->id,
         ]);
     }
 

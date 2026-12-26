@@ -667,7 +667,7 @@ class OrderApprovalController extends Controller
                 $order->update(['qty' => (int) $order->lines->sum('qty')]);
 
                 $allApproved = $order->lines->every(
-                    fn (OrderLine $l) => in_array($l->line_status, ['approved', 'ordered', 'arrived', 'closed'], true)
+                    fn (OrderLine $l) => in_array($l->line_status, ['approved', 'ordered', 'arrived', 'closed', 'canceled'], true)
                 );
 
                 if (!$allApproved) {

@@ -127,7 +127,7 @@ class PurchaseOrderController extends Controller
             ->with([
                 'order:id,order_number,branch_id,status_id,quality_id,design_id,is_scheduled,created_at',
                 'order.branch:id,name',
-                'order.lines:id,order_id',
+                'order.lines:id,order_id,line_status',
                 'order.lines.requestedOrders:id,order_line_id',
                 'order.lines.approvedOrder:id,order_line_id',
                 'order.todoReferences.todo.status',
@@ -140,12 +140,15 @@ class PurchaseOrderController extends Controller
             ->get();
 
         $canRequestPerm = (bool) ($user && $user->can('order.request'));
+        $canCancelLinePerm = (bool) ($user && ($user->can('order.cancel') || $user->can('order.request') || $user->can('order.confirm')));
         $todoCtxCache = [];
 
-        $pendingAttachmentLines = $status2Lines->map(function (OrderLine $line) use ($user, $canRequestPerm, &$todoCtxCache) {
+        $pendingAttachmentLines = $status2Lines->map(function (OrderLine $line) use ($user, $canRequestPerm, $canCancelLinePerm, &$todoCtxCache) {
             $order = $line->order;
             $orderId = (int) $line->order_id;
-            $orderLines = $order?->lines ?? collect();
+            $orderLines = ($order?->lines ?? collect())->filter(
+                fn (OrderLine $l) => !in_array($l->line_status, ['canceled', 'closed'], true)
+            );
             $totalLines = $orderLines->count();
             $mappedLines = $orderLines->filter(
                 fn (OrderLine $l) => $l->approvedOrder !== null || $l->requestedOrders->isNotEmpty()
@@ -219,6 +222,7 @@ class PurchaseOrderController extends Controller
                 'has_open_todo' => $hasOpenTodo,
                 'can_map_supplier' => $canMapSupplier,
                 'can_request' => $canRequest,
+                'can_cancel_line' => $canCancelLinePerm,
             ];
         })->values();
 
@@ -275,13 +279,16 @@ class PurchaseOrderController extends Controller
             ], 422);
         }
 
-        if ($order->lines->isNotEmpty()) {
-            $allMapped = $order->lines->every(
+        $activeOrderLines = $order->lines->filter(
+            fn (OrderLine $l) => !in_array($l->line_status, ['canceled', 'closed'], true)
+        );
+        if ($activeOrderLines->isNotEmpty()) {
+            $allMapped = $activeOrderLines->every(
                 fn (OrderLine $l) => $l->approvedOrder !== null || $l->requestedOrders->isNotEmpty()
             );
             if (!$allMapped) {
                 return response()->json([
-                    'message' => 'Please attach available supplier(s) to all order lines before requesting.',
+                    'message' => 'Please attach available supplier(s) to all active order lines before requesting.',
                 ], 422);
             }
         }
@@ -744,7 +751,7 @@ class PurchaseOrderController extends Controller
                 }
 
                 $allOrdered = $order->lines->every(
-                    fn (OrderLine $l) => in_array($l->line_status, ['ordered', 'arrived', 'closed'], true)
+                    fn (OrderLine $l) => in_array($l->line_status, ['ordered', 'arrived', 'closed', 'canceled'], true)
                 );
 
                 if (!$allOrdered) {

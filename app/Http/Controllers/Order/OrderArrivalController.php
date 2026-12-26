@@ -841,7 +841,7 @@ class OrderArrivalController extends Controller
             $order->load('lines');
             if ((int) $order->status_id === 5) {
                 $allArrived = $order->lines->every(
-                    fn (OrderLine $l) => in_array($l->line_status, ['arrived', 'closed'], true) || (int) $l->arrived_qty > 0
+                    fn (OrderLine $l) => in_array($l->line_status, ['arrived', 'closed', 'canceled'], true) || (int) $l->arrived_qty > 0
                 );
                 if ($allArrived) {
                     $hasOpenTodo = $order->todoReferences
