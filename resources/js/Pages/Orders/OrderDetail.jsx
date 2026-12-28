@@ -496,8 +496,6 @@ export default function OrderDetail({
         // Status 3 (Requested -> Approved), Status 4 (Approved -> Ordered), and Status 5 (Ordered -> Arrived)
         // are handled on their dedicated Approvals / Purchases / Issued SPO Receive pages.
         if (statusId === 3 && canViewSupplierInfo) {
-            const firstProductId = (order.lines || []).find((l) => l.product_id)?.product_id;
-            const targetUrl = firstProductId ? `/order/approvals/product/${firstProductId}` : '/order/approvals';
             return (
                 <AppButton
                     variant="outline"
@@ -506,7 +504,7 @@ export default function OrderDetail({
                     title="Handle Approval on Approvals Page"
                     aria-label="Go to Approvals"
                     leftIcon={<CheckCircle2 className="w-3.5 h-3.5 text-indigo-600" />}
-                    onClick={() => router.visit(targetUrl)}
+                    onClick={() => router.visit('/order/approvals')}
                 >
                     Go to Approvals →
                 </AppButton>

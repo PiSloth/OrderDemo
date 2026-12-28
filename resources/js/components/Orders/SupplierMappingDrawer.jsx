@@ -40,18 +40,25 @@ export default function SupplierMappingDrawer({
     onClose,
     order,
     line,
+    bulkLines = null,
+    onBulkSaved = null,
     suppliers = [],
     qualities = [],
     designs = [],
     supplierProducts = [],
 }) {
-    const isLocked = Boolean(
-        Number(order?.status_id) >= 5 ||
-            ['ordered', 'arrived', 'closed', 'canceled'].includes(line?.line_status)
-    );
+    const isBulkMode = Array.isArray(bulkLines) && bulkLines.length > 0;
+    const primaryLine = isBulkMode ? bulkLines[0] : line;
+
+    const isLocked = isBulkMode
+        ? false
+        : Boolean(
+              Number(order?.status_id) >= 5 ||
+                  ['ordered', 'arrived', 'closed', 'canceled'].includes(line?.line_status)
+          );
     // At Status 2 (Next: Submit to AGM), user only selects/attaches available suppliers for this product;
     // Supplier approval selection (choosing 1 final supplier) happens at Status 3+ (AGM stage).
-    const canApproveSupplier = Number(order?.status_id) >= 3 && !isLocked;
+    const canApproveSupplier = isBulkMode ? true : Number(order?.status_id) >= 3 && !isLocked;
 
     const [activeTab, setActiveTab] = useState('catalog'); // 'catalog' | 'create'
     const [catalogSearch, setCatalogSearch] = useState('');
@@ -85,9 +92,9 @@ export default function SupplierMappingDrawer({
         remark: '',
     });
 
-    // Hydrate local staged state whenever opening for a line
+    // Hydrate local staged state whenever opening for a line or bulk queue
     useEffect(() => {
-        if (!isOpen || !line) return;
+        if (!isOpen || !primaryLine) return;
         setActiveTab('catalog');
         setCatalogSearch('');
         setEditingQuoteKey(null);
@@ -97,24 +104,52 @@ export default function SupplierMappingDrawer({
         setQuoteEdits({});
         setIsDirty(false);
 
-        const existingIds = (line.requested_orders || [])
-            .map((ro) => Number(ro.supplier_product_id))
-            .filter(Boolean);
-        setStagedSpIds(existingIds);
+        if (isBulkMode) {
+            // Collect unique attached supplier_product_ids across all queued lines
+            const seenIds = new Set();
+            const existingIds = [];
+            bulkLines.forEach((bl) => {
+                (bl.requested_orders || []).forEach((ro) => {
+                    const id = Number(ro.supplier_product_id);
+                    if (id && !seenIds.has(id)) {
+                        seenIds.add(id);
+                        existingIds.push(id);
+                    }
+                });
+                const apprId = Number(bl.approved_order?.supplier_product_id || 0);
+                if (apprId && !seenIds.has(apprId)) {
+                    seenIds.add(apprId);
+                    existingIds.push(apprId);
+                }
+            });
+            setStagedSpIds(existingIds);
 
-        setSelectedApproveKey(
-            line.approved_order?.supplier_product_id
-                ? `sp:${line.approved_order.supplier_product_id}`
-                : ''
-        );
-        setToOrderDate(line.approved_order?.to_order_date || new Date().toISOString().slice(0, 10));
-        setApproveNote(line.approved_order?.approve_note || '');
+            const distinctApprIds = Array.from(
+                new Set(bulkLines.map((bl) => Number(bl.approved_order?.supplier_product_id || 0)).filter(Boolean))
+            );
+            setSelectedApproveKey(distinctApprIds.length === 1 ? `sp:${distinctApprIds[0]}` : '');
+            setToOrderDate(primaryLine.approved_order?.to_order_date || new Date().toISOString().slice(0, 10));
+            setApproveNote(primaryLine.approved_order?.approve_note || '');
+        } else {
+            const existingIds = (line.requested_orders || [])
+                .map((ro) => Number(ro.supplier_product_id))
+                .filter(Boolean);
+            setStagedSpIds(existingIds);
+
+            setSelectedApproveKey(
+                line.approved_order?.supplier_product_id
+                    ? `sp:${line.approved_order.supplier_product_id}`
+                    : ''
+            );
+            setToOrderDate(line.approved_order?.to_order_date || new Date().toISOString().slice(0, 10));
+            setApproveNote(line.approved_order?.approve_note || '');
+        }
 
         const matchedQuality =
             qualities.find(
                 (q) =>
-                    line.product?.gold_type &&
-                    String(q.name || '').toLowerCase() === String(line.product.gold_type).toLowerCase()
+                    primaryLine.product?.gold_type &&
+                    String(q.name || '').toLowerCase() === String(primaryLine.product.gold_type).toLowerCase()
             ) ||
             qualities.find((q) => String(q.id) === String(order?.quality_id)) ||
             qualities[0];
@@ -122,8 +157,8 @@ export default function SupplierMappingDrawer({
         const matchedDesign =
             designs.find(
                 (d) =>
-                    line.product?.category &&
-                    String(d.name || '').toLowerCase() === String(line.product.category).toLowerCase()
+                    primaryLine.product?.category &&
+                    String(d.name || '').toLowerCase() === String(primaryLine.product.category).toLowerCase()
             ) ||
             designs.find((d) => String(d.id) === String(order?.design_id)) ||
             designs[0];
@@ -132,17 +167,21 @@ export default function SupplierMappingDrawer({
             supplier_id: String(suppliers[0]?.id || ''),
             quality_id: String(matchedQuality?.id || ''),
             design_id: String(matchedDesign?.id || ''),
-            detail: line.product_detail || line.product_name_snapshot || line.product?.product_name || '',
+            detail:
+                primaryLine.product_detail ||
+                primaryLine.product_name_snapshot ||
+                primaryLine.product?.product_name ||
+                '',
             color: '',
-            weight: line.weight_min ?? '',
-            weight_in_kpy: gramsToKpy(line.weight_min),
+            weight: primaryLine.weight_min ?? '',
+            weight_in_kpy: gramsToKpy(primaryLine.weight_min),
             youktwat: '',
             youktwat_in_kpy: '',
             laukkha: '',
             lead_time_days: '30',
             remark: '',
         });
-    }, [isOpen, line?.id]);
+    }, [isOpen, line?.id, isBulkMode, bulkLines?.length]);
 
     useEffect(() => {
         if (!isOpen) return;
@@ -153,22 +192,25 @@ export default function SupplierMappingDrawer({
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [isOpen, onClose]);
 
-    // Lookup map of all known SupplierProducts (from catalog + line's existing requested_orders)
+    // Lookup map of all known SupplierProducts (from catalog + existing requested_orders)
     const spById = useMemo(() => {
         const map = new Map();
         supplierProducts.forEach((sp) => map.set(Number(sp.id), sp));
-        (line?.requested_orders || []).forEach((ro) => {
-            if (ro.supplier_product) map.set(Number(ro.supplier_product.id), ro.supplier_product);
+        const sourceLines = isBulkMode ? bulkLines : line ? [line] : [];
+        sourceLines.forEach((l) => {
+            (l?.requested_orders || []).forEach((ro) => {
+                if (ro.supplier_product) map.set(Number(ro.supplier_product.id), ro.supplier_product);
+            });
+            if (l?.approved_order?.supplier_product) {
+                map.set(Number(l.approved_order.supplier_product.id), l.approved_order.supplier_product);
+            }
         });
-        if (line?.approved_order?.supplier_product) {
-            map.set(Number(line.approved_order.supplier_product.id), line.approved_order.supplier_product);
-        }
         Object.entries(persistedSpOverrides).forEach(([id, sp]) => {
             const existing = map.get(Number(id)) || {};
             map.set(Number(id), { ...existing, ...sp, supplier: sp.supplier || existing.supplier });
         });
         return map;
-    }, [supplierProducts, line, persistedSpOverrides]);
+    }, [supplierProducts, line, bulkLines, isBulkMode, persistedSpOverrides]);
 
     // Combined staged quotes list (existing attached + newly staged)
     const stagedQuotes = useMemo(() => {
@@ -199,6 +241,7 @@ export default function SupplierMappingDrawer({
                 key: `new:${nq.temp_key}`,
                 isNew: true,
                 temp_key: nq.temp_key,
+                supplier_id: Number(nq.supplier_id),
                 supplier_name: nq.supplier_name || 'New Supplier',
                 detail: nq.detail,
                 weight: nq.weight,
@@ -217,9 +260,16 @@ export default function SupplierMappingDrawer({
 
     const filteredCatalog = useMemo(() => {
         const q = catalogSearch.trim().toLowerCase();
+        const bulkProductIds = isBulkMode
+            ? new Set(bulkLines.map((bl) => Number(bl.product_id || 0)).filter(Boolean))
+            : null;
+
         return supplierProducts.filter((sp) => {
-            // Only show suppliers available for this line's product (matching product_id or generic unlinked)
-            if (line?.product_id && sp.product_id && Number(sp.product_id) !== Number(line.product_id)) {
+            if (isBulkMode) {
+                if (bulkProductIds.size > 0 && sp.product_id && !bulkProductIds.has(Number(sp.product_id))) {
+                    return false;
+                }
+            } else if (line?.product_id && sp.product_id && Number(sp.product_id) !== Number(line.product_id)) {
                 return false;
             }
             if (!q) return true;
@@ -236,14 +286,14 @@ export default function SupplierMappingDrawer({
                 .toLowerCase();
             return hay.includes(q);
         });
-    }, [supplierProducts, catalogSearch, line?.product_id]);
+    }, [supplierProducts, catalogSearch, line?.product_id, isBulkMode, bulkLines]);
 
     const selectedApprovedQuote = useMemo(
         () => stagedQuotes.find((q) => q.key === selectedApproveKey) || null,
         [stagedQuotes, selectedApproveKey]
     );
 
-    if (!isOpen || !line || typeof document === 'undefined') return null;
+    if (!isOpen || !primaryLine || typeof document === 'undefined') return null;
 
     // Local-only handlers (no DB writes!)
     const stageAttachCatalog = (spId) => {
@@ -427,6 +477,56 @@ export default function SupplierMappingDrawer({
             return;
         }
 
+        if (isBulkMode) {
+            if (!selectedApprovedQuote) {
+                toast.error('Please select 1 supplier quote to apply to all queued lines.');
+                return;
+            }
+
+            const chosenSupplierId = selectedApprovedQuote.isNew
+                ? Number(selectedApprovedQuote.supplier_id)
+                : Number(spById.get(Number(selectedApprovedQuote.spId))?.supplier_id || 0);
+
+            if (!chosenSupplierId) {
+                toast.error('Unable to resolve supplier ID for the selected quote.');
+                return;
+            }
+
+            setSaving(true);
+            try {
+                const res = await axios.post('/order/approvals/bulk-assign-supplier', {
+                    order_line_ids: bulkLines.map((bl) => bl.id),
+                    supplier_id: chosenSupplierId,
+                    to_order_date: toOrderDate,
+                    approve_note: approveNote,
+                    detail: selectedApprovedQuote.detail || '',
+                    youktwat: Number(selectedApprovedQuote.youktwat || 0),
+                    youktwat_in_kpy:
+                        selectedApprovedQuote.youktwat_in_kpy ||
+                        gramsToKpy(selectedApprovedQuote.youktwat),
+                    laukkha: Number(selectedApprovedQuote.laukkha || 0),
+                    lead_time_days: selectedApprovedQuote.lead_time_days
+                        ? Number(selectedApprovedQuote.lead_time_days)
+                        : null,
+                    product_remark: selectedApprovedQuote.product_remark || '',
+                });
+                toast.success(res.data?.message || 'Supplier applied to all queued lines.');
+                setIsDirty(false);
+                onBulkSaved?.(res.data?.assigned_map || {});
+                onClose?.();
+                router.reload({ preserveScroll: true, preserveState: true });
+            } catch (err) {
+                const msg =
+                    err.response?.data?.message ||
+                    Object.values(err.response?.data?.errors || {}).flat()[0] ||
+                    'Failed to apply supplier to queued lines.';
+                toast.error(msg);
+            } finally {
+                setSaving(false);
+            }
+            return;
+        }
+
         setSaving(true);
         try {
             const quoteUpdatesPayload = Object.entries(quoteEdits).map(([spId, ed]) => ({
@@ -501,8 +601,69 @@ export default function SupplierMappingDrawer({
                 aria-label="Supplier Attach Drawer"
                 className="fixed top-0 right-0 bottom-0 !m-0 z-[1410] w-full max-w-2xl bg-[#FAF8F5] dark:bg-slate-900 border-l border-stone-200 dark:border-slate-800 shadow-2xl flex flex-col"
             >
-                {/* Header with Full Product Info */}
+                {/* Header with Full Product Info (or Bulk Queue Summary) */}
                 {(() => {
+                    if (isBulkMode) {
+                        const bulkQty = bulkLines.reduce(
+                            (sum, bl) => sum + Number(bl.confirmed_qty ?? bl.requested_qty ?? bl.qty ?? 0),
+                            0
+                        );
+                        const bulkGrams =
+                            Math.round(
+                                bulkLines.reduce((sum, bl) => {
+                                    const q = Number(bl.confirmed_qty ?? bl.requested_qty ?? bl.qty ?? 0);
+                                    const avgW = (Number(bl.weight_min || 0) + Number(bl.weight_max || 0)) / 2;
+                                    return sum + avgW * q;
+                                }, 0) * 1000
+                            ) / 1000;
+
+                        return (
+                            <div className="px-5 py-4 border-b border-stone-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
+                                <div className="flex items-start justify-between gap-3">
+                                    <div className="flex items-start gap-3 min-w-0">
+                                        <div className="w-12 h-12 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
+                                            <Package className="w-5 h-5" />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                                                <Truck className="w-3.5 h-3.5 shrink-0" />
+                                                <span>Supplier Mapping · Approval Queue ({bulkLines.length} lines)</span>
+                                            </div>
+                                            <h3 className="mt-1 text-base font-extrabold text-slate-900 dark:text-white leading-snug">
+                                                Choose Supplier for {bulkLines.length} Queued Order Line(s)
+                                            </h3>
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={onClose}
+                                        aria-label="Close supplier drawer"
+                                        className="p-1.5 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 hover:bg-stone-100 dark:text-slate-300 dark:hover:bg-slate-700 transition shrink-0"
+                                    >
+                                        <X className="w-4 h-4" />
+                                    </button>
+                                </div>
+
+                                <div className="rounded-xl border border-stone-200/80 dark:border-slate-800 bg-stone-50/80 dark:bg-slate-800/50 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+                                    <span>
+                                        Queued Lines:{' '}
+                                        <strong className="text-slate-900 dark:text-white">{bulkLines.length}</strong>
+                                    </span>
+                                    <span>
+                                        Total Qty:{' '}
+                                        <strong className="text-indigo-700 dark:text-indigo-300">{bulkQty} pcs</strong>
+                                    </span>
+                                    <span>
+                                        Est. Weight:{' '}
+                                        <strong className="text-amber-700 dark:text-amber-400">
+                                            {bulkGrams.toLocaleString()} g
+                                        </strong>
+                                    </span>
+                                </div>
+                            </div>
+                        );
+                    }
+
                     const prodImage = line.image_path || line.product?.image_path || null;
                     const prodLength = line.length || line.product?.length || null;
                     const prodOdooRef = line.odoo_reference || line.odoo_reference_snapshot || line.product?.odoo_reference || null;
@@ -639,7 +800,7 @@ export default function SupplierMappingDrawer({
                 {/* Body */}
                 <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
                     {/* Locked Price History Callout (when already Ordered / Approved) */}
-                    {line.approved_order?.supplier_product && (
+                    {!isBulkMode && line?.approved_order?.supplier_product && (
                         <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/30 p-3.5 text-xs space-y-1.5">
                             <div className="flex items-center justify-between gap-2">
                                 <span className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
@@ -1056,16 +1217,21 @@ export default function SupplierMappingDrawer({
                                         <div className="min-w-0">
                                             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
                                                 <Lock className="w-3 h-3 text-indigo-500" />
-                                                Mapped to Current Trigger Product (Read-Only)
+                                                {isBulkMode
+                                                    ? `Applies to ${bulkLines.length} Queued Order Line(s)`
+                                                    : 'Mapped to Current Trigger Product (Read-Only)'}
                                             </div>
                                             <div className="font-bold text-slate-900 dark:text-white truncate mt-0.5">
-                                                {line.odoo_reference_snapshot ? `[${line.odoo_reference_snapshot}] ` : ''}
-                                                {line.product_name_snapshot || line.product?.product_name || 'Product'}
+                                                {isBulkMode
+                                                    ? `${bulkLines.length} queued lines selected`
+                                                    : `${primaryLine.odoo_reference_snapshot ? `[${primaryLine.odoo_reference_snapshot}] ` : ''}${primaryLine.product_name_snapshot || primaryLine.product?.product_name || 'Product'}`}
                                             </div>
                                         </div>
-                                        <span className="text-[11px] font-semibold text-slate-500 shrink-0">
-                                            {line.weight_min}–{line.weight_max} g
-                                        </span>
+                                        {!isBulkMode && (
+                                            <span className="text-[11px] font-semibold text-slate-500 shrink-0">
+                                                {primaryLine.weight_min}–{primaryLine.weight_max} g
+                                            </span>
+                                        )}
                                     </div>
 
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

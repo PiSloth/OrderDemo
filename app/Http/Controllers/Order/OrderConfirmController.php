@@ -12,6 +12,7 @@ use App\Models\OrderLineQtyHistory;
 use App\Models\ProductArrivalOrderMapping;
 use App\Models\TodoStatus;
 use App\Models\User;
+use App\Services\Order\MonthlyOrderSaleBalanceService;
 use App\Services\Todo\TodoModuleContextService;
 use App\Services\Todo\TodoRuleEngineService;
 use Carbon\Carbon;
@@ -26,6 +27,7 @@ class OrderConfirmController extends Controller
     public function __construct(
         protected TodoModuleContextService $todoModuleContext,
         protected TodoRuleEngineService $ruleEngine,
+        protected MonthlyOrderSaleBalanceService $balanceService,
     ) {}
 
     /**
@@ -139,7 +141,7 @@ class OrderConfirmController extends Controller
                 $createdAt = $line->created_at ?? $order?->created_at;
                 $elapsedMinutes = $createdAt ? max(0, (int) $createdAt->diffInMinutes(Carbon::now(), false)) : 0;
                 $hoursElapsed = round($elapsedMinutes / 60, 1);
-                $isOverdue = $hoursElapsed > 24.0;
+                $isOverdue = $hoursElapsed > 48.0;
 
                 return [
                     'id' => $line->id,
@@ -184,7 +186,7 @@ class OrderConfirmController extends Controller
             ->values();
 
         // 2. Hero Card Metrics (This Month)
-        $heroStats = $this->buildMonthlyHeroStats($monthStart, $monthEnd, $branches);
+        $heroStats = $this->balanceService->buildMonthlyHeroStats($monthStart, $monthEnd, $branches);
 
         // 3. Responsible Confirmers: active users with `order.confirm` permission from C&C department
         $responsibleConfirmers = User::permission('order.confirm')

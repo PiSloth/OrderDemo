@@ -45,12 +45,9 @@ class TodoReferenceRouteRegistry
         $triggerType = (string) ($rule?->trigger_type ?? '');
         $orderStatusId = (int) $order->status_id;
 
-        // 1. Requested -> Approved stage -> route to Approvals by Product detail page
+        // 1. Requested -> Approved stage -> route directly to Approvals page
         if ($targetStatusId === 4 || ($targetStatusId === 0 && $orderStatusId === 3)) {
-            $firstProductId = $order->lines->first(fn ($l) => !empty($l->product_id))?->product_id;
-            return $firstProductId
-                ? "/order/approvals/product/{$firstProductId}{$query}"
-                : "/order/approvals{$query}";
+            return "/order/approvals{$query}";
         }
 
         // 2. Qty-variance or Approved -> Ordered stage -> route to Purchases by Supplier detail page

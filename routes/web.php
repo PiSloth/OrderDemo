@@ -219,10 +219,8 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::post('/confirms/lines/{line}/confirm', [\App\Http\Controllers\Order\OrderConfirmController::class, 'confirmLine'])->name('orders.confirms.lines.confirm');
     Route::post('/confirms/lines/{line}/cancel', [\App\Http\Controllers\Order\OrderConfirmController::class, 'cancelLine'])->name('orders.confirms.lines.cancel');
     Route::get('/approvals', [\App\Http\Controllers\Order\OrderApprovalController::class, 'index'])->name('orders.approvals.index');
-    Route::get('/approvals/product/{product}', [\App\Http\Controllers\Order\OrderApprovalController::class, 'showProduct'])->name('orders.approvals.product');
-    Route::post('/approvals/product/{product}/apply', [\App\Http\Controllers\Order\OrderApprovalController::class, 'applyApproval'])->name('orders.approvals.apply');
-    Route::get('/approvals/group/{groupBy}/{groupKey}', [\App\Http\Controllers\Order\OrderApprovalController::class, 'showGroup'])->name('orders.approvals.group');
     Route::post('/approvals/apply', [\App\Http\Controllers\Order\OrderApprovalController::class, 'applyGroupApproval'])->name('orders.approvals.apply_group');
+    Route::post('/approvals/bulk-assign-supplier', [\App\Http\Controllers\Order\OrderApprovalController::class, 'bulkAssignSupplier'])->name('orders.approvals.bulk_assign_supplier');
     Route::get('/purchases', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'index'])->name('orders.purchases.index');
     Route::post('/purchases/orders/{order}/request', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'requestOrder'])->name('orders.purchases.request_order');
     Route::get('/purchases/supplier/{supplier}', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'showSupplier'])->name('orders.purchases.supplier');
