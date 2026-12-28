@@ -128,7 +128,6 @@ export default function ApprovalList({
 
     // Ordered multiselect queue (first checked at top, last checked at bottom of checked list)
     const [selectedLineIds, setSelectedLineIds] = useState([]);
-    const [applyingBulkSupplier, setApplyingBulkSupplier] = useState(false);
     const [approvingQueue, setApprovingQueue] = useState(false);
     const [queueDrawerOpen, setQueueDrawerOpen] = useState(false);
     const [balanceModalOpen, setBalanceModalOpen] = useState(false);
@@ -286,52 +285,6 @@ export default function ApprovalList({
             // Preserve existing checked order, then append remaining unchecked lines
             const remaining = lines.map((l) => l.id).filter((id) => !selectedLineIdSet.has(id));
             setSelectedLineIds((prev) => [...prev, ...remaining]);
-        }
-    };
-
-    const filteredBulkSuppliers = useMemo(() => {
-        const q = bulkSupplierSearch.trim().toLowerCase();
-        if (!q) return suppliers;
-        return suppliers.filter((s) => String(s.name || '').toLowerCase().includes(q));
-    }, [suppliers, bulkSupplierSearch]);
-
-    const handleBulkAssignSupplier = async (supplierId) => {
-        const sid = Number(supplierId || 0);
-        if (!sid) {
-            toast.error('Please choose a supplier first.');
-            return;
-        }
-        if (queuedLines.length === 0) {
-            toast.error('Select at least one order line.');
-            return;
-        }
-
-        setApplyingBulkSupplier(true);
-        try {
-            const res = await axios.post('/order/approvals/bulk-assign-supplier', {
-                order_line_ids: queuedLines.map((l) => l.id),
-                supplier_id: sid,
-            });
-            const assignedMap = res.data?.assigned_map || {};
-            setSupplierMap((prev) => {
-                const next = { ...prev };
-                Object.entries(assignedMap).forEach(([lid, spId]) => {
-                    next[Number(lid)] = String(spId);
-                });
-                return next;
-            });
-            setBulkSupplierDrawerOpen(false);
-            setBulkSupplierSearch('');
-            toast.success(res.data?.message || 'Supplier assigned to all queued lines.');
-            router.reload({ preserveScroll: true, preserveState: true });
-        } catch (err) {
-            const msg =
-                err.response?.data?.message ||
-                Object.values(err.response?.data?.errors || {}).flat()[0] ||
-                'Failed to assign supplier to selected lines.';
-            toast.error(msg);
-        } finally {
-            setApplyingBulkSupplier(false);
         }
     };
 
