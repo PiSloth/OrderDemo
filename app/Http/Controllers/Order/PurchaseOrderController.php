@@ -37,9 +37,29 @@ class PurchaseOrderController extends Controller
     ) {}
 
     /**
+     * Constrain an OrderLine query to lines that are approved and ready to be ordered to a supplier:
+     * - Fully approved orders (Status #4): any active unordered line
+     * - Partially approved orders (Status #3): lines individually marked line_status = 'approved'
+     */
+    protected function applyReadyToOrderScope($query)
+    {
+        return $query
+            ->whereNull('supplier_purchase_order_id')
+            ->where(function ($q) {
+                $q->where(function ($sub) {
+                    $sub->whereHas('order', fn ($oq) => $oq->where('status_id', 4)->where('is_scheduled', false))
+                        ->where(fn ($ls) => $ls->whereNull('line_status')->orWhereNotIn('line_status', ['pending_approval', 'ordered', 'arrived', 'closed', 'canceled']));
+                })->orWhere(function ($sub) {
+                    $sub->where('line_status', 'approved')
+                        ->whereHas('order', fn ($oq) => $oq->where('status_id', 3)->where('is_scheduled', false));
+                });
+            });
+    }
+
+    /**
      * Purchase List page:
      * - Tab 1: Pending Supplier Attachment (Status #2 Confirmed lines)
-     * - Tab 2: Pending by Supplier (Status #4 Approved lines ready to order)
+     * - Tab 2: Pending by Supplier (Approved lines ready to order, including single approved lines from partially approved POs)
      * Note: Issued Supplier POs tab has moved to the Order Arrivals page.
      */
     public function index(Request $request): Response|RedirectResponse
@@ -57,11 +77,8 @@ class PurchaseOrderController extends Controller
 
         $search = trim((string) $request->query('search', ''));
 
-        // All Approved (status_id = 4) order lines that have an approved supplier and are not yet ordered/pending_approval
-        $approvedLines = OrderLine::query()
-            ->whereNull('supplier_purchase_order_id')
-            ->where(fn ($q) => $q->whereNull('line_status')->orWhereNotIn('line_status', ['pending_approval', 'ordered', 'arrived', 'closed', 'canceled']))
-            ->whereHas('order', fn ($q) => $q->where('status_id', 4)->where('is_scheduled', false))
+        // All Approved order lines (Status #4 POs or individually approved lines on Status #3 POs) ready to order
+        $approvedLines = $this->applyReadyToOrderScope(OrderLine::query())
             ->whereHas('approvedOrder.supplierProduct.supplier')
             ->with([
                 'order:id,order_number,branch_id,status_id',
@@ -365,10 +382,7 @@ class PurchaseOrderController extends Controller
     {
         $user = $request->user();
 
-        $lines = OrderLine::query()
-            ->whereNull('supplier_purchase_order_id')
-            ->where(fn ($q) => $q->whereNull('line_status')->orWhereNotIn('line_status', ['pending_approval', 'ordered', 'arrived', 'closed', 'canceled']))
-            ->whereHas('order', fn ($q) => $q->where('status_id', 4)->where('is_scheduled', false))
+        $lines = $this->applyReadyToOrderScope(OrderLine::query())
             ->whereHas('approvedOrder.supplierProduct', fn ($q) => $q->where('supplier_id', $supplier->id))
             ->with([
                 'order.branch:id,name',
@@ -503,10 +517,7 @@ class PurchaseOrderController extends Controller
         $lineInputs = collect($validated['lines'])->keyBy('order_line_id');
         $lineIds = $lineInputs->keys()->map(fn ($id) => (int) $id)->all();
 
-        $lines = OrderLine::query()
-            ->whereIn('id', $lineIds)
-            ->whereNull('supplier_purchase_order_id')
-            ->whereHas('order', fn ($q) => $q->where('status_id', 4))
+        $lines = $this->applyReadyToOrderScope(OrderLine::query()->whereIn('id', $lineIds))
             ->whereHas('approvedOrder.supplierProduct', fn ($q) => $q->where('supplier_id', $supplier->id))
             ->with(['order.todoReferences.todo.status', 'approvedOrder.supplierProduct'])
             ->get();

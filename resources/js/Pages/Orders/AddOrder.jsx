@@ -589,7 +589,7 @@ export default function AddOrder({
                                 Order Lines ({lines.length})
                             </h2>
                             <p className="text-[11px] text-slate-500">
-                                Weight range is required; size range is optional. New product details are saved
+                                Weight range is required. New product details are saved
                                 automatically to the product.
                             </p>
                         </div>
@@ -613,7 +613,6 @@ export default function AddOrder({
                                     <th className="px-2 py-2.5 text-center font-semibold w-24">Counter Stock *</th>
                                     <th className="px-2 py-2.5 text-center font-semibold w-24">Sale / Mo *</th>
                                     <th className="px-2 py-2.5 text-left font-semibold">Weight Min – Max (g) *</th>
-                                    <th className="px-2 py-2.5 text-left font-semibold">Size Min – Max</th>
                                     <th className="px-2 py-2.5 text-center font-semibold w-20">Qty *</th>
                                     <th className="px-2 py-2.5 text-right font-semibold w-24">Est. Grams</th>
                                     <th className="px-3 py-2.5 text-right font-semibold w-20">Actions</th>
@@ -722,29 +721,6 @@ export default function AddOrder({
                                                         {calcMyanmarWeight(line.weight_min || line.weight_max)}
                                                     </div>
                                                 )}
-                                            </td>
-                                            <td className="px-2 py-2.5">
-                                                <div className="flex items-center gap-1.5">
-                                                    <input
-                                                        type="text"
-                                                        placeholder="Min"
-                                                        value={line.size_min}
-                                                        onChange={(e) =>
-                                                            updateLine(line.key, { size_min: e.target.value })
-                                                        }
-                                                        className="w-16 h-9 px-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
-                                                    />
-                                                    <span className="text-slate-400">–</span>
-                                                    <input
-                                                        type="text"
-                                                        placeholder="Max"
-                                                        value={line.size_max}
-                                                        onChange={(e) =>
-                                                            updateLine(line.key, { size_max: e.target.value })
-                                                        }
-                                                        className="w-16 h-9 px-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
-                                                    />
-                                                </div>
                                             </td>
                                             <td className="px-2 py-2.5">
                                                 <input

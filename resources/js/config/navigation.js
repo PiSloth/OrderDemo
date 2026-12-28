@@ -205,6 +205,13 @@ export const NAV_GROUPS = [
                 inertia: true,
             },
             {
+                id: 'order-confirms',
+                title: 'Confirm',
+                href: '/order/confirms',
+                icon: 'clipboard-check',
+                inertia: true,
+            },
+            {
                 id: 'order-approvals',
                 title: 'Approvals',
                 href: '/order/approvals',

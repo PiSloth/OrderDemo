@@ -215,6 +215,9 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::post('/orders/{order}/lines/{line}/cancel', [\App\Http\Controllers\Order\OrderDetailController::class, 'cancelLine'])->name('orders.lines.cancel');
 
     Route::get('/analysis', [\App\Http\Controllers\Order\OrderAnalysisController::class, 'index'])->name('orders.analysis');
+    Route::get('/confirms', [\App\Http\Controllers\Order\OrderConfirmController::class, 'index'])->name('orders.confirms.index');
+    Route::post('/confirms/lines/{line}/confirm', [\App\Http\Controllers\Order\OrderConfirmController::class, 'confirmLine'])->name('orders.confirms.lines.confirm');
+    Route::post('/confirms/lines/{line}/cancel', [\App\Http\Controllers\Order\OrderConfirmController::class, 'cancelLine'])->name('orders.confirms.lines.cancel');
     Route::get('/approvals', [\App\Http\Controllers\Order\OrderApprovalController::class, 'index'])->name('orders.approvals.index');
     Route::get('/approvals/product/{product}', [\App\Http\Controllers\Order\OrderApprovalController::class, 'showProduct'])->name('orders.approvals.product');
     Route::post('/approvals/product/{product}/apply', [\App\Http\Controllers\Order\OrderApprovalController::class, 'applyApproval'])->name('orders.approvals.apply');

@@ -56,6 +56,8 @@ export default function SupplierMappingDrawer({
     const [activeTab, setActiveTab] = useState('catalog'); // 'catalog' | 'create'
     const [catalogSearch, setCatalogSearch] = useState('');
     const [saving, setSaving] = useState(false);
+    const [savingQuoteKey, setSavingQuoteKey] = useState(null);
+    const [persistedSpOverrides, setPersistedSpOverrides] = useState({}); // { [spId]: updatedSp }
 
     // Local staged state (zero DB writes until Save!)
     const [stagedSpIds, setStagedSpIds] = useState([]); // number[]
@@ -89,6 +91,8 @@ export default function SupplierMappingDrawer({
         setActiveTab('catalog');
         setCatalogSearch('');
         setEditingQuoteKey(null);
+        setSavingQuoteKey(null);
+        setPersistedSpOverrides({});
         setStagedNewQuotes([]);
         setQuoteEdits({});
         setIsDirty(false);
@@ -159,8 +163,12 @@ export default function SupplierMappingDrawer({
         if (line?.approved_order?.supplier_product) {
             map.set(Number(line.approved_order.supplier_product.id), line.approved_order.supplier_product);
         }
+        Object.entries(persistedSpOverrides).forEach(([id, sp]) => {
+            const existing = map.get(Number(id)) || {};
+            map.set(Number(id), { ...existing, ...sp, supplier: sp.supplier || existing.supplier });
+        });
         return map;
-    }, [supplierProducts, line]);
+    }, [supplierProducts, line, persistedSpOverrides]);
 
     // Combined staged quotes list (existing attached + newly staged)
     const stagedQuotes = useMemo(() => {
@@ -329,6 +337,86 @@ export default function SupplierMappingDrawer({
             });
         }
         setIsDirty(true);
+    };
+
+    const handleSaveInlineQuoteEdit = async (quote) => {
+        if (isLocked) return;
+        const detail = String(quote.detail || '').trim();
+        if (!detail) {
+            toast.error('Supplier detail is required.');
+            return;
+        }
+
+        if (quote.isNew) {
+            setEditingQuoteKey(null);
+            toast.success('Staged quote updated.');
+            return;
+        }
+
+        const base = spById.get(Number(quote.spId));
+        if (!base) {
+            setEditingQuoteKey(null);
+            return;
+        }
+
+        setSavingQuoteKey(quote.key);
+        try {
+            const payload = {
+                supplier_id: Number(base.supplier_id),
+                product_id: base.product_id ? Number(base.product_id) : (line?.product_id ? Number(line.product_id) : null),
+                quality_id: Number(base.quality_id || qualities[0]?.id || 1),
+                design_id: Number(base.design_id || designs[0]?.id || 1),
+                detail,
+                color: base.color || '',
+                weight: Number(quote.weight !== '' && quote.weight !== null ? quote.weight : (base.weight ?? 0)),
+                weight_in_kpy: base.weight_in_kpy || '',
+                youktwat: quote.youktwat === '' ? 0 : Number(quote.youktwat),
+                youktwat_in_kpy: quote.youktwat_in_kpy || gramsToKpy(quote.youktwat),
+                laukkha: quote.laukkha === '' ? 0 : Number(quote.laukkha),
+                lead_time_days: quote.lead_time_days === '' || quote.lead_time_days === null
+                    ? null
+                    : Number(quote.lead_time_days),
+                product_remark: quote.product_remark || '',
+            };
+
+            const res = await axios.put(`/order/supplier-products/${quote.spId}`, payload);
+            const updatedSp = res.data?.supplier_product || payload;
+
+            setPersistedSpOverrides((prev) => ({
+                ...prev,
+                [quote.spId]: {
+                    ...base,
+                    ...updatedSp,
+                },
+            }));
+            setQuoteEdits((prev) => {
+                const next = { ...prev };
+                delete next[quote.spId];
+                return next;
+            });
+            setEditingQuoteKey(null);
+            toast.success(res.data?.message || 'Supplier info updated.');
+            router.reload({ preserveScroll: true, preserveState: true });
+        } catch (err) {
+            const msg =
+                err.response?.data?.message ||
+                Object.values(err.response?.data?.errors || {}).flat()[0] ||
+                'Failed to update supplier info.';
+            toast.error(msg);
+        } finally {
+            setSavingQuoteKey(null);
+        }
+    };
+
+    const handleCancelInlineQuoteEdit = (quote) => {
+        if (!quote.isNew) {
+            setQuoteEdits((prev) => {
+                const next = { ...prev };
+                delete next[quote.spId];
+                return next;
+            });
+        }
+        setEditingQuoteKey(null);
     };
 
     // Single atomic Save to backend
@@ -778,78 +866,97 @@ export default function SupplierMappingDrawer({
                                                             className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs"
                                                         />
                                                     </div>
+                                                    <div className="col-span-2 sm:col-span-3 flex items-center justify-end gap-2 pt-1">
+                                                        <button
+                                                            type="button"
+                                                            disabled={savingQuoteKey === q.key}
+                                                            onClick={() => handleCancelInlineQuoteEdit(q)}
+                                                            className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-700 transition"
+                                                        >
+                                                            Cancel
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            disabled={savingQuoteKey === q.key}
+                                                            onClick={() => handleSaveInlineQuoteEdit(q)}
+                                                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold disabled:opacity-50 transition shadow-xs"
+                                                        >
+                                                            <Save className="w-3.5 h-3.5" />
+                                                            {savingQuoteKey === q.key ? 'Saving...' : 'Save'}
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {/* Unified Approved Supplier & Price Snapshot inside the selected supplier box */}
+                                            {isSelected && canApproveSupplier && (
+                                                <div className="mt-3 pt-3 border-t border-indigo-200/80 dark:border-indigo-800/70 space-y-2.5">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <div className="text-xs font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                                                            <Lock className="w-3.5 h-3.5 text-indigo-500" />
+                                                            Approved Supplier &amp; Price Snapshot ({q.supplier_name})
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setSelectedApproveKey('');
+                                                                setIsDirty(true);
+                                                            }}
+                                                            className="text-[11px] text-slate-500 hover:text-rose-600 transition"
+                                                        >
+                                                            Clear Approval
+                                                        </button>
+                                                    </div>
+                                                    <div className="text-[11px] text-slate-700 dark:text-slate-300 bg-white/80 dark:bg-slate-900/60 border border-indigo-100 dark:border-indigo-900/60 rounded-lg px-3 py-2 flex flex-wrap gap-x-4 gap-y-1">
+                                                        <span>
+                                                            Locked အလျော့တွက်: <strong>{q.youktwat || 0}g</strong>
+                                                        </span>
+                                                        <span>
+                                                            Locked လက်ခ:{' '}
+                                                            <strong>{Number(q.laukkha || 0).toLocaleString()}</strong>
+                                                        </span>
+                                                        {q.lead_time_days && (
+                                                            <span>
+                                                                Lead Time: <strong>{q.lead_time_days}d</strong>
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                                        <div>
+                                                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                                                To Order Date <span className="text-rose-500">*</span>
+                                                            </label>
+                                                            <input
+                                                                type="date"
+                                                                value={toOrderDate}
+                                                                onChange={(e) => {
+                                                                    setToOrderDate(e.target.value);
+                                                                    setIsDirty(true);
+                                                                }}
+                                                                className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                                            />
+                                                        </div>
+                                                        <div>
+                                                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                                                Approval Note
+                                                            </label>
+                                                            <input
+                                                                type="text"
+                                                                value={approveNote}
+                                                                onChange={(e) => {
+                                                                    setApproveNote(e.target.value);
+                                                                    setIsDirty(true);
+                                                                }}
+                                                                placeholder="Optional note..."
+                                                                className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+                                                            />
+                                                        </div>
+                                                    </div>
                                                 </div>
                                             )}
                                         </div>
                                     );
                                 })}
-                            </div>
-                        )}
-
-                        {/* Selected Approved Supplier Options (AGM Stage: Status 3+) */}
-                        {selectedApprovedQuote && canApproveSupplier && (
-                            <div className="rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800/80 p-3.5 space-y-3">
-                                <div className="flex items-center justify-between">
-                                    <div className="text-xs font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
-                                        <Lock className="w-3.5 h-3.5 text-indigo-500" />
-                                        Approved Supplier &amp; Price Snapshot ({selectedApprovedQuote.supplier_name})
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setSelectedApproveKey('');
-                                            setIsDirty(true);
-                                        }}
-                                        className="text-[11px] text-slate-400 hover:text-rose-600"
-                                    >
-                                        Clear Approval
-                                    </button>
-                                </div>
-                                <div className="text-[11px] text-slate-600 dark:text-slate-300 bg-stone-50 dark:bg-slate-900/60 rounded-lg px-3 py-2 flex flex-wrap gap-x-4 gap-y-1">
-                                    <span>
-                                        Locked အလျော့တွက်: <strong>{selectedApprovedQuote.youktwat || 0}g</strong>
-                                    </span>
-                                    <span>
-                                        Locked လက်ခ:{' '}
-                                        <strong>{Number(selectedApprovedQuote.laukkha || 0).toLocaleString()}</strong>
-                                    </span>
-                                    {selectedApprovedQuote.lead_time_days && (
-                                        <span>
-                                            Lead Time: <strong>{selectedApprovedQuote.lead_time_days}d</strong>
-                                        </span>
-                                    )}
-                                </div>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <div>
-                                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                                            To Order Date <span className="text-rose-500">*</span>
-                                        </label>
-                                        <input
-                                            type="date"
-                                            value={toOrderDate}
-                                            onChange={(e) => {
-                                                setToOrderDate(e.target.value);
-                                                setIsDirty(true);
-                                            }}
-                                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-stone-50 dark:bg-slate-900 px-2.5 py-1.5 text-xs"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                                            Approval Note
-                                        </label>
-                                        <input
-                                            type="text"
-                                            value={approveNote}
-                                            onChange={(e) => {
-                                                setApproveNote(e.target.value);
-                                                setIsDirty(true);
-                                            }}
-                                            placeholder="Optional note..."
-                                            className="w-full rounded-lg border border-stone-300 dark:border-slate-700 bg-stone-50 dark:bg-slate-900 px-2.5 py-1.5 text-xs"
-                                        />
-                                    </div>
-                                </div>
                             </div>
                         )}
                     </div>

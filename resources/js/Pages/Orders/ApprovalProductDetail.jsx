@@ -62,7 +62,6 @@ export default function ApprovalProductDetail({
         return init;
     });
 
-    const [approveNote, setApproveNote] = useState('');
     const [approvingLineId, setApprovingLineId] = useState(null);
 
     // Inline Assign Product for legacy null-product lines
@@ -184,7 +183,7 @@ export default function ApprovalProductDetail({
                         approved_qty: approvedQty,
                     },
                 ],
-                approve_note: approveNote,
+                approve_note: line.approved_order?.approve_note || '',
             });
             toast.success(res.data?.message || 'Line approved.');
 
@@ -301,20 +300,6 @@ export default function ApprovalProductDetail({
             }
         >
             <div className="space-y-5">
-                {/* Optional Approval Note */}
-                <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
-                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 shrink-0">
-                        Approval Note:
-                    </label>
-                    <input
-                        type="text"
-                        value={approveNote}
-                        onChange={(e) => setApproveNote(e.target.value)}
-                        placeholder="Optional approver remark (saved to locked price snapshot & PO validator remark)..."
-                        className="flex-1 rounded-xl border border-stone-300 dark:border-slate-700 bg-stone-50 dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                    />
-                </div>
-
                 {/* Requested Lines Table */}
                 <div className="rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs">
                     {lines.length === 0 ? (
@@ -335,8 +320,8 @@ export default function ApprovalProductDetail({
                                         <th className="px-4 py-3 text-left font-semibold">Branch PO</th>
                                         <th className="px-3 py-3 text-left font-semibold">Detail &amp; Weight</th>
                                         <th className="px-3 py-3 text-center font-semibold">Stock / Sale</th>
-                                        <th className="px-3 py-3 text-left font-semibold min-w-[260px]">
-                                            Select Supplier <span className="text-rose-500">*</span>
+                                        <th className="px-3 py-3 text-left font-semibold min-w-[230px]">
+                                            Supplier <span className="text-rose-500">*</span>
                                         </th>
                                         <th className="px-3 py-3 text-center font-semibold">Conf Qty</th>
                                         <th className="px-3 py-3 text-center font-semibold">Appr Qty</th>
@@ -484,52 +469,54 @@ export default function ApprovalProductDetail({
                                                     </div>
                                                 </td>
                                                 <td className="px-3 py-3">
-                                                    <div className="space-y-1.5">
-                                                        {(line.supplier_options || []).length > 0 ? (
-                                                            <select
-                                                                value={supplierMap[line.id] || ''}
-                                                                onChange={(e) =>
-                                                                    setSupplierMap((prev) => ({
-                                                                        ...prev,
-                                                                        [line.id]: e.target.value,
-                                                                    }))
-                                                                }
-                                                                className={`w-full rounded-lg border px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 ${
-                                                                    !hasSupplier
-                                                                        ? 'border-amber-400 ring-1 ring-amber-400/40'
-                                                                        : 'border-stone-300 dark:border-slate-700'
-                                                                }`}
-                                                            >
-                                                                <option value="">Choose supplier quote...</option>
-                                                                {(line.supplier_options || []).map((opt) => (
-                                                                    <option
-                                                                        key={opt.supplier_product_id}
-                                                                        value={opt.supplier_product_id}
-                                                                    >
-                                                                        {opt.supplier_name} · {opt.detail} (အလျော့:{opt.youktwat}g · လက်ခ:{opt.laukkha}
-                                                                        {opt.lead_time_days ? ` · ${opt.lead_time_days}d` : ''})
-                                                                    </option>
-                                                                ))}
-                                                            </select>
-                                                        ) : (
-                                                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/60">
-                                                                No supplier quote attached
-                                                            </span>
-                                                        )}
+                                                    {(() => {
+                                                        const options = line.supplier_options || [];
+                                                        const selectedOpt = options.find(
+                                                            (opt) =>
+                                                                String(opt.supplier_product_id) ===
+                                                                String(supplierMap[line.id] || '')
+                                                        );
 
-                                                        <div>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setMappingLineId(line.id)}
-                                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition"
-                                                            >
-                                                                <Truck className="w-3.5 h-3.5" />
-                                                                {(line.supplier_options || []).length > 0
-                                                                    ? 'Select / Add Another Supplier'
-                                                                    : 'Select / Add Supplier'}
-                                                            </button>
-                                                        </div>
-                                                    </div>
+                                                        return (
+                                                            <div className="space-y-1.5">
+                                                                {selectedOpt ? (
+                                                                    <div className="rounded-lg border border-indigo-200/80 dark:border-indigo-800/70 bg-indigo-50/50 dark:bg-indigo-950/30 px-2.5 py-1.5">
+                                                                        <div className="font-bold text-slate-900 dark:text-white leading-snug">
+                                                                            {selectedOpt.supplier_name}
+                                                                        </div>
+                                                                        <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                                                                            {selectedOpt.detail}
+                                                                            {` · အလျော့:${selectedOpt.youktwat}g · လက်ခ:${Number(selectedOpt.laukkha || 0).toLocaleString()}`}
+                                                                            {selectedOpt.lead_time_days
+                                                                                ? ` · ${selectedOpt.lead_time_days}d`
+                                                                                : ''}
+                                                                        </div>
+                                                                    </div>
+                                                                ) : options.length > 0 ? (
+                                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/60">
+                                                                        {options.length} quote(s) attached — select in drawer
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/60">
+                                                                        No supplier quote attached
+                                                                    </span>
+                                                                )}
+
+                                                                <div>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setMappingLineId(line.id)}
+                                                                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition"
+                                                                    >
+                                                                        <Truck className="w-3.5 h-3.5" />
+                                                                        {selectedOpt
+                                                                            ? 'Change / Edit Supplier'
+                                                                            : 'Select / Add Supplier'}
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })()}
                                                 </td>
                                                 <td className="px-3 py-3 text-center font-semibold text-slate-700 dark:text-slate-300">
                                                     {line.confirmed_qty}

@@ -603,6 +603,8 @@ class OrderApprovalController extends Controller
                 $approvedQty = (int) $input['approved_qty'];
                 $oldQty = (int) ($line->approved_qty ?? $line->confirmed_qty ?? $line->requested_qty ?? $line->qty ?? 0);
 
+                $effectiveApproveNote = $approveNote !== '' ? $approveNote : (string) ($line->approvedOrder?->approve_note ?? '');
+
                 // Save locked price snapshot on ApprovedOrder (including product_id)
                 $approvedOrder = ApprovedOrder::updateOrCreate(
                     [
@@ -612,9 +614,9 @@ class OrderApprovalController extends Controller
                     [
                         'product_id' => $line->product_id ?? $sp->product_id,
                         'supplier_product_id' => $sp->id,
-                        'to_order_date' => $today,
+                        'to_order_date' => $line->approvedOrder?->to_order_date ?: $today,
                         'expected_arrival_date' => null, // starts when Ordered (Status 5)
-                        'approve_note' => $approveNote,
+                        'approve_note' => $effectiveApproveNote,
                         'youktwat' => $sp->youktwat ?? 0,
                         'youktwat_in_kpy' => $sp->youktwat_in_kpy ?? '',
                         'laukkha' => $sp->laukkha ?? 0,
@@ -628,7 +630,7 @@ class OrderApprovalController extends Controller
                     $approvedOrder,
                     $user,
                     $approvedQty,
-                    $approveNote
+                    $effectiveApproveNote
                 );
 
                 $line->approved_qty = $approvedQty;
