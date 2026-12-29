@@ -9,6 +9,7 @@ use App\Models\Training\TestOption;
 use App\Models\Training\TestQuestion;
 use App\Models\Training\TestSection;
 use App\Models\Training\Training;
+use App\Services\Training\QuestionPersistenceService;
 use App\Services\Training\TestEvaluationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -72,9 +73,12 @@ class TestController extends Controller
         ]);
     }
 
-    public function saveBuilder(Request $request, Test $test): RedirectResponse
-    {
-        $validated = $request->validate([
+    public function saveBuilder(
+        Request $request,
+        Test $test,
+        QuestionPersistenceService $questionService
+    ): RedirectResponse {
+        $validated = $request->validate(array_merge([
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'passing_score' => ['required', 'numeric', 'min:0', 'max:100'],
@@ -88,52 +92,15 @@ class TestController extends Controller
             'sections.*.description' => ['nullable', 'string'],
             'sections.*.sort_order' => ['nullable', 'integer', 'min:0'],
             'questions' => ['required', 'array', 'min:1'],
-            'questions.*.id' => ['nullable'],
-            'questions.*.scope' => ['nullable', 'string', 'in:document,catalog,global'],
-            'questions.*.company_document_id' => ['nullable', 'integer', 'exists:company_documents,id'],
-            'questions.*.document_section_reference' => ['nullable', 'string', 'max:255'],
-            'questions.*.section_key' => ['nullable', 'string', 'max:100'],
-            'questions.*.test_section_id' => ['nullable', 'integer'],
-            'questions.*.question' => ['required', 'string'],
-            'questions.*.question_type' => ['required', 'string', 'in:MULTIPLE_CHOICE,TRUE_FALSE,MULTI_SELECT,SHORT_ANSWER,FILL_IN_BLANKS,LONG_ANSWER'],
-            'questions.*.marks' => ['required', 'numeric', 'min:0.1'],
-            'questions.*.answer_config' => ['nullable', 'array'],
-            'questions.*.reference_answer' => ['nullable', 'string'],
-            'questions.*.requires_manual_grading' => ['nullable', 'boolean'],
-            'questions.*.options' => ['nullable', 'array'],
-            'questions.*.options.*.id' => ['nullable'],
-            'questions.*.options.*.answer' => ['required_with:questions.*.options', 'string'],
-            'questions.*.options.*.is_correct' => ['required_with:questions.*.options', 'boolean'],
-        ]);
+        ], $questionService->validationRules('questions.*.')));
 
         // Type-specific validation before modifying the database
-        foreach ($validated['questions'] as $qIndex => $qData) {
-            $qNum = $qIndex + 1;
-            $qType = $qData['question_type'];
-
-            if (in_array($qType, TestQuestion::OBJECTIVE_TYPES, true)) {
-                $options = $qData['options'] ?? [];
-                if (count($options) < 2) {
-                    return back()->withErrors(['questions' => "Question #{$qNum} must have at least 2 options."]);
-                }
-                $hasCorrect = collect($options)->contains(fn($opt) => !empty($opt['is_correct']));
-                if (!$hasCorrect) {
-                    return back()->withErrors(['questions' => 'Every question must have at least one marked correct answer.']);
-                }
-            } elseif ($qType === 'FILL_IN_BLANKS') {
-                $blanks = $qData['answer_config']['blanks'] ?? [];
-                if (!is_array($blanks) || count($blanks) < 1) {
-                    return back()->withErrors(['questions' => "Question #{$qNum} (Fill in Blanks) must define at least 1 blank field."]);
-                }
-                foreach ($blanks as $bIdx => $blank) {
-                    if (!isset($blank['key']) || trim((string) $blank['key']) === '') {
-                        return back()->withErrors(['questions' => "Question #{$qNum} blank #" . ($bIdx + 1) . ' is missing a key.']);
-                    }
-                }
-            }
+        $semanticError = $questionService->validateSemanticRules($validated['questions']);
+        if ($semanticError !== null) {
+            return back()->withErrors(['questions' => $semanticError]);
         }
 
-        DB::transaction(function () use ($test, $validated, $request) {
+        DB::transaction(function () use ($test, $validated, $request, $questionService) {
             $test->update([
                 'title' => $validated['title'],
                 'description' => $validated['description'] ?? null,
@@ -182,167 +149,43 @@ class TestController extends Controller
             foreach ($validated['questions'] as $qIndex => $qData) {
                 $questionId = !empty($qData['id']) && is_numeric($qData['id']) ? (int) $qData['id'] : null;
                 $scope = $qData['scope'] ?? 'catalog';
-                $qType = $qData['question_type'];
-                $isObjective = in_array($qType, TestQuestion::OBJECTIVE_TYPES, true);
-
-                // Normalize answer_config & compute requires_manual_grading authoritatively
-                $rawConfig = is_array($qData['answer_config'] ?? null) ? $qData['answer_config'] : [];
-                $normalizedConfig = null;
-                $requiresManual = false;
-
-                if ($qType === 'SHORT_ANSWER') {
-                    $accepted = array_values(array_filter(
-                        array_map(fn($v) => trim((string) $v), $rawConfig['accepted_answers'] ?? []),
-                        fn($v) => $v !== ''
-                    ));
-                    $allowPhoto = !empty($rawConfig['allow_photo_upload']);
-                    $requirePhoto = $allowPhoto && !empty($rawConfig['require_photo_upload']);
-                    $maxPhotos = max(1, min(5, (int) ($rawConfig['max_photos'] ?? 2)));
-                    $autoGrade = !$allowPhoto && !empty($rawConfig['auto_grade']) && !empty($accepted);
-                    $normalizedConfig = [
-                        'input_type' => ($rawConfig['input_type'] ?? 'text') === 'number' ? 'number' : 'text',
-                        'unit' => isset($rawConfig['unit']) ? trim((string) $rawConfig['unit']) : '',
-                        'auto_grade' => $autoGrade,
-                        'case_sensitive' => !empty($rawConfig['case_sensitive']),
-                        'accepted_answers' => $accepted,
-                        'is_required' => !empty($rawConfig['is_required']),
-                        'min_length' => max(0, min(5000, (int) ($rawConfig['min_length'] ?? 0))),
-                        'allow_photo_upload' => $allowPhoto,
-                        'require_photo_upload' => $requirePhoto,
-                        'max_photos' => $maxPhotos,
-                    ];
-                    $requiresManual = !$autoGrade;
-                } elseif ($qType === 'FILL_IN_BLANKS') {
-                    $blanks = [];
-                    foreach (($rawConfig['blanks'] ?? []) as $blank) {
-                        $blanks[] = [
-                            'key' => trim((string) $blank['key']),
-                            'label' => isset($blank['label']) ? trim((string) $blank['label']) : '',
-                            'input_type' => ($blank['input_type'] ?? 'text') === 'number' ? 'number' : 'text',
-                            'unit' => isset($blank['unit']) ? trim((string) $blank['unit']) : '',
-                            'expected_answer' => isset($blank['expected_answer']) ? trim((string) $blank['expected_answer']) : '',
-                            'is_required' => !empty($blank['is_required']),
-                            'min_length' => max(0, min(2000, (int) ($blank['min_length'] ?? 0))),
-                        ];
-                    }
-                    $requireWorking = !empty($rawConfig['require_working']);
-                    $allowPhoto = !empty($rawConfig['allow_photo_upload']);
-                    $requirePhoto = $allowPhoto && !empty($rawConfig['require_photo_upload']);
-                    $maxPhotos = max(1, min(5, (int) ($rawConfig['max_photos'] ?? 2)));
-                    $allBlanksHaveExpected = !empty($blanks) && collect($blanks)->every(fn($b) => $b['expected_answer'] !== '');
-                    $autoGrade = !$requireWorking && !$allowPhoto && !empty($rawConfig['auto_grade']) && $allBlanksHaveExpected;
-                    $normalizedConfig = [
-                        'blanks' => $blanks,
-                        'require_working' => $requireWorking,
-                        'working_required' => $requireWorking && !empty($rawConfig['working_required']),
-                        'working_min_length' => $requireWorking ? max(0, min(5000, (int) ($rawConfig['working_min_length'] ?? 0))) : 0,
-                        'auto_grade' => $autoGrade,
-                        'case_sensitive' => !empty($rawConfig['case_sensitive']),
-                        'allow_photo_upload' => $allowPhoto,
-                        'require_photo_upload' => $requirePhoto,
-                        'max_photos' => $maxPhotos,
-                    ];
-                    $requiresManual = !$autoGrade;
-                } elseif ($qType === 'LONG_ANSWER') {
-                    $allowPhoto = !empty($rawConfig['allow_photo_upload']);
-                    $requirePhoto = $allowPhoto && !empty($rawConfig['require_photo_upload']);
-                    $maxPhotos = max(1, min(5, (int) ($rawConfig['max_photos'] ?? 2)));
-                    $normalizedConfig = [
-                        'placeholder' => isset($rawConfig['placeholder']) ? trim((string) $rawConfig['placeholder']) : '',
-                        'is_required' => !empty($rawConfig['is_required']),
-                        'min_length' => max(0, min(5000, (int) ($rawConfig['min_length'] ?? 0))),
-                        'allow_photo_upload' => $allowPhoto,
-                        'require_photo_upload' => $requirePhoto,
-                        'max_photos' => $maxPhotos,
-                    ];
-                    $requiresManual = true;
-                }
-
-                $referenceAnswer = $isObjective
-                    ? null
-                    : (isset($qData['reference_answer']) && trim((string) $qData['reference_answer']) !== ''
-                        ? trim((string) $qData['reference_answer'])
-                        : null);
-
-                $question = $questionId ? TestQuestion::find($questionId) : null;
+                $existing = $questionId ? TestQuestion::find($questionId) : null;
 
                 if ($scope === 'document' || $scope === 'global') {
-                    if (!$question) {
-                        $question = new TestQuestion([
-                            'company_document_id' => $qData['company_document_id'] ?? null,
-                            'scope' => $scope,
-                            'created_by' => $request->user()->id,
-                        ]);
+                    $ownership = ['scope' => $scope];
+                    if ($scope === 'document') {
+                        $ownership['company_document_id'] = $qData['company_document_id'] ?? $existing?->company_document_id;
+                        $ownership['test_id'] = null;
                     } else {
-                        $question->scope = $scope;
-                        $question->company_document_id = ($scope === 'document') ? ($qData['company_document_id'] ?? $question->company_document_id) : null;
-                        if ($scope === 'document') {
-                            $question->test_id = null;
-                        }
+                        $ownership['company_document_id'] = null;
                     }
-                    $question->question = $qData['question'];
-                    $question->question_type = $qType;
-                    $question->answer_config = $normalizedConfig;
-                    $question->reference_answer = $referenceAnswer;
-                    $question->requires_manual_grading = $requiresManual;
-                    $question->marks = $qData['marks'];
-                    $question->document_section_reference = $qData['document_section_reference'] ?? null;
-                    $question->updated_by = $request->user()->id;
-                    $question->save();
+
+                    $question = $questionService->upsertQuestion(
+                        $qData,
+                        $request->user(),
+                        $ownership,
+                        $qIndex + 1,
+                        $existing
+                    );
 
                     if ($scope === 'document' && !empty($question->company_document_id)) {
                         $test->training->companyDocuments()->syncWithoutDetaching([$question->company_document_id]);
                     }
                 } else {
-                    if (!$question) {
-                        $question = new TestQuestion([
-                            'test_id' => $test->id,
-                            'training_id' => $test->training_id,
+                    $question = $questionService->upsertQuestion(
+                        $qData,
+                        $request->user(),
+                        [
                             'scope' => 'catalog',
-                            'created_by' => $request->user()->id,
-                        ]);
-                    } else {
-                        $question->scope = 'catalog';
-                        $question->training_id = $test->training_id;
-                        $question->test_id = $test->id;
-                        $question->company_document_id = null;
-                    }
-
-                    $question->question = $qData['question'];
-                    $question->question_type = $qType;
-                    $question->answer_config = $normalizedConfig;
-                    $question->reference_answer = $referenceAnswer;
-                    $question->requires_manual_grading = $requiresManual;
-                    $question->marks = $qData['marks'];
-                    $question->sort_order = $qIndex + 1;
-                    $question->updated_by = $request->user()->id;
-                    $question->save();
+                            'training_id' => $test->training_id,
+                            'test_id' => $test->id,
+                            'company_document_id' => null,
+                        ],
+                        $qIndex + 1,
+                        $existing
+                    );
 
                     $catalogQuestionIdsKept[] = $question->id;
-                }
-
-                // Options synchronization (objective types only)
-                if ($isObjective) {
-                    $existingOptionIds = [];
-                    foreach (($qData['options'] ?? []) as $oIndex => $oData) {
-                        $optionId = !empty($oData['id']) && is_numeric($oData['id']) ? (int) $oData['id'] : null;
-
-                        $option = $optionId ? TestOption::find($optionId) : null;
-                        if (!$option || $option->test_question_id !== $question->id) {
-                            $option = new TestOption(['test_question_id' => $question->id]);
-                        }
-
-                        $option->answer = $oData['answer'];
-                        $option->is_correct = (bool) $oData['is_correct'];
-                        $option->sort_order = $oIndex + 1;
-                        $option->save();
-
-                        $existingOptionIds[] = $option->id;
-                    }
-
-                    TestOption::where('test_question_id', $question->id)->whereNotIn('id', $existingOptionIds)->delete();
-                } else {
-                    TestOption::where('test_question_id', $question->id)->delete();
                 }
 
                 // Resolve section id from section_key or test_section_id

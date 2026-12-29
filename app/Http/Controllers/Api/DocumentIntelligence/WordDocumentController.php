@@ -14,6 +14,7 @@ use App\Models\DocumentIntelligence\CompanyDocumentFolder;
 use App\Models\DocumentIntelligence\CompanyWordDocument;
 use App\Models\Training\TestOption;
 use App\Models\Training\TestQuestion;
+use App\Services\Training\QuestionPersistenceService;
 use App\Security\Encryption\DTOs\EncryptionMetadata;
 use App\Security\Encryption\Exceptions\EncryptionException;
 use Illuminate\Http\JsonResponse;
@@ -363,8 +364,11 @@ class WordDocumentController extends Controller
         ]);
     }
 
-    public function syncQuestions(Request $request, string $uuid): JsonResponse
-    {
+    public function syncQuestions(
+        Request $request,
+        string $uuid,
+        QuestionPersistenceService $questionService
+    ): JsonResponse {
         $user = $request->user();
         $doc = $this->wordService->findByUuidOrFail($uuid);
 
@@ -378,83 +382,22 @@ class WordDocumentController extends Controller
             'Unauthorized to modify test questions.'
         );
 
-        $validated = $request->validate([
+        $validated = $request->validate(array_merge([
             'questions' => ['present', 'array'],
-            'questions.*.id' => ['nullable'],
-            'questions.*.question' => ['required', 'string'],
-            'questions.*.question_type' => ['required', 'string', 'in:MULTIPLE_CHOICE,TRUE_FALSE,MULTI_SELECT'],
-            'questions.*.marks' => ['required', 'numeric', 'min:0.1'],
-            'questions.*.document_section_reference' => ['nullable', 'string', 'max:255'],
-            'questions.*.options' => ['required', 'array', 'min:2'],
-            'questions.*.options.*.id' => ['nullable'],
-            'questions.*.options.*.answer' => ['required', 'string'],
-            'questions.*.options.*.is_correct' => ['required', 'boolean'],
-        ]);
+        ], $questionService->validationRules('questions.*.')));
 
-        foreach ($validated['questions'] as $qData) {
-            $hasCorrect = collect($qData['options'])->contains(fn ($opt) => ! empty($opt['is_correct']));
-            if (! $hasCorrect) {
-                return response()->json([
-                    'message' => 'Every question must have at least one marked correct answer.',
-                ], 422);
-            }
+        $semanticError = $questionService->validateSemanticRules($validated['questions']);
+        if ($semanticError !== null) {
+            return response()->json([
+                'message' => $semanticError,
+            ], 422);
         }
 
-        DB::transaction(function () use ($doc, $validated, $user): void {
-            $existingQuestionIds = [];
-
-            foreach ($validated['questions'] as $qIndex => $qData) {
-                $questionId = ! empty($qData['id']) && is_numeric($qData['id']) ? (int) $qData['id'] : null;
-
-                $question = $questionId ? TestQuestion::find($questionId) : null;
-                if (! $question || (int) $question->word_document_id !== (int) $doc->id) {
-                    $question = new TestQuestion([
-                        'word_document_id' => $doc->id,
-                        'scope' => 'document',
-                        'created_by' => $user->id,
-                    ]);
-                }
-
-                $question->question = $qData['question'];
-                $question->question_type = $qData['question_type'];
-                $question->marks = $qData['marks'];
-                $question->document_section_reference = $qData['document_section_reference'] ?? null;
-                $question->sort_order = $qIndex + 1;
-                $question->updated_by = $user->id;
-                $question->save();
-
-                $existingQuestionIds[] = $question->id;
-
-                $existingOptionIds = [];
-                foreach ($qData['options'] as $oIndex => $oData) {
-                    $optionId = ! empty($oData['id']) && is_numeric($oData['id']) ? (int) $oData['id'] : null;
-
-                    $option = $optionId ? TestOption::find($optionId) : null;
-                    if (! $option || (int) $option->test_question_id !== (int) $question->id) {
-                        $option = new TestOption(['test_question_id' => $question->id]);
-                    }
-
-                    $option->answer = $oData['answer'];
-                    $option->is_correct = (bool) $oData['is_correct'];
-                    $option->sort_order = $oIndex + 1;
-                    $option->save();
-
-                    $existingOptionIds[] = $option->id;
-                }
-
-                TestOption::where('test_question_id', $question->id)
-                    ->whereNotIn('id', $existingOptionIds)
-                    ->delete();
-            }
-
-            TestQuestion::where('word_document_id', $doc->id)
-                ->whereNotIn('id', $existingQuestionIds)
-                ->delete();
-        });
+        $questions = $questionService->syncDocumentQuestions($doc, $validated['questions'], $user);
 
         return response()->json([
             'message' => 'Live Word test questions synchronized successfully.',
-            'questions' => $doc->questions()->with(['options', 'creator:id,name', 'updater:id,name'])->orderBy('sort_order')->get(),
+            'questions' => $questions,
         ]);
     }
 

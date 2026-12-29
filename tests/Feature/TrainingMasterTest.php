@@ -3806,4 +3806,230 @@ class TrainingMasterTest extends TestCase
             @unlink($smallTmp);
         }
     }
+
+    public function test_shared_question_persistence_across_document_library_drive_and_word_doc_endpoints(): void
+    {
+        config(['scout.driver' => 'null']);
+
+        $position = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'SharedQ Branch ' . uniqid()]);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'SharedQ Location ' . uniqid()]);
+        $dept = Department::create(['name' => 'SharedQ Dept ' . uniqid()]);
+        $pos = OfficePosition::create(['name' => 'SharedQ Pos ' . uniqid()]);
+
+        $editor = User::create([
+            'name' => 'SharedQ Editor',
+            'email' => 'sharedq.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $position->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+        $editor->givePermissionTo([
+            'test-question.view',
+            'test-question.create',
+            'test-question.update',
+            'test-question.delete',
+            'training.catalog.view',
+            'training.catalog.update',
+        ]);
+
+        $docType = \App\Models\CompanyDocumentType::firstOrCreate(['name' => 'SOP Policy ' . uniqid()]);
+        $companyDoc = \App\Models\CompanyDocument::create([
+            'uuid' => (string) \Illuminate\Support\Str::uuid(),
+            'title' => 'Shared Question SOP',
+            'body' => '<p>Gold calculation rules.</p>',
+            'company_document_type_id' => $docType->id,
+            'department_id' => $dept->id,
+            'owner_id' => $editor->id,
+            'created_by' => $editor->id,
+            'updated_by' => $editor->id,
+            'source_type' => \App\Models\CompanyDocument::SOURCE_EDITOR,
+            'status' => \App\Models\CompanyDocument::STATUS_APPROVED,
+            'visibility' => \App\Models\CompanyDocument::VISIBILITY_COMPANY,
+        ]);
+
+        $wordDoc = \App\Models\DocumentIntelligence\CompanyWordDocument::create([
+            'uuid' => (string) \Illuminate\Support\Str::uuid(),
+            'title' => 'Shared Question Word SOP',
+            'content_html' => '<p>Word SOP text.</p>',
+            'owner_id' => $editor->id,
+            'department_id' => $dept->id,
+            'visibility' => \App\Models\DocumentIntelligence\CompanyWordDocument::VISIBILITY_COMPANY,
+            'general_access' => \App\DocumentIntelligence\Permissions\DrivePermissionResolver::GENERAL_ORGANIZATION,
+        ]);
+
+        $allSixPayload = [
+            'questions' => [
+                [
+                    'question' => 'Single choice question?',
+                    'question_type' => 'MULTIPLE_CHOICE',
+                    'marks' => 1,
+                    'document_section_reference' => 'Page 1',
+                    'options' => [
+                        ['answer' => 'A', 'is_correct' => true],
+                        ['answer' => 'B', 'is_correct' => false],
+                    ],
+                ],
+                [
+                    'question' => 'Multi-select question?',
+                    'question_type' => 'MULTI_SELECT',
+                    'marks' => 2,
+                    'options' => [
+                        ['answer' => 'A', 'is_correct' => true],
+                        ['answer' => 'B', 'is_correct' => true],
+                        ['answer' => 'C', 'is_correct' => false],
+                    ],
+                ],
+                [
+                    'question' => 'True or false?',
+                    'question_type' => 'TRUE_FALSE',
+                    'marks' => 1,
+                    'options' => [
+                        ['answer' => 'True', 'is_correct' => true],
+                        ['answer' => 'False', 'is_correct' => false],
+                    ],
+                ],
+                [
+                    'question' => 'Short numeric answer?',
+                    'question_type' => 'SHORT_ANSWER',
+                    'marks' => 2,
+                    'answer_config' => [
+                        'input_type' => 'number',
+                        'unit' => 'g',
+                        'auto_grade' => true,
+                        'accepted_answers' => ['1.04'],
+                        'is_required' => true,
+                        'min_length' => 2,
+                    ],
+                ],
+                [
+                    'question' => 'Fill blanks with photo evidence',
+                    'question_type' => 'FILL_IN_BLANKS',
+                    'marks' => 5,
+                    'answer_config' => [
+                        'blanks' => [
+                            ['key' => 'b1', 'label' => 'Net value', 'input_type' => 'number', 'unit' => 'MMK', 'is_required' => true, 'min_length' => 3],
+                        ],
+                        'require_working' => true,
+                        'working_required' => true,
+                        'working_min_length' => 10,
+                        'auto_grade' => true, // must be forced false by service
+                        'allow_photo_upload' => true,
+                        'require_photo_upload' => true,
+                        'max_photos' => 3,
+                    ],
+                    'reference_answer' => 'Formula rubric',
+                ],
+                [
+                    'question' => 'Long essay question',
+                    'question_type' => 'LONG_ANSWER',
+                    'marks' => 10,
+                    'answer_config' => [
+                        'is_required' => true,
+                        'min_length' => 20,
+                        'allow_photo_upload' => true,
+                        'require_photo_upload' => false,
+                        'max_photos' => 2,
+                    ],
+                    'reference_answer' => 'Key SOP steps',
+                ],
+            ],
+        ];
+
+        // 1. Document Library sync endpoint saves all 6 types consistently
+        $libResp = $this->actingAs($editor)->putJson(
+            route('document.library.questions.sync', $companyDoc),
+            $allSixPayload
+        );
+        $libResp->assertStatus(200);
+        $libQuestions = collect($libResp->json('questions'))->keyBy('question_type');
+        $this->assertCount(6, $libQuestions);
+        $this->assertFalse($libQuestions['SHORT_ANSWER']['requires_manual_grading']);
+        $this->assertTrue($libQuestions['FILL_IN_BLANKS']['requires_manual_grading']);
+        $this->assertFalse($libQuestions['FILL_IN_BLANKS']['answer_config']['auto_grade']);
+        $this->assertTrue($libQuestions['FILL_IN_BLANKS']['answer_config']['allow_photo_upload']);
+        $this->assertSame(3, $libQuestions['FILL_IN_BLANKS']['answer_config']['max_photos']);
+        $this->assertTrue($libQuestions['LONG_ANSWER']['requires_manual_grading']);
+        $this->assertEquals('Key SOP steps', $libQuestions['LONG_ANSWER']['reference_answer']);
+
+        // 2. Single store & update endpoints support non-objective types
+        $singleResp = $this->actingAs($editor)->postJson(
+            route('document.library.questions.store', $companyDoc),
+            [
+                'question' => 'Extra short answer',
+                'question_type' => 'SHORT_ANSWER',
+                'marks' => 3,
+                'answer_config' => ['input_type' => 'text', 'is_required' => true, 'min_length' => 4],
+            ]
+        );
+        $singleResp->assertStatus(201);
+        $singleId = $singleResp->json('question.id');
+        $this->actingAs($editor)->putJson(
+            route('document.questions.update', $singleId),
+            [
+                'question' => 'Updated short answer',
+                'question_type' => 'SHORT_ANSWER',
+                'marks' => 4,
+                'answer_config' => ['input_type' => 'text', 'auto_grade' => true, 'accepted_answers' => ['ok']],
+            ]
+        )->assertStatus(200)->assertJsonPath('question.marks', 4);
+
+        // 3. Drive API sync endpoint saves all 6 types, validates semantic rules & appears in Test Builder Document Bank
+        $driveResp = $this->actingAs($editor)->putJson(
+            "/api/v1/di/documents/{$companyDoc->uuid}/questions/sync",
+            $allSixPayload
+        );
+        $driveResp->assertStatus(200);
+        $this->assertCount(6, $driveResp->json('questions'));
+
+        $this->actingAs($editor)->putJson(
+            "/api/v1/di/documents/{$companyDoc->uuid}/questions/sync",
+            [
+                'questions' => [
+                    ['question' => 'Broken blanks', 'question_type' => 'FILL_IN_BLANKS', 'marks' => 5, 'answer_config' => ['blanks' => []]],
+                ],
+            ]
+        )->assertStatus(422);
+
+        $training = Training::create([
+            'code' => 'TRN-SHQ-' . rand(100, 999),
+            'title' => 'Shared Question Bank Training',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'duration_days' => 1,
+            'passing_score' => 70,
+            'status' => 'active',
+        ]);
+        $training->companyDocuments()->attach($companyDoc->id);
+
+        $builderResp = $this->actingAs($editor)->get(route('training.tests.builder', $training));
+        $builderResp->assertStatus(200);
+        $linkedDocs = $builderResp->original->getData()['page']['props']['training']['company_documents'];
+        $docBankQuestions = collect($linkedDocs[0]['questions'])->keyBy('question_type');
+        $this->assertCount(6, $docBankQuestions);
+        $this->assertTrue($docBankQuestions['FILL_IN_BLANKS']['answer_config']['allow_photo_upload']);
+
+        // 4. Word Document API sync endpoint saves all 6 types & removes deleted questions cleanly
+        $wordResp = $this->actingAs($editor)->putJson(
+            "/api/v1/di/word-docs/{$wordDoc->uuid}/questions/sync",
+            $allSixPayload
+        );
+        $wordResp->assertStatus(200);
+        $this->assertCount(6, $wordResp->json('questions'));
+
+        $trimResp = $this->actingAs($editor)->putJson(
+            "/api/v1/di/word-docs/{$wordDoc->uuid}/questions/sync",
+            [
+                'questions' => [
+                    $allSixPayload['questions'][0],
+                ],
+            ]
+        );
+        $trimResp->assertStatus(200);
+        $this->assertCount(1, $trimResp->json('questions'));
+        $this->assertSame(1, $wordDoc->questions()->count());
+    }
 }

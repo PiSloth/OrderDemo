@@ -270,6 +270,9 @@ export default function Show({
         }
     };
 
+    const isSideBySideQuestions = Boolean(showQuestionsPane && canViewQuestions);
+    const hideChrome = isFullscreen || isSideBySideQuestions;
+
     if (loading) {
         return (
             <AppLayout title="Document Detail">
@@ -425,15 +428,18 @@ export default function Show({
         return (
             <div
                 ref={viewerRef}
-                className={`fixed inset-0 z-20 flex bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${isFullscreen ? 'lg:pl-0' : 'lg:pl-[84px]'}`}
+                className={`fixed inset-0 flex bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 ${
+                    isSideBySideQuestions ? 'z-40' : 'z-20'
+                } ${hideChrome ? 'lg:pl-0' : 'lg:pl-[84px]'}`}
             >
                 <Head title={`${doc.title} — STT Drive`} />
                 <Toaster position="top-right" />
                 <DriveWatermarkOverlay enabled={Boolean(doc?.watermark?.enabled)} text={doc?.watermark?.text || ''} />
-                {!isFullscreen && <AppAsideBar />}
+                {!hideChrome && <AppAsideBar />}
 
                 <div className="flex flex-1 min-w-0 flex-col h-full">
-                    {/* Full-Page Top Bar */}
+                    {/* Full-Page Top Bar (hidden in side-by-side Document + Test Builder mode) */}
+                    {!isSideBySideQuestions && (
                     <header className="shrink-0 border-b border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
                             <Link
@@ -762,6 +768,7 @@ export default function Show({
                             </button>
                         </div>
                     </header>
+                    )}
 
                     {/* Full-Height File Viewer (OnlyOffice / PDF.js / Original .docx / Univer) + Slide-Over File Info App Drawer */}
                     <div className="flex flex-1 min-h-0 overflow-hidden">

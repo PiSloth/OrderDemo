@@ -1,58 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import {
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Box,
-  Typography,
-  Button,
-  IconButton,
-  TextField,
-  MenuItem,
-  Stack,
-  Divider,
-  Paper,
-  Radio,
-  Checkbox,
-  Chip,
-  Alert,
-  Tooltip,
-  CircularProgress,
-  SpeedDial,
-  SpeedDialIcon,
-  SpeedDialAction
-} from '@mui/material';
-
-import CloseIcon from '@mui/icons-material/Close';
-import AddIcon from '@mui/icons-material/Add';
-import DeleteIcon from '@mui/icons-material/Delete';
-import SaveIcon from '@mui/icons-material/Save';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
-import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
-import QuizIcon from '@mui/icons-material/Quiz';
-import ArticleIcon from '@mui/icons-material/Article';
-import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
-import SchoolIcon from '@mui/icons-material/School';
-import RadioButtonCheckedIcon from '@mui/icons-material/RadioButtonChecked';
-import CheckBoxIcon from '@mui/icons-material/CheckBox';
-import ToggleOnIcon from '@mui/icons-material/ToggleOn';
-
-const dropdownMenuProps = {
-  autoFocus: false,
-  disableAutoFocusItem: true,
-  anchorOrigin: { vertical: 'bottom', horizontal: 'left' },
-  transformOrigin: { vertical: 'top', horizontal: 'left' },
-  PaperProps: {
-    sx: {
-      maxHeight: 280,
-      mt: 0.5,
-      boxShadow: '0 10px 25px -5px rgba(0,0,0,0.2)',
-    },
-  },
-};
+  AlertCircle,
+  BookOpen,
+  CheckCircle2,
+  Eye,
+  GraduationCap,
+  HelpCircle,
+  Loader2,
+  Save,
+  X,
+} from 'lucide-react';
+import TestBuilderManualModal from '../../Pages/Training/Tests/TestBuilderManualModal';
+import TestPreviewModal from '../../Pages/Training/Tests/TestPreviewModal';
+import AddQuestionToolbar from '../Training/QuestionBuilder/AddQuestionToolbar';
+import QuestionEditorCard from '../Training/QuestionBuilder/QuestionEditorCard';
+import {
+  createEmptyQuestion,
+  normalizeQuestion,
+  roundMarks,
+  serializeQuestionPayload,
+  validateQuestionsClient,
+} from '../Training/QuestionBuilder/questionSchema';
 
 export default function DocumentQuestionStudio({
   open,
@@ -62,642 +31,323 @@ export default function DocumentQuestionStudio({
   canUpdate = true,
   canDelete = true,
   syncUrl = null,
-  onQuestionsUpdated
+  onQuestionsUpdated,
 }) {
   const [questions, setQuestions] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const [manualOpen, setManualOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  const canEditAny = Boolean(canCreate || canUpdate);
 
   useEffect(() => {
     if (open && doc) {
-      // Map initial questions from document
-      const initial = (doc.questions || []).map((q, idx) => ({
-        _uid: q.id ? `q-${q.id}` : `q-init-${idx}-${Date.now()}`,
-        id: q.id || null,
-        question: q.question || '',
-        question_type: q.question_type || 'MULTIPLE_CHOICE',
-        marks: q.marks ?? 1.0,
-        document_section_reference: q.document_section_reference || '',
-        options: (q.options || []).map((opt) => ({
-          id: opt.id || null,
-          answer: opt.answer || '',
-          is_correct: Boolean(opt.is_correct),
-        })),
-      }));
-      setQuestions(initial);
+      setQuestions(
+        (doc.questions || []).map((q, idx) => normalizeQuestion(q, idx))
+      );
+      setDirty(false);
       setErrorMessage('');
       setSuccessMessage('');
     }
   }, [open, doc]);
 
-  const handleAddQuestion = (type = 'MULTIPLE_CHOICE') => {
-    const defaultOptions =
-      type === 'TRUE_FALSE'
-        ? [
-            { id: null, answer: 'True', is_correct: true },
-            { id: null, answer: 'False', is_correct: false },
-          ]
-        : type === 'MULTI_SELECT'
-        ? [
-            { id: null, answer: 'Option A', is_correct: true },
-            { id: null, answer: 'Option B', is_correct: true },
-            { id: null, answer: 'Option C', is_correct: false },
-            { id: null, answer: 'Option D', is_correct: false },
-          ]
-        : [
-            { id: null, answer: 'Option A', is_correct: true },
-            { id: null, answer: 'Option B', is_correct: false },
-            { id: null, answer: 'Option C', is_correct: false },
-            { id: null, answer: 'Option D', is_correct: false },
-          ];
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !manualOpen && !previewOpen) {
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, manualOpen, previewOpen, onClose]);
 
-    setQuestions((prev) => [
+  const totalMarks = useMemo(
+    () =>
+      roundMarks(
+        questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0)
+      ),
+    [questions]
+  );
+
+  if (!open || !doc) return null;
+
+  const trainingCount = doc.trainings?.length || 0;
+
+  const mutate = (updater) => {
+    setQuestions((prev) => updater(prev));
+    setDirty(true);
+    setErrorMessage('');
+    setSuccessMessage('');
+  };
+
+  const handleAddQuestion = (type = 'MULTIPLE_CHOICE') => {
+    mutate((prev) => [
       ...prev,
-      {
-        _uid: `q-new-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-        id: null,
-        question: '',
-        question_type: type,
-        marks: 1.0,
-        document_section_reference: '',
-        options: defaultOptions,
-      },
+      createEmptyQuestion(type, { scope: 'document' }),
     ]);
+  };
+
+  const handleReplaceQuestion = (qIndex, nextQ) => {
+    mutate((prev) => prev.map((q, idx) => (idx === qIndex ? nextQ : q)));
   };
 
   const handleMoveQuestion = (qIndex, direction) => {
     const targetIndex = direction === 'up' ? qIndex - 1 : qIndex + 1;
     if (targetIndex < 0 || targetIndex >= questions.length) return;
-
-    const updated = [...questions];
-    const item = updated[qIndex];
-    updated[qIndex] = updated[targetIndex];
-    updated[targetIndex] = item;
-    setQuestions(updated);
+    mutate((prev) => {
+      const next = [...prev];
+      [next[qIndex], next[targetIndex]] = [next[targetIndex], next[qIndex]];
+      return next;
+    });
   };
 
   const handleRemoveQuestion = (qIndex) => {
-    const updated = [...questions];
-    updated.splice(qIndex, 1);
-    setQuestions(updated);
-  };
-
-  const handleQuestionFieldChange = (qIndex, field, value) => {
-    const updated = [...questions];
-    updated[qIndex][field] = value;
-    setQuestions(updated);
-  };
-
-  const handleQuestionTypeChange = (qIndex, newType) => {
-    const updated = [...questions];
-    updated[qIndex].question_type = newType;
-    if (newType === 'TRUE_FALSE') {
-      updated[qIndex].options = [
-        { id: null, answer: 'True', is_correct: true },
-        { id: null, answer: 'False', is_correct: false },
-      ];
-    } else {
-      if (updated[qIndex].options.length < 2) {
-        updated[qIndex].options = [
-          { id: null, answer: 'Option A', is_correct: true },
-          { id: null, answer: 'Option B', is_correct: false },
-        ];
-      }
-      if (newType === 'MULTIPLE_CHOICE') {
-        let foundFirst = false;
-        updated[qIndex].options = updated[qIndex].options.map((opt) => {
-          if (opt.is_correct && !foundFirst) {
-            foundFirst = true;
-            return opt;
-          }
-          return { ...opt, is_correct: false };
-        });
-        if (!foundFirst && updated[qIndex].options.length > 0) {
-          updated[qIndex].options[0].is_correct = true;
-        }
-      }
-    }
-    setQuestions(updated);
-  };
-
-  const handleOptionAnswerChange = (qIndex, oIndex, value) => {
-    const updated = [...questions];
-    updated[qIndex].options[oIndex].answer = value;
-    setQuestions(updated);
-  };
-
-  const handleToggleCorrectOption = (qIndex, oIndex) => {
-    const updated = [...questions];
-    const q = updated[qIndex];
-    if (q.question_type === 'MULTI_SELECT') {
-      q.options[oIndex].is_correct = !q.options[oIndex].is_correct;
-    } else {
-      q.options = q.options.map((opt, idx) => ({
-        ...opt,
-        is_correct: idx === oIndex,
-      }));
-    }
-    setQuestions(updated);
-  };
-
-  const handleAddOption = (qIndex) => {
-    const updated = [...questions];
-    const letter = String.fromCharCode(65 + updated[qIndex].options.length);
-    updated[qIndex].options.push({
-      id: null,
-      answer: `Option ${letter}`,
-      is_correct: false,
-    });
-    setQuestions(updated);
-  };
-
-  const handleRemoveOption = (qIndex, oIndex) => {
-    const updated = [...questions];
-    if (updated[qIndex].options.length <= 2) return;
-    updated[qIndex].options.splice(oIndex, 1);
-    if (!updated[qIndex].options.some((o) => o.is_correct)) {
-      updated[qIndex].options[0].is_correct = true;
-    }
-    setQuestions(updated);
+    mutate((prev) => prev.filter((_, idx) => idx !== qIndex));
   };
 
   const handleSaveAll = async () => {
     setErrorMessage('');
     setSuccessMessage('');
 
-    // Validation
-    for (let i = 0; i < questions.length; i++) {
-      const q = questions[i];
-      if (!q.question.trim()) {
-        setErrorMessage(`Question #${i + 1} cannot have an empty question prompt.`);
-        return;
-      }
-      const hasCorrect = q.options.some((opt) => opt.is_correct);
-      if (!hasCorrect) {
-        setErrorMessage(`Question #${i + 1} must have at least one marked correct answer.`);
-        return;
-      }
-      const hasEmptyOption = q.options.some((opt) => !opt.answer.trim());
-      if (hasEmptyOption) {
-        setErrorMessage(`Question #${i + 1} has an empty option answer.`);
-        return;
-      }
+    const validationError = validateQuestionsClient(questions);
+    if (validationError) {
+      setErrorMessage(validationError);
+      return;
     }
 
     setSaving(true);
     try {
       const payload = {
-        questions: questions.map((q) => ({
-          id: q.id,
-          question: q.question,
-          question_type: q.question_type,
-          marks: q.marks,
-          document_section_reference: q.document_section_reference,
-          options: q.options.map((opt) => ({
-            id: opt.id,
-            answer: opt.answer,
-            is_correct: opt.is_correct,
-          })),
-        })),
+        questions: questions.map((q) => serializeQuestionPayload(q)),
       };
-
       const targetUrl = syncUrl || `/document/library/${doc.id}/questions/sync`;
       const response = await axios.put(targetUrl, payload);
-      setSuccessMessage('Document assessment questions saved and synced across all referencing catalogs.');
-
-      if (onQuestionsUpdated && response.data?.questions) {
-        onQuestionsUpdated(response.data.questions);
-      }
+      const synced = response.data?.questions || [];
+      setQuestions(synced.map((q, idx) => normalizeQuestion(q, idx)));
+      setDirty(false);
+      setSuccessMessage(
+        'Document assessment questions saved and synced across all referencing catalogs.'
+      );
+      onQuestionsUpdated?.(synced);
     } catch (err) {
-      const msg = err.response?.data?.message || err.response?.data?.errors?.questions?.[0] || 'Failed to save questions.';
+      const msg =
+        err.response?.data?.message ||
+        err.response?.data?.errors?.questions?.[0] ||
+        'Failed to save questions.';
       setErrorMessage(msg);
     } finally {
       setSaving(false);
     }
   };
 
-  if (!doc) return null;
-
-  const trainingCount = doc.trainings?.length || 0;
-
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      fullScreen
-      PaperProps={{
-        sx: {
-          bgcolor: 'slate.50',
-          display: 'flex',
-          flexDirection: 'column',
-        },
-      }}
-    >
-      {/* Studio Header */}
-      <DialogTitle
-        sx={{
-          py: 2,
-          px: 3,
-          bgcolor: 'background.paper',
-          borderBottom: 1,
-          borderColor: 'divider',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
-      >
-        <Box className="flex items-center gap-3">
-          <Box className="p-2 rounded-xl bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">
-            <QuizIcon />
-          </Box>
-          <div>
-            <Typography variant="h6" className="font-bold flex items-center gap-2">
-              Document Assessment Studio: <span className="text-sky-600">{doc.title}</span>
-            </Typography>
-            <Typography variant="caption" className="text-slate-500 flex items-center gap-2">
-              Analyze document text on the left and craft assessment questions on the right.
-              {trainingCount > 0 && (
-                <Chip
-                  size="small"
-                  icon={<SchoolIcon sx={{ fontSize: '14px !important' }} />}
-                  label={`Auto-propagates to ${trainingCount} Training Catalog(s)`}
-                  color="primary"
-                  variant="outlined"
-                  sx={{ height: 20, fontSize: '0.68rem', fontWeight: 600 }}
-                />
-              )}
-            </Typography>
+    <div className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[#F5F1E6] text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      {/* Full-Screen Sticky Warm-Ivory Top Bar */}
+      <header className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-[#E6DFCE] bg-[#FAF7EF] px-4 py-2.5 dark:border-slate-800 dark:bg-slate-900 sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
+            <HelpCircle className="h-4 w-4" />
           </div>
-        </Box>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                Document Assessment Studio
+              </h2>
+              <span className="hidden text-stone-400 sm:inline">/</span>
+              <span className="truncate text-xs font-semibold text-violet-700 dark:text-violet-300">
+                {doc.title}
+              </span>
+              {dirty && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                  Unsaved
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-stone-500 dark:text-slate-400">
+              <span>
+                {questions.length} question(s) · {totalMarks} total pts
+              </span>
+              {trainingCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10.5px] font-semibold text-sky-700 ring-1 ring-sky-200 dark:bg-sky-950/50 dark:text-sky-300">
+                  <GraduationCap className="h-3 w-3" />
+                  Synced to {trainingCount} catalog(s)
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
 
-        <Box className="flex items-center gap-2">
-          <Button
-            variant="contained"
-            color="primary"
-            startIcon={saving ? <CircularProgress size={16} color="inherit" /> : <SaveIcon />}
-            disabled={saving || (!canCreate && !canUpdate)}
-            onClick={handleSaveAll}
-            sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2, px: 3 }}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={questions.length === 0}
+            onClick={() => setPreviewOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDD5C3] bg-[#FFFDF8] px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-[#F5F1E6] disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           >
-            {saving ? 'Syncing...' : 'Save & Sync Questions'}
-          </Button>
+            <Eye className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+            Preview
+          </button>
+          <button
+            type="button"
+            onClick={() => setManualOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDD5C3] bg-[#FFFDF8] px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-[#F5F1E6] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          >
+            <HelpCircle className="h-3.5 w-3.5 text-violet-700 dark:text-violet-300" />
+            လမ်းညွှန် (Manual)
+          </button>
+          {canEditAny && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleSaveAll}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-violet-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-violet-800 disabled:opacity-50"
+            >
+              {saving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
+              {saving ? 'Syncing...' : 'Save & Sync Questions'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Studio"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#DDD5C3] bg-[#FFFDF8] px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-[#F5F1E6] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          >
+            <X className="h-3.5 w-3.5" />
+            Close
+          </button>
+        </div>
+      </header>
 
-          <IconButton edge="end" onClick={onClose} aria-label="close">
-            <CloseIcon />
-          </IconButton>
-        </Box>
-      </DialogTitle>
-
-      {/* Messages */}
+      {/* Banners */}
       {errorMessage && (
-        <Alert severity="error" onClose={() => setErrorMessage('')} sx={{ mx: 3, mt: 2, borderRadius: 2 }}>
-          {errorMessage}
-        </Alert>
+        <div className="shrink-0 mx-4 mt-3 flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300 sm:mx-6">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+          <button type="button" onClick={() => setErrorMessage('')}>
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
       {successMessage && (
-        <Alert severity="success" onClose={() => setSuccessMessage('')} sx={{ mx: 3, mt: 2, borderRadius: 2 }}>
-          {successMessage}
-        </Alert>
+        <div className="shrink-0 mx-4 mt-3 flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200 sm:mx-6">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>{successMessage}</span>
+          </div>
+          <button type="button" onClick={() => setSuccessMessage('')}>
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       )}
 
-      {/* Studio Body: Split View */}
-      <DialogContent sx={{ p: 0, display: 'flex', flex: 1, overflow: 'hidden' }}>
-        {/* Left Pane: Document Text Reader (50%) */}
-        <Box
-          sx={{
-            width: '50%',
-            height: '100%',
-            overflowY: 'auto',
-            p: 4,
-            borderRight: 1,
-            borderColor: 'divider',
-            bgcolor: 'background.paper',
-          }}
-        >
-          <Box className="flex items-center justify-between mb-4 pb-2 border-b border-slate-200 dark:border-slate-800">
-            <Typography variant="subtitle2" className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-              <ArticleIcon fontSize="small" className="text-sky-600" />
+      {/* Split 50/50 Side-by-Side Body */}
+      <div className="flex flex-1 min-h-0 flex-col overflow-hidden lg:flex-row">
+        {/* Left Pane: Document Reader */}
+        <div className="flex h-1/2 w-full flex-col overflow-y-auto border-b border-[#E6DFCE] bg-[#FFFDF7] p-6 dark:border-slate-800 dark:bg-slate-900 lg:h-full lg:w-1/2 lg:border-b-0 lg:border-r sm:p-8">
+          <div className="mb-4 flex items-center justify-between border-b border-[#EAE3D2] pb-2.5 dark:border-slate-800">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-600 dark:text-slate-300">
+              <BookOpen className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
               Document Reference Text
-            </Typography>
-            <Chip
-              label={doc.type?.name || 'Document'}
-              size="small"
-              variant="outlined"
-              sx={{ fontWeight: 600, fontSize: '0.7rem' }}
-            />
-          </Box>
+            </span>
+            <span className="rounded-full border border-[#DDD5C3] bg-[#FAF7EF] px-2.5 py-0.5 text-[11px] font-medium text-stone-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              {doc.type?.name || 'Document'}
+            </span>
+          </div>
 
-          <Box
-            className="prose prose-slate dark:prose-invert max-w-none leading-relaxed text-slate-800 dark:text-slate-200"
+          <div
+            className="prose prose-slate dark:prose-invert max-w-none leading-[1.85] text-slate-800 dark:text-slate-200"
             dangerouslySetInnerHTML={{
-              __html: doc.body || '<p class="text-slate-400">Empty document text.</p>',
+              __html:
+                doc.body ||
+                '<p class="text-stone-400 italic">Empty document text.</p>',
             }}
           />
-        </Box>
+        </div>
 
-        {/* Right Pane: Question Studio (50%) */}
-        <Box
-          sx={{
-            width: '50%',
-            height: '100%',
-            overflowY: 'auto',
-            p: 3,
-            bgcolor: 'slate.50',
-          }}
-          className="space-y-4"
-        >
-          {/* Top Question Actions Bar */}
-          <Box className="flex items-center justify-between bg-white dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-            <div>
-              <Typography variant="subtitle1" className="font-bold text-slate-900 dark:text-slate-100">
-                Assessment Questions ({questions.length})
-              </Typography>
-              <Typography variant="caption" className="text-slate-500">
-                Total Marks:{' '}
-                <b>{questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0)} pts</b>
-              </Typography>
+        {/* Right Pane: Shared Warm-Ivory Question Sheet */}
+        <div className="h-1/2 w-full overflow-y-auto bg-[#F5F1E6] p-4 dark:bg-slate-950 sm:p-6 lg:h-full lg:w-1/2">
+          <div className="mx-auto w-full max-w-[760px] rounded-sm bg-[#FFFDF7] px-5 py-6 shadow-sm ring-1 ring-[#E6DFCE] dark:bg-slate-900 dark:ring-slate-800 sm:px-8 sm:py-7">
+            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 border-b border-[#EAE3D2] pb-3 dark:border-slate-800">
+              <h3 className="text-[15px] font-semibold text-violet-700 dark:text-violet-300">
+                Questions ({questions.length})
+              </h3>
+              <span className="text-xs text-stone-500 dark:text-slate-400 tabular-nums">
+                Total marks: <strong className="text-slate-800 dark:text-white">{totalMarks} pts</strong>
+              </span>
             </div>
 
-            <Stack direction="row" spacing={1}>
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={<AddIcon />}
-                disabled={!canCreate}
-                onClick={() => handleAddQuestion('MULTIPLE_CHOICE')}
-                sx={{ textTransform: 'none', fontWeight: 600 }}
-              >
-                + Single Choice
-              </Button>
-              <Button
-                size="small"
-                variant="outlined"
-                color="info"
-                startIcon={<AddIcon />}
-                disabled={!canCreate}
-                onClick={() => handleAddQuestion('MULTI_SELECT')}
-                sx={{ textTransform: 'none', fontWeight: 600 }}
-              >
-                + Multi-Select
-              </Button>
-              <Button
-                size="small"
-                variant="outlined"
-                color="secondary"
-                startIcon={<AddIcon />}
-                disabled={!canCreate}
-                onClick={() => handleAddQuestion('TRUE_FALSE')}
-                sx={{ textTransform: 'none', fontWeight: 600 }}
-              >
-                + True/False
-              </Button>
-            </Stack>
-          </Box>
+            {questions.length === 0 ? (
+              <div className="my-6 rounded-xl border border-dashed border-[#D8D0BE] bg-[#FAF7EF]/50 px-6 py-10 text-center dark:border-slate-700 dark:bg-slate-800/30">
+                <HelpCircle className="mx-auto mb-2 h-8 w-8 text-violet-500" />
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  No Questions Created for this Document
+                </p>
+                <p className="mx-auto mt-1 max-w-sm text-xs text-stone-500 dark:text-slate-400">
+                  Read the document on the left, then select any question type below to build questions testing knowledge of this SOP.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#EAE3D2] dark:divide-slate-800">
+                {questions.map((q, qIndex) => (
+                  <QuestionEditorCard
+                    key={q._uid || q.id || qIndex}
+                    question={q}
+                    index={qIndex}
+                    displayNum={qIndex + 1}
+                    canMoveUp={qIndex > 0}
+                    canMoveDown={qIndex < questions.length - 1}
+                    readOnly={!canEditAny}
+                    canDelete={canDelete}
+                    variant="sheet"
+                    showScopeBar={false}
+                    showSectionReference={true}
+                    onChange={(nextQ) => handleReplaceQuestion(qIndex, nextQ)}
+                    onMove={(dir) => handleMoveQuestion(qIndex, dir)}
+                    onRemove={() => handleRemoveQuestion(qIndex)}
+                  />
+                ))}
+              </div>
+            )}
 
-          {/* Question List */}
-          {questions.length === 0 ? (
-            <Paper
-              elevation={0}
-              className="p-8 text-center rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 space-y-3"
-            >
-              <AutoAwesomeIcon sx={{ fontSize: 40, color: 'text.secondary' }} />
-              <Typography variant="subtitle1" className="font-semibold text-slate-700 dark:text-slate-300">
-                No Questions Created for this Document
-              </Typography>
-              <Typography variant="body2" className="text-slate-500 max-w-md mx-auto">
-                Analyze the document text on the left, then click Single Choice, Multi-Select, or True/False above to create questions testing knowledge of this SOP or policy.
-              </Typography>
-            </Paper>
-          ) : (
-            questions.map((q, qIndex) => (
-              <Paper
-                key={q._uid || q.id || qIndex}
-                elevation={0}
-                className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4 shadow-sm"
-              >
-                {/* Header of Question */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 font-bold text-xs flex items-center justify-center">
-                      {qIndex + 1}
-                    </span>
-                    <Chip
-                      label={
-                        q.question_type === 'MULTI_SELECT'
-                          ? 'Multi-Select'
-                          : q.question_type === 'TRUE_FALSE'
-                          ? 'True / False'
-                          : 'Single Choice'
-                      }
-                      size="small"
-                      color={
-                        q.question_type === 'MULTI_SELECT'
-                          ? 'info'
-                          : q.question_type === 'TRUE_FALSE'
-                          ? 'secondary'
-                          : 'primary'
-                      }
-                      sx={{ fontWeight: 700, fontSize: '0.68rem' }}
-                    />
-
-                    {/* Move Up/Down */}
-                    <Stack direction="row" spacing={0.5}>
-                      <IconButton
-                        size="small"
-                        disabled={qIndex === 0}
-                        onClick={() => handleMoveQuestion(qIndex, 'up')}
-                        sx={{ p: 0.5 }}
-                      >
-                        <ArrowUpwardIcon sx={{ fontSize: 16 }} />
-                      </IconButton>
-                      <IconButton
-                        size="small"
-                        disabled={qIndex === questions.length - 1}
-                        onClick={() => handleMoveQuestion(qIndex, 'down')}
-                        sx={{ p: 0.5 }}
-                      >
-                        <ArrowDownwardIcon sx={{ fontSize: 16 }} />
-                      </IconButton>
-                    </Stack>
-                  </div>
-
-                  <Stack direction="row" spacing={1} alignItems="center">
-                    <TextField
-                      size="small"
-                      type="number"
-                      label="Marks"
-                      value={q.marks}
-                      onChange={(e) => handleQuestionFieldChange(qIndex, 'marks', Number(e.target.value))}
-                      sx={{ width: 80 }}
-                    />
-                    <TextField
-                      select
-                      size="small"
-                      label="Type"
-                      value={q.question_type}
-                      onChange={(e) => handleQuestionTypeChange(qIndex, e.target.value)}
-                      SelectProps={{ MenuProps: dropdownMenuProps }}
-                      sx={{ width: 140 }}
-                    >
-                      <MenuItem value="MULTIPLE_CHOICE">Single Choice</MenuItem>
-                      <MenuItem value="MULTI_SELECT">Multi-Select</MenuItem>
-                      <MenuItem value="TRUE_FALSE">True / False</MenuItem>
-                    </TextField>
-                    <IconButton
-                      size="small"
-                      color="error"
-                      disabled={!canDelete}
-                      onClick={() => handleRemoveQuestion(qIndex)}
-                    >
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
-                  </Stack>
+            {/* Add Question Bar at Bottom (separated by hairline, matching Test Builder) */}
+            {canCreate && (
+              <div className="mt-2 border-t border-[#EAE3D2] pt-4 dark:border-slate-800">
+                <div className="mb-2 text-[10.5px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400">
+                  Add Question
                 </div>
+                <AddQuestionToolbar layout="pills" onAdd={handleAddQuestion} />
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
 
-                {/* Section Reference */}
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Document Section Reference (Optional)"
-                  placeholder="e.g. Section 3.2 - Handling Hazardous Waste"
-                  value={q.document_section_reference || ''}
-                  onChange={(e) => handleQuestionFieldChange(qIndex, 'document_section_reference', e.target.value)}
-                />
-
-                {/* Question Prompt */}
-                <TextField
-                  required
-                  fullWidth
-                  multiline
-                  rows={2}
-                  label={`Question #${qIndex + 1} Prompt`}
-                  placeholder="Enter the assessment question..."
-                  value={q.question}
-                  onChange={(e) => handleQuestionFieldChange(qIndex, 'question', e.target.value)}
-                />
-
-                <Divider />
-
-                {/* Options Section */}
-                <div className="space-y-2">
-                  <Typography variant="caption" className="font-bold text-slate-500 uppercase tracking-wider block">
-                    {q.question_type === 'MULTI_SELECT'
-                      ? 'Mark check boxes for all correct answers'
-                      : 'Select radio button for the single correct answer'}
-                  </Typography>
-
-                  <div className="space-y-2 pl-2">
-                    {q.options.map((opt, oIndex) => (
-                      <div key={oIndex} className="flex items-center gap-2">
-                        {q.question_type === 'MULTI_SELECT' ? (
-                          <Checkbox
-                            checked={opt.is_correct}
-                            onChange={() => handleToggleCorrectOption(qIndex, oIndex)}
-                            color="success"
-                            size="small"
-                          />
-                        ) : (
-                          <Radio
-                            checked={opt.is_correct}
-                            onChange={() => handleToggleCorrectOption(qIndex, oIndex)}
-                            color="success"
-                            size="small"
-                          />
-                        )}
-
-                        <TextField
-                          fullWidth
-                          size="small"
-                          disabled={q.question_type === 'TRUE_FALSE'}
-                          value={opt.answer}
-                          onChange={(e) => handleOptionAnswerChange(qIndex, oIndex, e.target.value)}
-                          placeholder={`Option ${String.fromCharCode(65 + oIndex)}`}
-                          error={opt.is_correct && !opt.answer}
-                        />
-
-                        {opt.is_correct && (
-                          <Chip
-                            label="Correct"
-                            size="small"
-                            color="success"
-                            icon={<CheckCircleIcon />}
-                            sx={{ fontWeight: 700, fontSize: '0.68rem' }}
-                          />
-                        )}
-
-                        {(q.question_type === 'MULTIPLE_CHOICE' || q.question_type === 'MULTI_SELECT') && q.options.length > 2 && (
-                          <IconButton
-                            size="small"
-                            color="error"
-                            onClick={() => handleRemoveOption(qIndex, oIndex)}
-                          >
-                            <DeleteIcon fontSize="small" />
-                          </IconButton>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-
-                  {(q.question_type === 'MULTIPLE_CHOICE' || q.question_type === 'MULTI_SELECT') && q.options.length < 6 && (
-                    <Button
-                      size="small"
-                      startIcon={<AddIcon />}
-                      onClick={() => handleAddOption(qIndex)}
-                      sx={{ textTransform: 'none', ml: 4, mt: 0.5, fontSize: '0.75rem' }}
-                    >
-                      Add Option Choice
-                    </Button>
-                  )}
-                </div>
-              </Paper>
-            ))
-          )}
-
-          {/* Floating Action Button (SpeedDial) to add new question block */}
-          {canCreate && (
-            <SpeedDial
-              ariaLabel="Add Question Block"
-              sx={{
-                position: 'fixed',
-                bottom: 28,
-                right: 32,
-                zIndex: 1300,
-              }}
-              icon={<SpeedDialIcon />}
-              FabProps={{
-                color: 'primary',
-                sx: {
-                  boxShadow: '0 8px 24px -4px rgba(2, 132, 199, 0.5)',
-                  bgcolor: '#0284c7',
-                  '&:hover': {
-                    bgcolor: '#0369a1',
-                  },
-                },
-              }}
-            >
-              <SpeedDialAction
-                icon={<RadioButtonCheckedIcon sx={{ color: '#0284c7' }} />}
-                tooltipTitle="Multiple Choice"
-                tooltipOpen
-                onClick={() => handleAddQuestion('MULTIPLE_CHOICE')}
-              />
-              <SpeedDialAction
-                icon={<CheckBoxIcon sx={{ color: '#0284c7' }} />}
-                tooltipTitle="Multi-Select"
-                tooltipOpen
-                onClick={() => handleAddQuestion('MULTI_SELECT')}
-              />
-              <SpeedDialAction
-                icon={<ToggleOnIcon sx={{ color: '#0d9488', fontSize: 26 }} />}
-                tooltipTitle="True / False"
-                tooltipOpen
-                onClick={() => handleAddQuestion('TRUE_FALSE')}
-              />
-            </SpeedDial>
-          )}
-        </Box>
-      </DialogContent>
-    </Dialog>
+      <TestBuilderManualModal
+        open={manualOpen}
+        onClose={() => setManualOpen(false)}
+      />
+      <TestPreviewModal
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        training={{ title: doc.title || 'Document Assessment', code: 'DOC' }}
+        data={{
+          title: `${doc.title || 'Document'} — Question Preview`,
+          passing_score: 70,
+          time_limit_minutes: null,
+          sections: [],
+          questions,
+        }}
+      />
+    </div>
   );
 }
