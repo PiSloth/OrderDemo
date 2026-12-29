@@ -10,6 +10,7 @@ use App\Models\Training\Training;
 use App\Models\Training\TrainingCategory;
 use App\Models\Training\TrainingScope;
 use App\Models\Training\TrainingTrigger;
+use App\Models\User;
 use App\Services\Training\TrainingAssignmentService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,9 +19,11 @@ use Inertia\Response;
 
 class TrainingController extends Controller
 {
+    public const CODE_REGEX = '/^TRN-[A-Z]{2,10}-(?!000)\d{3}$/';
+
     public function index(Request $request): Response
     {
-        $search = $request->input('search');
+        $search = trim((string) $request->input('search', ''));
         $categoryId = $request->input('category_id');
         $status = $request->input('status');
 
@@ -36,11 +39,10 @@ class TrainingController extends Controller
             ])
             ->withCount(['assignments', 'sessions', 'companyDocuments']);
 
-        if ($search) {
+        if ($search !== '') {
             $query->where(function ($q) use ($search) {
                 $q->where('title', 'like', "%{$search}%")
-                    ->orWhere('code', 'like', "%{$search}%")
-                    ->orWhere('description', 'like', "%{$search}%");
+                    ->orWhere('code', 'like', "%{$search}%");
             });
         }
 
@@ -52,7 +54,12 @@ class TrainingController extends Controller
             $query->where('status', $status);
         }
 
-        $trainings = $query->orderBy('title')->paginate(12)->withQueryString();
+        $perPage = (int) $request->input('per_page', 20);
+        if ($perPage < 1 || $perPage > 100) {
+            $perPage = 20;
+        }
+
+        $trainings = $query->orderBy('title')->paginate($perPage)->withQueryString();
 
         $categories = TrainingCategory::query()->orderBy('name')->get(['id', 'name']);
         $departments = Department::query()->orderBy('name')->get(['id', 'name']);
@@ -108,17 +115,83 @@ class TrainingController extends Controller
                 'can_delete' => $request->user()?->can('training.catalog.delete') ?? false,
             ],
             'filters' => [
-                'search' => $search,
-                'category_id' => $categoryId,
-                'status' => $status,
+                'search' => $search !== '' ? $search : null,
+                'category_id' => $categoryId ?: null,
+                'status' => $status ?: null,
             ],
+        ]);
+    }
+
+    private function catalogPermissions($user): array
+    {
+        return [
+            'can_view' => $user?->can('training.catalog.view') ?? false,
+            'can_create' => ($user?->can('training.catalog.create') || $user?->can('training.catalog.crate')) ?? false,
+            'can_update' => $user?->can('training.catalog.update') ?? false,
+            'can_delete' => $user?->can('training.catalog.delete') ?? false,
+        ];
+    }
+
+    private function activeUsersList()
+    {
+        return User::query()
+            ->where('suspended', false)
+            ->with(['department:id,name', 'officePosition:id,name'])
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'department_id', 'office_position_id']);
+    }
+
+    public function create(Request $request): Response
+    {
+        return Inertia::render('Training/Trainings/Form', [
+            'training' => null,
+            'categories' => TrainingCategory::query()->orderBy('name')->get(['id', 'name']),
+            'departments' => Department::query()->orderBy('name')->get(['id', 'name']),
+            'officePositions' => OfficePosition::query()->orderBy('name')->get(['id', 'name']),
+            'allDocuments' => CompanyDocument::query()
+                ->with(['department:id,name', 'type:id,name'])
+                ->orderBy('title')
+                ->get(['id', 'title', 'department_id', 'company_document_type_id']),
+            'activeUsers' => $this->activeUsersList(),
+            'permissions' => $this->catalogPermissions($request->user()),
+        ]);
+    }
+
+    public function edit(Request $request, Training $training): Response
+    {
+        $permissions = $this->catalogPermissions($request->user());
+        abort_unless($permissions['can_view'] || $permissions['can_create'] || $permissions['can_update'], 403);
+
+        $training->load([
+            'category:id,name',
+            'scopes.department:id,name',
+            'scopes.officePosition:id,name',
+            'companyDocuments:id,title,department_id,company_document_type_id',
+            'companyDocuments.department:id,name',
+            'companyDocuments.type:id,name',
+            'graders:id,name,email,department_id,office_position_id',
+            'graders.department:id,name',
+            'graders.officePosition:id,name',
+        ])->loadCount(['assignments', 'sessions', 'companyDocuments']);
+
+        return Inertia::render('Training/Trainings/Form', [
+            'training' => $training,
+            'categories' => TrainingCategory::query()->orderBy('name')->get(['id', 'name']),
+            'departments' => Department::query()->orderBy('name')->get(['id', 'name']),
+            'officePositions' => OfficePosition::query()->orderBy('name')->get(['id', 'name']),
+            'allDocuments' => CompanyDocument::query()
+                ->with(['department:id,name', 'type:id,name'])
+                ->orderBy('title')
+                ->get(['id', 'title', 'department_id', 'company_document_type_id']),
+            'activeUsers' => $this->activeUsersList(),
+            'permissions' => $permissions,
         ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'code' => ['required', 'string', 'max:50', 'unique:trainings,code'],
+            'code' => ['required', 'string', 'max:50', 'regex:' . self::CODE_REGEX, 'unique:trainings,code'],
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'training_category_id' => ['nullable', 'integer', 'exists:training_categories,id'],
@@ -133,6 +206,11 @@ class TrainingController extends Controller
             'scopes.*.office_position_id' => ['nullable', 'integer', 'exists:office_positions,id'],
             'document_ids' => ['nullable', 'array'],
             'document_ids.*' => ['integer', 'exists:company_documents,id'],
+            'grader_ids' => ['nullable', 'array'],
+            'grader_ids.*' => ['integer', 'exists:users,id'],
+        ], [
+            'code.regex' => 'Training code must follow the format TRN-DEPT-001 (e.g. TRN-IT-001).',
+            'code.unique' => 'This training code is already in use. Please enter a unique sequence.',
         ]);
 
         if (empty($validated['training_category_id']) && !empty($validated['new_category_name'])) {
@@ -144,7 +222,8 @@ class TrainingController extends Controller
 
         $scopes = $validated['scopes'] ?? [];
         $documentIds = $validated['document_ids'] ?? [];
-        unset($validated['scopes'], $validated['document_ids']);
+        $graderIds = $validated['grader_ids'] ?? [];
+        unset($validated['scopes'], $validated['document_ids'], $validated['grader_ids']);
 
         $validated['created_by'] = $request->user()->id;
         $validated['updated_by'] = $request->user()->id;
@@ -165,13 +244,21 @@ class TrainingController extends Controller
             $training->companyDocuments()->sync($documentIds);
         }
 
-        return back()->with('message', 'Training catalog created successfully.');
+        // Sync assigned graders
+        $training->graders()->sync($graderIds);
+
+        return redirect()
+            ->route('training.trainings.edit', $training)
+            ->with('message', 'Training catalog created successfully.');
     }
 
     public function update(Request $request, Training $training): RedirectResponse
     {
+        $permissions = $this->catalogPermissions($request->user());
+        abort_unless($permissions['can_create'] || $permissions['can_update'], 403);
+
         $validated = $request->validate([
-            'code' => ['required', 'string', 'max:50', 'unique:trainings,code,' . $training->id],
+            'code' => ['required', 'string', 'max:50', 'regex:' . self::CODE_REGEX, 'unique:trainings,code,' . $training->id],
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'training_category_id' => ['nullable', 'integer', 'exists:training_categories,id'],
@@ -186,6 +273,11 @@ class TrainingController extends Controller
             'scopes.*.office_position_id' => ['nullable', 'integer', 'exists:office_positions,id'],
             'document_ids' => ['nullable', 'array'],
             'document_ids.*' => ['integer', 'exists:company_documents,id'],
+            'grader_ids' => ['nullable', 'array'],
+            'grader_ids.*' => ['integer', 'exists:users,id'],
+        ], [
+            'code.regex' => 'Training code must follow the format TRN-DEPT-001 (e.g. TRN-IT-001).',
+            'code.unique' => 'This training code is already in use. Please enter a unique sequence.',
         ]);
 
         if (empty($validated['training_category_id']) && !empty($validated['new_category_name'])) {
@@ -197,7 +289,8 @@ class TrainingController extends Controller
 
         $scopes = $validated['scopes'] ?? [];
         $documentIds = $validated['document_ids'] ?? [];
-        unset($validated['scopes'], $validated['document_ids']);
+        $graderIds = $validated['grader_ids'] ?? [];
+        unset($validated['scopes'], $validated['document_ids'], $validated['grader_ids']);
 
         $validated['updated_by'] = $request->user()->id;
 
@@ -216,14 +309,21 @@ class TrainingController extends Controller
         // Sync linked company documents
         $training->companyDocuments()->sync($documentIds);
 
-        return back()->with('message', 'Training catalog updated successfully.');
+        // Sync assigned graders
+        $training->graders()->sync($graderIds);
+
+        return redirect()
+            ->route('training.trainings.edit', $training)
+            ->with('message', 'Training catalog updated successfully.');
     }
 
     public function destroy(Training $training): RedirectResponse
     {
         $training->delete();
 
-        return back()->with('message', 'Training catalog deleted successfully.');
+        return redirect()
+            ->route('training.trainings.index')
+            ->with('message', 'Training catalog deleted successfully.');
     }
 
     public function triggerAssign(Request $request, Training $training, TrainingAssignmentService $assignmentService): RedirectResponse

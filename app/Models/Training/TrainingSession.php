@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 class TrainingSession extends Model
 {
@@ -17,11 +18,14 @@ class TrainingSession extends Model
         'parent_session_id',
         'trainer_id',
         'session_code',
+        'invite_token',
         'title',
         'scheduled_at',
         'start_date',
         'end_date',
         'duration_days',
+        'channel', // online, ground
+        'training_place_id',
         'venue',
         'meeting_link',
         'schedule_slots',
@@ -30,6 +34,7 @@ class TrainingSession extends Model
         'approved_by',
         'approved_at',
         'approval_notes',
+        'completion_reason',
     ];
 
     protected $casts = [
@@ -37,6 +42,7 @@ class TrainingSession extends Model
         'start_date' => 'date:Y-m-d',
         'end_date' => 'date:Y-m-d',
         'duration_days' => 'integer',
+        'training_place_id' => 'integer',
         'schedule_slots' => 'array',
         'approved_at' => 'datetime',
     ];
@@ -44,7 +50,37 @@ class TrainingSession extends Model
     protected $appends = [
         'session_dates',
         'schedule_state',
+        'setup_missing',
+        'is_setup_complete',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (TrainingSession $session) {
+            if (empty($session->invite_token)) {
+                $session->invite_token = self::generateUniqueInviteToken();
+            }
+        });
+    }
+
+    public static function generateUniqueInviteToken(): string
+    {
+        do {
+            $token = Str::random(32);
+        } while (self::where('invite_token', $token)->exists());
+
+        return $token;
+    }
+
+    public function ensureInviteToken(): string
+    {
+        if (empty($this->invite_token)) {
+            $this->invite_token = self::generateUniqueInviteToken();
+            $this->save();
+        }
+
+        return $this->invite_token;
+    }
 
     public function training(): BelongsTo
     {
@@ -64,6 +100,11 @@ class TrainingSession extends Model
     public function trainer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'trainer_id');
+    }
+
+    public function place(): BelongsTo
+    {
+        return $this->belongsTo(TrainingPlace::class, 'training_place_id');
     }
 
     public function creator(): BelongsTo
@@ -148,6 +189,41 @@ class TrainingSession extends Model
         }
 
         return 'ongoing';
+    }
+
+    /**
+     * List required HR settings missing before this session can be opened or approved.
+     */
+    public function getSetupMissingAttribute(): array
+    {
+        $missing = [];
+
+        $hasSlotDate = is_array($this->schedule_slots) && collect($this->schedule_slots)
+            ->contains(fn($s) => is_array($s) && !empty($s['date']));
+        if (!$this->start_date && !$this->scheduled_at && !$hasSlotDate) {
+            $missing[] = 'date';
+        }
+
+        $hasSlotTrainer = is_array($this->schedule_slots) && collect($this->schedule_slots)
+            ->contains(fn($s) => is_array($s) && !empty($s['trainer_id']));
+        if (empty($this->trainer_id) && !$hasSlotTrainer) {
+            $missing[] = 'trainer';
+        }
+
+        if (!in_array($this->channel, ['online', 'ground'], true)) {
+            $missing[] = 'channel';
+        } elseif ($this->channel === 'online' && trim((string) ($this->meeting_link ?? '')) === '') {
+            $missing[] = 'meeting_link';
+        } elseif ($this->channel === 'ground' && empty($this->training_place_id)) {
+            $missing[] = 'place';
+        }
+
+        return $missing;
+    }
+
+    public function getIsSetupCompleteAttribute(): bool
+    {
+        return empty($this->setup_missing);
     }
 }
 

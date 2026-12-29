@@ -42,7 +42,11 @@ class TrainingScorecardController extends Controller
         }
 
         // Authorization check: User can view their own, or supervisor with permission
-        if ($assignment->user_id !== $currentUser->id && !$currentUser->can('training.catalog.view')) {
+        if (
+            $assignment->user_id !== $currentUser->id
+            && !$currentUser->can('training.catalog.view')
+            && !$currentUser->can('training.attempt.view')
+        ) {
             abort(403, 'Unauthorized to view this training scorecard.');
         }
 
@@ -55,6 +59,7 @@ class TrainingScorecardController extends Controller
             'user.officePosition',
             'sessionParticipants.session.trainer',
             'testAttempts' => fn($q) => $q->with([
+                'grader:id,name',
                 'answers.selectedOption',
                 'answers.question.options',
                 'answers.question.companyDocument.type',
@@ -63,6 +68,15 @@ class TrainingScorecardController extends Controller
 
         $latestAttempt = $assignment->testAttempts->first();
         $previousAttempts = $assignment->testAttempts;
+
+        $isSelfView = ($assignment->user_id === $currentUser->id);
+        $passedAttempt = $previousAttempts->firstWhere('result', 'PASSED');
+        if ($isSelfView && $passedAttempt && $passedAttempt->isSelfResultExpired()) {
+            abort(403, 'Result viewing period has expired. Passed assessment results can only be viewed within 2 days after grading is finalized.');
+        }
+        $selfResultExpiresAt = ($isSelfView && $passedAttempt)
+            ? $passedAttempt->selfResultExpiresAt()?->toIso8601String()
+            : null;
 
         // Calculate International Practice Scoring Metrics
         $score = $latestAttempt ? (float) $latestAttempt->score : 0.0;
@@ -277,7 +291,7 @@ class TrainingScorecardController extends Controller
             ->firstWhere('attendance_status', 'ATTENDED')?->session
             ?? $assignment->sessionParticipants->first()?->session;
 
-        $trainer = $attendedSession?->trainer;
+        $trainer = $attendedSession?->trainer ?? $latestAttempt?->grader;
 
         // Users for avatar-switch modal (managers only): latest assessed assignment per employee
         $scorecardUsers = [];
@@ -344,6 +358,7 @@ class TrainingScorecardController extends Controller
             'scorecardUsers' => $scorecardUsers,
             'scorecardDepartments' => $scorecardDepartments,
             'currentUserName' => $currentUser->name,
+            'selfResultExpiresAt' => $selfResultExpiresAt,
         ]);
     }
 }

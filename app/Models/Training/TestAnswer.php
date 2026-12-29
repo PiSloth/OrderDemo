@@ -2,6 +2,7 @@
 
 namespace App\Models\Training;
 
+use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -15,14 +16,24 @@ class TestAnswer extends Model
         'test_question_id',
         'selected_option_id',
         'selected_option_ids',
+        'answer_text',
+        'answer_json',
+        'attachments',
         'is_correct',
         'marks_obtained',
+        'grading_status',
+        'grader_feedback',
+        'graded_by',
+        'graded_at',
     ];
 
     protected $casts = [
         'selected_option_ids' => 'array',
+        'answer_json' => 'array',
+        'attachments' => 'array',
         'is_correct' => 'boolean',
         'marks_obtained' => 'float',
+        'graded_at' => 'datetime',
     ];
 
     protected $appends = [
@@ -42,6 +53,11 @@ class TestAnswer extends Model
     public function selectedOption(): BelongsTo
     {
         return $this->belongsTo(TestOption::class, 'selected_option_id');
+    }
+
+    public function grader(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'graded_by');
     }
 
     public function getSelectedOptionsAttribute(): array

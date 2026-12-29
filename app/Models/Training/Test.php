@@ -18,17 +18,28 @@ class Test extends Model
         'description',
         'passing_score',
         'attempt_limit',
+        'time_limit_minutes',
         'status', // active, draft, inactive
+    ];
+
+    protected $attributes = [
+        'attempt_limit' => 1,
     ];
 
     protected $casts = [
         'passing_score' => 'float',
         'attempt_limit' => 'integer',
+        'time_limit_minutes' => 'integer',
     ];
 
     public function training(): BelongsTo
     {
         return $this->belongsTo(Training::class);
+    }
+
+    public function sections(): HasMany
+    {
+        return $this->hasMany(TestSection::class)->orderBy('sort_order');
     }
 
     /**
@@ -38,7 +49,7 @@ class Test extends Model
     public function questions(): BelongsToMany
     {
         return $this->belongsToMany(TestQuestion::class, 'test_has_questions')
-            ->withPivot(['marks', 'sort_order', 'is_mandatory'])
+            ->withPivot(['marks', 'sort_order', 'is_mandatory', 'test_section_id'])
             ->withTimestamps()
             ->orderBy('test_has_questions.sort_order');
     }

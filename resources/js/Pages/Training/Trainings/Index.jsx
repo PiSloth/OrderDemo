@@ -1,23 +1,33 @@
-import React, { useState, useMemo } from 'react';
-import { Head, useForm, router, Link } from '@inertiajs/react';
-import AsideLayout from '../../../Layouts/AsideLayout';
+import React, { useState, useMemo, useEffect } from 'react';
+import { useForm, router, Link, usePage } from '@inertiajs/react';
+import toast from 'react-hot-toast';
+import { AppListPage } from '../../../components/Business/AppListPage';
+import { AppButton } from '../../../components/UI/AppButton';
 import {
-  Box,
-  Card,
-  CardContent,
+  Eye,
+  FileText,
+  FileSpreadsheet,
+  Plus,
+  Pencil,
+  Trash2,
+  ClipboardList,
+  UserPlus,
+  Loader2,
+  BookOpen,
+  Users,
+} from 'lucide-react';
+import {
   Typography,
   Button,
   TextField,
   MenuItem,
   Chip,
   IconButton,
-  Tooltip,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
   Stack,
-  Divider,
   Paper,
   Alert,
   InputAdornment,
@@ -31,35 +41,21 @@ import {
   Tabs,
   Tab,
   Avatar,
-  Badge,
-  CircularProgress
 } from '@mui/material';
 
 import {
   School as SchoolIcon,
-  Add as AddIcon,
-  Edit as EditIcon,
-  Delete as DeleteIcon,
   Quiz as QuizIcon,
   Send as SendIcon,
-  Loop as LoopIcon,
-  CheckCircle as CheckCircleIcon,
   GroupAdd as GroupAddIcon,
-  RemoveCircle as RemoveIcon,
-  Description as DocumentIcon,
   Search as SearchIcon,
   Clear as ClearIcon,
-  MenuBook as MenuBookIcon,
   PictureAsPdf as PdfIcon,
   Apartment as DepartmentIcon,
   Work as PositionIcon,
-  Person as PersonIcon,
-  Tune as CustomIcon,
-  CalendarMonth as CalendarIcon,
   SelectAll as SelectAllIcon,
   Deselect as DeselectIcon,
   AssignmentInd as AssignIcon,
-  FilterAlt as FilterIcon
 } from '@mui/icons-material';
 
 import { exportTrainingMatrixPdf, exportTrainingCurriculumPdf } from '../../../utils/trainingPdfExport';
@@ -80,12 +76,10 @@ export default function TrainingsIndex({
     can_delete: true,
   }
 }) {
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingTraining, setEditingTraining] = useState(null);
+  const { flash = {} } = usePage().props;
+  const [search, setSearch] = useState(filters.search || '');
   const [manualAssignOpen, setManualAssignOpen] = useState(false);
   const [targetTraining, setTargetTraining] = useState(null);
-  const [docSearchModalOpen, setDocSearchModalOpen] = useState(false);
-  const [docSearchQuery, setDocSearchQuery] = useState('');
   const [exportingPdf, setExportingPdf] = useState(false);
 
   // PDF Curriculum Export State (direct download)
@@ -97,20 +91,43 @@ export default function TrainingsIndex({
   const [empDeptFilter, setEmpDeptFilter] = useState('');
   const [empPosFilter, setEmpPosFilter] = useState('');
 
-  const { data, setData, post, put, delete: destroy, processing, errors, reset } = useForm({
-    code: '',
-    title: '',
-    description: '',
-    training_category_id: '',
-    new_category_name: '',
-    retrain_interval: 12,
-    retrain_unit: 'month',
-    duration_days: 1,
-    passing_score: 80,
-    status: 'active',
-    scopes: [],
-    document_ids: [],
-  });
+  useEffect(() => {
+    if (flash?.message) {
+      toast.success(flash.message, { id: 'training-catalog-flash' });
+    }
+  }, [flash?.message]);
+
+  useEffect(() => {
+    setSearch(filters.search || '');
+  }, [filters.search]);
+
+  const visitWithFilters = (patch, resetPage = true) => {
+    const next = {
+      ...filters,
+      ...patch,
+      page: resetPage ? 1 : patch.page ?? trainings.current_page ?? 1,
+    };
+    const query = {};
+    Object.entries(next).forEach(([k, v]) => {
+      if (v !== '' && v !== null && v !== undefined) {
+        query[k] = v;
+      }
+    });
+    router.get('/training/trainings', query, {
+      preserveState: true,
+      preserveScroll: true,
+      replace: true,
+    });
+  };
+
+  useEffect(() => {
+    const currentFilterSearch = filters.search || '';
+    if (search === currentFilterSearch) return;
+    const timer = setTimeout(() => {
+      visitWithFilters({ search: search.trim() });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const { data: assignData, setData: setAssignData, post: postAssign, processing: assignProcessing, reset: resetAssign } = useForm({
     target_type: 'scopes', // 'scopes', 'departments', 'positions', 'employees'
@@ -122,71 +139,9 @@ export default function TrainingsIndex({
     reason: '',
   });
 
-  const handleOpenCreate = () => {
-    setEditingTraining(null);
-    reset();
-    setData({
-      code: '',
-      title: '',
-      description: '',
-      training_category_id: '',
-      new_category_name: '',
-      retrain_interval: 12,
-      retrain_unit: 'month',
-      duration_days: 1,
-      passing_score: 80,
-      status: 'active',
-      scopes: [],
-      document_ids: [],
-    });
-    setModalOpen(true);
-  };
-
-  const handleOpenEdit = (t) => {
-    setEditingTraining(t);
-    const docs = t.company_documents || t.companyDocuments || [];
-    setData({
-      code: t.code,
-      title: t.title,
-      description: t.description || '',
-      training_category_id: t.training_category_id ? String(t.training_category_id) : '',
-      new_category_name: '',
-      retrain_interval: t.retrain_interval,
-      retrain_unit: t.retrain_unit,
-      duration_days: t.duration_days || 1,
-      passing_score: t.passing_score,
-      status: t.status,
-      scopes: (t.scopes || []).map((s) => ({
-        department_id: s.department_id,
-        office_position_id: s.office_position_id ? s.office_position_id : '',
-      })),
-      document_ids: docs.map((d) => d.id),
-    });
-    setModalOpen(true);
-  };
-
-  const handleClose = () => {
-    setModalOpen(false);
-    setEditingTraining(null);
-    reset();
-  };
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (editingTraining) {
-      put(`/training/trainings/${editingTraining.id}`, {
-        onSuccess: () => handleClose(),
-      });
-    } else {
-      post('/training/trainings', {
-        onSuccess: () => handleClose(),
-      });
-    }
-  };
-
   const handleDelete = (t) => {
     if (confirm(`Are you sure you want to delete training "${t.title}" (${t.code})?`)) {
-      destroy(`/training/trainings/${t.id}`);
+      router.delete(`/training/trainings/${t.id}`);
     }
   };
 
@@ -308,52 +263,6 @@ export default function TrainingsIndex({
     setAssignData('user_ids', filtered);
   };
 
-  // Scope rules helper
-  const handleAddScope = () => {
-    setData('scopes', [
-      ...data.scopes,
-      {
-        department_id: departments[0]?.id || '',
-        office_position_id: '',
-      },
-    ]);
-  };
-
-  const handleRemoveScope = (index) => {
-    const updated = data.scopes.filter((_, i) => i !== index);
-    setData('scopes', updated);
-  };
-
-  const handleScopeChange = (index, field, value) => {
-    const updated = [...data.scopes];
-    updated[index][field] = value;
-    setData('scopes', updated);
-  };
-
-  // Document link helper
-  const toggleDocSelection = (docId) => {
-    const current = [...(data.document_ids || [])];
-    const exists = current.includes(docId);
-    let updated;
-    if (exists) {
-      updated = current.filter((id) => id !== docId);
-    } else {
-      updated = [...current, docId];
-    }
-    setData('document_ids', updated);
-  };
-
-  const removeDocument = (docId) => {
-    const updated = (data.document_ids || []).filter((id) => id !== docId);
-    setData('document_ids', updated);
-  };
-
-  const filteredDocs = allDocuments.filter((d) => {
-    if (!docSearchQuery) return true;
-    const q = docSearchQuery.toLowerCase();
-    return d.title && d.title.toLowerCase().includes(q);
-  });
-
   const handleExportPdf = async () => {
     setExportingPdf(true);
     try {
@@ -402,536 +311,424 @@ export default function TrainingsIndex({
     }
   };
 
-  return (
-    <AsideLayout title="Training Master Catalog">
-      <Head title="Training Catalog - Training Master" />
+  const activeFilterChips = useMemo(() => {
+    const chips = [];
+    if (filters.category_id) {
+      const cat = categories.find((c) => String(c.id) === String(filters.category_id));
+      chips.push({
+        key: 'category_id',
+        label: `Category: ${cat?.name || filters.category_id}`,
+        onRemove: () => visitWithFilters({ category_id: '' }),
+      });
+    }
+    if (filters.status) {
+      const statusLabels = { active: 'Active', draft: 'Draft', archived: 'Archived' };
+      chips.push({
+        key: 'status',
+        label: `Status: ${statusLabels[filters.status] || filters.status}`,
+        onRemove: () => visitWithFilters({ status: '' }),
+      });
+    }
+    return chips;
+  }, [filters.category_id, filters.status, categories]);
 
-      <Box className="max-w-7xl mx-auto space-y-6">
-        {/* Header */}
-        <Box className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <Typography variant="h5" className="font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <SchoolIcon className="text-sky-600" />
-              Training Master Catalog
-            </Typography>
-            <Typography variant="body2" className="text-slate-500 dark:text-slate-400">
-              Manage training courses, connect company SOPs/documents, define target audience scopes, and export compliance matrix reports.
-            </Typography>
-          </div>
+  const clearAllFilters = () => {
+    setSearch('');
+    router.get('/training/trainings', {}, {
+      preserveState: true,
+      preserveScroll: true,
+      replace: true,
+    });
+  };
 
-          <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
-            <Button
-              variant="outlined"
-              color="error"
-              startIcon={<PdfIcon />}
-              onClick={() => handleExportCurriculumPdf(null)}
-              disabled={exportingCurriculumPdf}
-              sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}
-            >
-              {exportingCurriculumPdf ? 'Exporting PDF...' : 'Catalog & Documents PDF'}
-            </Button>
+  const filterContent = (
+    <>
+      <div>
+        <label
+          htmlFor="training-category-filter"
+          className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+        >
+          Category
+        </label>
+        <select
+          id="training-category-filter"
+          value={filters.category_id ? String(filters.category_id) : ''}
+          onChange={(e) => visitWithFilters({ category_id: e.target.value })}
+          className="w-full h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs text-slate-800 dark:text-slate-100"
+        >
+          <option value="">All Categories</option>
+          {categories.map((c) => (
+            <option key={c.id} value={String(c.id)}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
 
-            <Button
-              variant="outlined"
-              color="primary"
-              startIcon={<PdfIcon className="text-red-500" />}
-              onClick={handleExportPdf}
-              disabled={exportingPdf}
-              sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}
-            >
-              {exportingPdf ? 'Generating PDF...' : 'Export Matrix PDF'}
-            </Button>
+      <div>
+        <label
+          htmlFor="training-status-filter"
+          className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
+        >
+          Status
+        </label>
+        <select
+          id="training-status-filter"
+          value={filters.status || ''}
+          onChange={(e) => visitWithFilters({ status: e.target.value })}
+          className="w-full h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs text-slate-800 dark:text-slate-100"
+        >
+          <option value="">All Statuses</option>
+          <option value="active">Active</option>
+          <option value="draft">Draft</option>
+          <option value="archived">Archived</option>
+        </select>
+      </div>
+    </>
+  );
 
-            {permissions?.can_create && (
-              <Button
-                variant="contained"
-                startIcon={<AddIcon />}
-                onClick={handleOpenCreate}
-                sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}
-              >
-                New Training Catalog
-              </Button>
-            )}
-          </Stack>
-        </Box>
-
-        {/* Training Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {(trainings.data || []).map((t) => {
-            const docs = t.company_documents || t.companyDocuments || [];
-            return (
-              <Card
-                key={t.id}
-                elevation={0}
-                className="border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm bg-white dark:bg-slate-900 flex flex-col justify-between hover:border-sky-300 transition-all"
-              >
-                <CardContent className="space-y-4 p-5">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <span className="text-xs font-mono font-bold text-sky-600 bg-sky-50 dark:bg-sky-950 px-2 py-0.5 rounded-md">
-                        {t.code}
-                      </span>
-                      <Typography variant="h6" className="font-bold text-slate-900 dark:text-slate-100 mt-1 leading-snug">
-                        {t.title}
-                      </Typography>
-                    </div>
-
-                    <Chip
-                      label={t.status.toUpperCase()}
-                      size="small"
-                      color={t.status === 'active' ? 'success' : 'default'}
-                      sx={{ fontWeight: 700, fontSize: '0.65rem' }}
-                    />
-                  </div>
-
-                  <Typography variant="body2" className="text-slate-500 dark:text-slate-400 line-clamp-2 text-xs">
-                    {t.description || 'No description provided.'}
-                  </Typography>
-
-                  {/* Metadata Chips */}
-                  <div className="grid grid-cols-2 gap-2 text-xs pt-1">
-                    <div className="bg-slate-50 dark:bg-slate-800/60 p-2 rounded-xl border border-slate-100 dark:border-slate-800">
-                      <span className="text-slate-400 block text-[11px]">Category</span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200">
-                        {t.category?.name || 'General'}
-                      </span>
-                    </div>
-
-                    <div className="bg-slate-50 dark:bg-slate-800/60 p-2 rounded-xl border border-slate-100 dark:border-slate-800">
-                      <span className="text-slate-400 block text-[11px]">Passing Score</span>
-                      <span className="font-semibold text-emerald-600">
-                        {t.passing_score}%
-                      </span>
-                    </div>
-
-                    <div className="bg-slate-50 dark:bg-slate-800/60 p-2 rounded-xl border border-slate-100 dark:border-slate-800 col-span-2 flex items-center justify-between">
-                      <span className="text-slate-400 text-[11px] flex items-center gap-1">
-                        <LoopIcon fontSize="inherit" /> Retrain Interval
-                      </span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200">
-                        Every {t.retrain_interval} {t.retrain_unit}(s)
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Connected Company Documents */}
-                  {docs.length > 0 && (
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-                      <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1 flex items-center gap-1">
-                        <DocumentIcon fontSize="inherit" className="text-sky-500" />
-                        Connected Documents ({docs.length})
-                      </div>
-                      <div className="flex flex-wrap gap-1">
-                        {docs.map((d) => (
-                          <Chip
-                            key={d.id}
-                            label={d.title}
-                            size="small"
-                            component="a"
-                            href={d.uuid ? `/document-intelligence/docs/${d.uuid}` : `/document/library?doc=${d.id}`}
-                            target="_blank"
-                            clickable
-                            variant="outlined"
-                            color="info"
-                            sx={{ fontSize: '0.7rem' }}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Scopes Preview */}
-                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1 flex items-center justify-between">
-                      <span>Target Scopes ({t.scopes?.length || 0})</span>
-                    </div>
-
-                    <div className="space-y-1">
-                      {(t.scopes || []).slice(0, 3).map((scope) => (
-                        <div key={scope.id} className="text-xs text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-sky-500 inline-block" />
-                          <span className="font-medium">{scope.department?.name || 'Any Dept'}</span>
-                          <span className="text-slate-400">→</span>
-                          <span className={`font-semibold ${scope.office_position || scope.officePosition ? 'text-slate-900 dark:text-slate-100' : 'text-sky-700 dark:text-sky-400'}`}>
-                            {scope.office_position?.name || scope.officePosition?.name || 'All Department People'}
-                          </span>
-                        </div>
-                      ))}
-                      {(t.scopes?.length || 0) > 3 && (
-                        <span className="text-[11px] text-slate-400 font-medium">
-                          +{t.scopes.length - 3} more scope combinations
-                        </span>
-                      )}
-                      {(t.scopes || []).length === 0 && (
-                        <span className="text-xs text-slate-400 italic">No scope defined yet.</span>
-                      )}
-                    </div>
-                  </div>
-                </CardContent>
-
-                {/* Card Footer Actions */}
-                <Box className="p-4 pt-0 flex items-center justify-between border-t border-slate-100 dark:border-slate-800 mt-2">
-                  <Stack direction="row" spacing={1}>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      color="secondary"
-                      component={Link}
-                      href={`/training/trainings/${t.id}/test-builder`}
-                      startIcon={<QuizIcon />}
-                      sx={{ textTransform: 'none', borderRadius: 2, fontSize: '0.75rem' }}
-                    >
-                      Test Builder
-                    </Button>
-                    {permissions?.can_update && (
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        color="primary"
-                        onClick={() => handleOpenManualAssign(t)}
-                        startIcon={<AssignIcon />}
-                        sx={{ textTransform: 'none', borderRadius: 2, fontSize: '0.75rem', fontWeight: 600 }}
-                      >
-                        Assign
-                      </Button>
-                    )}
-                  </Stack>
-
-                  <Stack direction="row" spacing={0.5} alignItems="center">
-                    <Tooltip title="Download Catalog & Documents PDF">
-                      <span>
-                        <IconButton
-                          size="small"
-                          color="error"
-                          onClick={() => handleExportCurriculumPdf(t)}
-                          disabled={exportingTrainingId === t.id}
-                          sx={{ bgcolor: 'rgba(239, 68, 68, 0.08)', '&:hover': { bgcolor: 'rgba(239, 68, 68, 0.16)' } }}
-                        >
-                          {exportingTrainingId === t.id ? (
-                            <CircularProgress size={16} color="error" />
-                          ) : (
-                            <PdfIcon fontSize="small" />
-                          )}
-                        </IconButton>
-                      </span>
-                    </Tooltip>
-
-                    {permissions?.can_update && (
-                      <Tooltip title="Edit Training & Scopes">
-                        <IconButton size="small" onClick={() => handleOpenEdit(t)}>
-                          <EditIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    )}
-                    {permissions?.can_delete && (
-                      <Tooltip title="Delete">
-                        <IconButton size="small" color="error" onClick={() => handleDelete(t)}>
-                          <DeleteIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    )}
-                  </Stack>
-                </Box>
-              </Card>
-            );
-          })}
-
-          {(trainings.data || []).length === 0 && (
-            <div className="col-span-full py-16 text-center text-slate-400 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl">
-              <SchoolIcon sx={{ fontSize: 48 }} className="text-slate-300 mb-2" />
-              <Typography variant="h6">No Trainings Found</Typography>
-              <Typography variant="body2" className="mb-4">
-                Get started by creating your first training module with associated target scopes.
-              </Typography>
-              {permissions?.can_create && (
-                <Button variant="contained" startIcon={<AddIcon />} onClick={handleOpenCreate}>
-                  Create Training
-                </Button>
+  const columns = useMemo(
+    () => [
+      {
+        accessorKey: 'code',
+        header: 'Code',
+        cell: ({ getValue }) => (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-md font-mono text-xs font-bold text-sky-700 bg-sky-50 border border-sky-200/70 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800 whitespace-nowrap">
+            {getValue()}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'title',
+        header: 'Training Name',
+        cell: ({ row }) => {
+          const t = row.original;
+          return (
+            <div className="min-w-[200px] max-w-xs">
+              <div className="font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                {t.title}
+              </div>
+              {t.description ? (
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  {t.description}
+                </div>
+              ) : null}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'category',
+        accessorFn: (row) => row.category?.name || 'General',
+        header: 'Category',
+        cell: ({ getValue }) => (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-stone-100 text-stone-700 border border-stone-200/80 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 whitespace-nowrap">
+            {getValue()}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'passing_score',
+        header: 'Pass Score',
+        cell: ({ getValue }) => (
+          <span className="font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums whitespace-nowrap">
+            {getValue()}%
+          </span>
+        ),
+      },
+      {
+        id: 'retrain',
+        accessorFn: (row) => `${row.retrain_interval} ${row.retrain_unit}`,
+        header: 'Retrain / Duration',
+        cell: ({ row }) => {
+          const t = row.original;
+          return (
+            <div className="whitespace-nowrap">
+              <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                Every {t.retrain_interval} {t.retrain_unit}(s)
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                {t.duration_days || 1} day(s)
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: 'documents',
+        accessorFn: (row) => (row.company_documents || row.companyDocuments || []).length,
+        header: 'Documents',
+        cell: ({ row }) => {
+          const docs = row.original.company_documents || row.original.companyDocuments || [];
+          if (docs.length === 0) {
+            return <span className="text-slate-400 text-xs">—</span>;
+          }
+          return (
+            <div className="flex flex-wrap items-center gap-1 max-w-[220px]" onClick={(e) => e.stopPropagation()}>
+              {docs.slice(0, 2).map((d) => (
+                <a
+                  key={d.id}
+                  href={d.uuid ? `/document-intelligence/docs/${d.uuid}` : `/document/library?doc=${d.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium text-sky-700 bg-sky-50 border border-sky-200/80 hover:bg-sky-100 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800 dark:hover:bg-sky-900/60 max-w-[160px]"
+                  title={d.title}
+                >
+                  <BookOpen className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{d.title}</span>
+                </a>
+              ))}
+              {docs.length > 2 && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-stone-100 text-stone-600 dark:bg-slate-800 dark:text-slate-400">
+                  +{docs.length - 2} more
+                </span>
               )}
             </div>
-          )}
-        </div>
-
-        {/* Create / Edit Training Modal */}
-        <Dialog open={modalOpen} onClose={handleClose} maxWidth="md" fullWidth>
-          <DialogTitle className="font-bold flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <SchoolIcon className="text-sky-600" />
-              <span>{editingTraining ? 'Edit Training Catalog' : 'New Training Catalog'}</span>
+          );
+        },
+      },
+      {
+        id: 'scopes',
+        accessorFn: (row) => (row.scopes || []).length,
+        header: 'Target Scopes',
+        cell: ({ row }) => {
+          const scopes = row.original.scopes || [];
+          if (scopes.length === 0) {
+            return <span className="text-xs italic text-slate-400">No scope</span>;
+          }
+          return (
+            <div className="space-y-0.5 min-w-[160px] max-w-[240px]">
+              {scopes.slice(0, 2).map((scope) => (
+                <div
+                  key={scope.id}
+                  className="flex items-center gap-1 text-[11px] text-slate-700 dark:text-slate-300 truncate"
+                >
+                  <Users className="h-3 w-3 text-sky-500 shrink-0" />
+                  <span className="font-medium truncate">{scope.department?.name || 'Any Dept'}</span>
+                  <span className="text-slate-400 shrink-0">→</span>
+                  <span className="truncate text-slate-600 dark:text-slate-400">
+                    {scope.office_position?.name || scope.officePosition?.name || 'All Dept'}
+                  </span>
+                </div>
+              ))}
+              {scopes.length > 2 && (
+                <div className="text-[10px] font-medium text-slate-400">
+                  +{scopes.length - 2} more
+                </div>
+              )}
             </div>
-            {editingTraining && (
-              <Chip label={editingTraining.code} size="small" color="primary" sx={{ fontWeight: 700 }} />
-            )}
-          </DialogTitle>
-
-          <form onSubmit={handleSubmit}>
-            <DialogContent className="space-y-6">
-              {/* Basic Fields */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <TextField
-                  fullWidth
-                  label="Training Code"
-                  placeholder="e.g. SEC-101"
-                  value={data.code}
-                  onChange={(e) => setData('code', e.target.value)}
-                  error={!!errors.code}
-                  helperText={errors.code}
-                  required
-                />
-
-                <TextField
-                  fullWidth
-                  label="Training Title"
-                  placeholder="e.g. Information Security Awareness"
-                  value={data.title}
-                  onChange={(e) => setData('title', e.target.value)}
-                  error={!!errors.title}
-                  helperText={errors.title}
-                  required
-                />
-
-                <div className="sm:col-span-2">
-                  <TextField
-                    fullWidth
-                    multiline
-                    rows={2}
-                    label="Description"
-                    placeholder="Provide a summary of the training course objectives..."
-                    value={data.description}
-                    onChange={(e) => setData('description', e.target.value)}
-                    error={!!errors.description}
-                    helperText={errors.description}
-                  />
-                </div>
-
-                <TextField
-                  select
-                  fullWidth
-                  label="Category"
-                  value={data.training_category_id}
-                  onChange={(e) => setData('training_category_id', e.target.value)}
-                  error={!!errors.training_category_id}
-                  helperText={errors.training_category_id}
-                >
-                  <MenuItem value="">
-                    <em>None / General</em>
-                  </MenuItem>
-                  {categories.map((c) => (
-                    <MenuItem key={c.id} value={String(c.id)}>
-                      {c.name}
-                    </MenuItem>
-                  ))}
-                </TextField>
-
-                <TextField
-                  fullWidth
-                  label="Or Create New Category"
-                  placeholder="e.g. Health & Safety"
-                  value={data.new_category_name}
-                  onChange={(e) => setData('new_category_name', e.target.value)}
-                />
-
-                <div className="grid grid-cols-2 gap-2">
-                  <TextField
-                    fullWidth
-                    type="number"
-                    label="Retrain Interval"
-                    value={data.retrain_interval}
-                    onChange={(e) => setData('retrain_interval', e.target.value)}
-                    error={!!errors.retrain_interval}
-                    helperText={errors.retrain_interval}
-                    required
-                  />
-
-                  <TextField
-                    select
-                    fullWidth
-                    label="Unit"
-                    value={data.retrain_unit}
-                    onChange={(e) => setData('retrain_unit', e.target.value)}
-                    required
-                  >
-                    <MenuItem value="day">Day(s)</MenuItem>
-                    <MenuItem value="month">Month(s)</MenuItem>
-                    <MenuItem value="year">Year(s)</MenuItem>
-                  </TextField>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <TextField
-                    fullWidth
-                    type="number"
-                    label="Session Duration (Days)"
-                    inputProps={{ min: 1, max: 30 }}
-                    value={data.duration_days}
-                    onChange={(e) => setData('duration_days', parseInt(e.target.value || 1, 10))}
-                    error={!!errors.duration_days}
-                    helperText={errors.duration_days || 'Default training days'}
-                    required
-                  />
-
-                  <TextField
-                    fullWidth
-                    type="number"
-                    label="Passing Score (%)"
-                    value={data.passing_score}
-                    onChange={(e) => setData('passing_score', e.target.value)}
-                    error={!!errors.passing_score}
-                    helperText={errors.passing_score}
-                    required
-                  />
-                </div>
-
-                <TextField
-                  select
-                  fullWidth
-                  label="Status"
-                  value={data.status}
-                  onChange={(e) => setData('status', e.target.value)}
-                  required
-                >
-                  <MenuItem value="active">Active</MenuItem>
-                  <MenuItem value="draft">Draft</MenuItem>
-                  <MenuItem value="archived">Archived</MenuItem>
-                </TextField>
-              </div>
-
-              {/* Connected Company Documents Section */}
-              <div className="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <Typography variant="subtitle2" className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                      <DocumentIcon className="text-sky-600" fontSize="small" />
-                      Connected Company SOPs & Documents
-                    </Typography>
-                    <Typography variant="caption" className="text-slate-500">
-                      Link formal SOPs or documents from Document Library that employees must review for this training.
-                    </Typography>
-                  </div>
-
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    startIcon={<SearchIcon />}
-                    onClick={() => setDocSearchModalOpen(true)}
-                    sx={{ textTransform: 'none', borderRadius: 2 }}
-                  >
-                    Browse & Link Documents ({data.document_ids?.length || 0})
-                  </Button>
-                </div>
-
-                {data.document_ids && data.document_ids.length > 0 ? (
-                  <Paper variant="outlined" className="p-3 rounded-xl bg-slate-50/50 dark:bg-slate-800/50 space-y-2">
-                    <div className="flex flex-wrap gap-2">
-                      {data.document_ids.map((id) => {
-                        const doc = allDocuments.find((d) => d.id === id);
-                        if (!doc) return null;
-                        return (
-                          <Chip
-                            key={id}
-                            label={doc.title}
-                            onDelete={() => removeDocument(id)}
-                            color="info"
-                            variant="outlined"
-                            size="small"
-                            sx={{ fontWeight: 600, borderRadius: 2 }}
-                          />
-                        );
-                      })}
-                    </div>
-                  </Paper>
-                ) : (
-                  <Alert severity="info" className="rounded-xl">
-                    No SOP documents linked yet. Click "Browse & Link Documents" to connect company manuals.
-                  </Alert>
-                )}
-              </div>
-
-              {/* Scopes Definition */}
-              <div className="space-y-4 pt-4 border-t border-slate-100 dark:border-slate-800">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <Typography variant="subtitle2" className="font-bold text-slate-900 dark:text-slate-100">
-                      Target Audience Scopes
-                    </Typography>
-                    <Typography variant="caption" className="text-slate-500">
-                      Define which departments and positions this training is intended for.
-                    </Typography>
-                  </div>
-
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    startIcon={<AddIcon />}
-                    onClick={handleAddScope}
-                    sx={{ textTransform: 'none', borderRadius: 2 }}
-                  >
-                    Add Scope Rule
-                  </Button>
-                </div>
-
-                <div className="space-y-3">
-                  {data.scopes.map((scope, idx) => (
-                    <Paper
-                      key={idx}
-                      variant="outlined"
-                      className="p-3 rounded-xl flex items-center gap-3 bg-slate-50/50 dark:bg-slate-800/50"
-                    >
-                      <TextField
-                        select
-                        size="small"
-                        label="Department"
-                        value={scope.department_id}
-                        onChange={(e) => handleScopeChange(idx, 'department_id', e.target.value)}
-                        className="w-1/2"
-                        required
-                      >
-                        {departments.map((d) => (
-                          <MenuItem key={d.id} value={d.id}>
-                            {d.name}
-                          </MenuItem>
-                        ))}
-                      </TextField>
-
-                      <TextField
-                        select
-                        size="small"
-                        label="Office Position"
-                        value={scope.office_position_id || ''}
-                        onChange={(e) => handleScopeChange(idx, 'office_position_id', e.target.value)}
-                        className="w-1/2"
-                      >
-                        <MenuItem value="">
-                          <em className="text-sky-600 font-medium">All Positions (Entire Department)</em>
-                        </MenuItem>
-                        {officePositions.map((p) => (
-                          <MenuItem key={p.id} value={p.id}>
-                            {p.name}
-                          </MenuItem>
-                        ))}
-                      </TextField>
-                    </Paper>
-                  ))}
-                </div>
-              </div>
-            </DialogContent>
-
-            <DialogActions className="p-4">
-              <Button onClick={handleClose} disabled={processing} sx={{ textTransform: 'none' }}>
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                variant="contained"
-                disabled={processing}
-                sx={{ textTransform: 'none', fontWeight: 700 }}
+          );
+        },
+      },
+      {
+        accessorKey: 'status',
+        header: 'Status',
+        cell: ({ getValue }) => {
+          const st = String(getValue() || '').toLowerCase();
+          const badgeClass =
+            st === 'active'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+              : st === 'draft'
+              ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
+              : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
+          return (
+            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border whitespace-nowrap ${badgeClass}`}>
+              {st || '—'}
+            </span>
+          );
+        },
+      },
+      {
+        id: 'actions',
+        header: 'Actions',
+        enableSorting: false,
+        enableHiding: false,
+        cell: ({ row }) => {
+          const t = row.original;
+          const isExportingThis = exportingTrainingId === t.id;
+          return (
+            <div
+              className="flex items-center justify-end gap-1 whitespace-nowrap"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Link
+                href={`/training/trainings/${t.id}/test-builder`}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-violet-700 border border-violet-200 bg-violet-50/70 hover:bg-violet-100 dark:text-violet-300 dark:border-violet-800 dark:bg-violet-950/40 dark:hover:bg-violet-900/60 transition-colors"
+                title="Test Builder"
               >
-                {editingTraining ? 'Update Training' : 'Create Training'}
-              </Button>
-            </DialogActions>
-          </form>
-        </Dialog>
+                <ClipboardList className="h-3.5 w-3.5" />
+                <span>Test Builder</span>
+              </Link>
 
+              {permissions?.can_update && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenManualAssign(t)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-indigo-700 border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 dark:text-indigo-300 dark:border-indigo-800 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/60 transition-colors"
+                  title="Assign Training"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>Assign</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => handleExportCurriculumPdf(t)}
+                disabled={isExportingThis}
+                title="Download Catalog & Documents PDF"
+                aria-label="Download Catalog & Documents PDF"
+                className="inline-flex items-center justify-center p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40 disabled:opacity-50 transition-colors"
+              >
+                {isExportingThis ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FileText className="h-3.5 w-3.5" />
+                )}
+              </button>
+
+              {(permissions?.can_create || permissions?.can_update) ? (
+                <Link
+                  href={`/training/trainings/${t.id}/edit`}
+                  title="Edit Training & Scopes"
+                  aria-label="Edit Training & Scopes"
+                  className="inline-flex items-center justify-center p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </Link>
+              ) : permissions?.can_view ? (
+                <Link
+                  href={`/training/trainings/${t.id}/edit`}
+                  title="View Training Catalog"
+                  aria-label="View Training Catalog"
+                  className="inline-flex items-center justify-center p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 transition-colors"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                </Link>
+              ) : null}
+
+              {permissions?.can_delete && (
+                <button
+                  type="button"
+                  onClick={() => handleDelete(t)}
+                  title="Delete"
+                  aria-label="Delete"
+                  className="inline-flex items-center justify-center p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40 transition-colors"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          );
+        },
+      },
+    ],
+    [
+      permissions?.can_view,
+      permissions?.can_create,
+      permissions?.can_update,
+      permissions?.can_delete,
+      exportingTrainingId,
+    ]
+  );
+
+  const canOpenDetail = Boolean(
+    permissions?.can_view || permissions?.can_create || permissions?.can_update
+  );
+
+  return (
+    <AppListPage
+      title="Training Master Catalog"
+      pageTitle="Training Catalog - Training Master"
+      subtitle="Manage training courses, SOP documents, target audience scopes, and compliance reports."
+      headerActions={
+        <>
+          <AppButton
+            variant="outline"
+            size="sm"
+            iconOnlyOnMobile
+            title="Catalog & Docs PDF"
+            aria-label="Catalog & Docs PDF"
+            leftIcon={
+              exportingCurriculumPdf ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileText className="h-3.5 w-3.5 text-rose-600" />
+              )
+            }
+            disabled={exportingCurriculumPdf}
+            onClick={() => handleExportCurriculumPdf(null)}
+          >
+            {exportingCurriculumPdf ? 'Exporting...' : 'Catalog & Docs PDF'}
+          </AppButton>
+
+          <AppButton
+            variant="outline"
+            size="sm"
+            iconOnlyOnMobile
+            title="Matrix PDF"
+            aria-label="Matrix PDF"
+            leftIcon={
+              exportingPdf ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="h-3.5 w-3.5 text-indigo-600" />
+              )
+            }
+            disabled={exportingPdf}
+            onClick={handleExportPdf}
+          >
+            {exportingPdf ? 'Generating...' : 'Matrix PDF'}
+          </AppButton>
+        </>
+      }
+      headerEndActions={
+        permissions?.can_create ? (
+          <AppButton
+            variant="primary"
+            size="sm"
+            iconOnlyOnMobile
+            title="New Training"
+            aria-label="New Training"
+            leftIcon={<Plus className="h-3.5 w-3.5" />}
+            onClick={() => router.visit('/training/trainings/create')}
+          >
+            New Training
+          </AppButton>
+        ) : null
+      }
+      filterContent={filterContent}
+      activeFilterChips={activeFilterChips}
+      onClearAllFilters={clearAllFilters}
+      data={trainings.data || []}
+      columns={columns}
+      onRowClick={
+        canOpenDetail
+          ? (row) => router.visit(`/training/trainings/${row.id}/edit`)
+          : undefined
+      }
+      searchValue={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="Search by training name or code..."
+      emptyMessage={
+        search.trim() || filters.category_id || filters.status
+          ? 'No trainings match your search or filters.'
+          : 'No trainings found. Create your first training catalog to get started.'
+      }
+      pagination={{
+        currentPage: trainings.current_page || 1,
+        perPage: trainings.per_page || 20,
+        total: trainings.total || 0,
+      }}
+      onPageChange={(page, perPage) => visitWithFilters({ page, per_page: perPage }, false)}
+      summary={{
+        leftLabel: 'Showing',
+        leftValue: (trainings.data || []).length,
+        centerLabel: 'Total Trainings',
+        centerValue: trainings.total ?? (trainings.data || []).length,
+      }}
+      afterTable={
+        <>
         {/* Custom Assignment Modal */}
         <Dialog open={manualAssignOpen} onClose={() => setManualAssignOpen(false)} maxWidth="md" fullWidth>
           <DialogTitle className="font-bold flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
@@ -1464,139 +1261,8 @@ export default function TrainingsIndex({
             </DialogActions>
           </form>
         </Dialog>
-
-        {/* Document Search Modal */}
-        <Dialog
-          open={docSearchModalOpen}
-          onClose={() => setDocSearchModalOpen(false)}
-          maxWidth="md"
-          fullWidth
-        >
-          <DialogTitle className="font-bold flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <DocumentIcon className="text-sky-600" />
-              <span>Select Company SOPs & Documents</span>
-            </div>
-            <Chip
-              label={`${data.document_ids?.length || 0} Selected`}
-              color="primary"
-              size="small"
-              sx={{ fontWeight: 700 }}
-            />
-          </DialogTitle>
-
-          <DialogContent className="space-y-4">
-            <Typography variant="body2" className="text-slate-600 dark:text-slate-300">
-              Search and connect company documents / SOPs to this training catalog.
-            </Typography>
-
-            <TextField
-              fullWidth
-              size="small"
-              placeholder="Search document title..."
-              value={docSearchQuery}
-              onChange={(e) => setDocSearchQuery(e.target.value)}
-              InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon fontSize="small" className="text-slate-400" />
-                  </InputAdornment>
-                ),
-                endAdornment: docSearchQuery ? (
-                  <InputAdornment position="end">
-                    <IconButton size="small" onClick={() => setDocSearchQuery('')}>
-                      <ClearIcon fontSize="small" />
-                    </IconButton>
-                  </InputAdornment>
-                ) : null,
-              }}
-            />
-
-            <TableContainer className="border border-slate-200 dark:border-slate-800 rounded-xl max-h-96 overflow-y-auto">
-              <Table size="small" stickyHeader>
-                <TableHead className="bg-slate-100 dark:bg-slate-800">
-                  <TableRow>
-                    <TableCell padding="checkbox">
-                      <Checkbox
-                        size="small"
-                        checked={
-                          filteredDocs.length > 0 &&
-                          filteredDocs.every((d) => (data.document_ids || []).includes(d.id))
-                        }
-                        indeterminate={
-                          filteredDocs.some((d) => (data.document_ids || []).includes(d.id)) &&
-                          !filteredDocs.every((d) => (data.document_ids || []).includes(d.id))
-                        }
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            const newIds = new Set([...(data.document_ids || []), ...filteredDocs.map((d) => d.id)]);
-                            setData('document_ids', Array.from(newIds));
-                          } else {
-                            const removeIds = new Set(filteredDocs.map((d) => d.id));
-                            setData(
-                              'document_ids',
-                              (data.document_ids || []).filter((id) => !removeIds.has(id))
-                            );
-                          }
-                        }}
-                      />
-                    </TableCell>
-                    <TableCell className="font-bold text-xs">Document Title</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {filteredDocs.map((doc) => {
-                    const isSelected = (data.document_ids || []).includes(doc.id);
-                    return (
-                      <TableRow
-                        key={doc.id}
-                        hover
-                        onClick={() => toggleDocSelection(doc.id)}
-                        className={`cursor-pointer transition-colors ${
-                          isSelected ? 'bg-sky-50/60 dark:bg-sky-950/40' : ''
-                        }`}
-                      >
-                        <TableCell padding="checkbox">
-                          <Checkbox
-                            size="small"
-                            checked={isSelected}
-                            color="primary"
-                            onChange={() => toggleDocSelection(doc.id)}
-                          />
-                        </TableCell>
-
-                        <TableCell className="font-bold text-xs text-slate-800 dark:text-slate-100">
-                          {doc.title}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-
-                  {filteredDocs.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={2} align="center" className="text-slate-400 py-8">
-                        No company documents found matching "{docSearchQuery}".
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </DialogContent>
-
-          <DialogActions className="p-4">
-            <Button
-              onClick={() => setDocSearchModalOpen(false)}
-              variant="contained"
-              color="primary"
-              startIcon={<CheckCircleIcon />}
-              sx={{ textTransform: 'none', fontWeight: 700 }}
-            >
-              Done ({data.document_ids?.length || 0} Selected)
-            </Button>
-          </DialogActions>
-        </Dialog>
-      </Box>
-    </AsideLayout>
+        </>
+      }
+    />
   );
 }

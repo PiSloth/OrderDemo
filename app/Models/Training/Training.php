@@ -84,4 +84,22 @@ class Training extends Model
     {
         return $this->belongsToMany(CompanyDocument::class, 'training_company_documents');
     }
+
+    public function graders(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'training_graders')->withTimestamps();
+    }
+
+    public function isGrader(?User $user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        if ($this->relationLoaded('graders')) {
+            return $this->graders->contains('id', $user->id);
+        }
+
+        return $this->graders()->where('users.id', $user->id)->exists();
+    }
 }

@@ -15,6 +15,21 @@ class TestQuestion extends Model
 {
     use HasFactory;
 
+    public const OBJECTIVE_TYPES = [
+        'MULTIPLE_CHOICE',
+        'MULTI_SELECT',
+        'TRUE_FALSE',
+    ];
+
+    public const ALL_TYPES = [
+        'MULTIPLE_CHOICE',
+        'MULTI_SELECT',
+        'TRUE_FALSE',
+        'SHORT_ANSWER',
+        'FILL_IN_BLANKS',
+        'LONG_ANSWER',
+    ];
+
     protected $fillable = [
         'test_id',
         'company_document_id',
@@ -23,7 +38,10 @@ class TestQuestion extends Model
         'scope', // 'document', 'catalog', 'global'
         'document_section_reference',
         'question',
-        'question_type', // MULTIPLE_CHOICE, TRUE_FALSE, MULTI_SELECT
+        'question_type', // MULTIPLE_CHOICE, TRUE_FALSE, MULTI_SELECT, SHORT_ANSWER, FILL_IN_BLANKS, LONG_ANSWER
+        'answer_config',
+        'reference_answer',
+        'requires_manual_grading',
         'marks',
         'sort_order',
         'created_by',
@@ -31,9 +49,16 @@ class TestQuestion extends Model
     ];
 
     protected $casts = [
+        'answer_config' => 'array',
+        'requires_manual_grading' => 'boolean',
         'marks' => 'float',
         'sort_order' => 'integer',
     ];
+
+    public function isObjective(): bool
+    {
+        return in_array($this->question_type, self::OBJECTIVE_TYPES, true);
+    }
 
     protected static function booted(): void
     {
@@ -93,7 +118,7 @@ class TestQuestion extends Model
     public function tests(): BelongsToMany
     {
         return $this->belongsToMany(Test::class, 'test_has_questions')
-            ->withPivot(['marks', 'sort_order', 'is_mandatory'])
+            ->withPivot(['marks', 'sort_order', 'is_mandatory', 'test_section_id'])
             ->withTimestamps();
     }
 

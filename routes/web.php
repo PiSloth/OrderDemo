@@ -662,6 +662,11 @@ Route::middleware(['auth'])->prefix('reports')->name('reports.')->group(function
     Route::put('/{report}', [\App\Http\Controllers\ReportController::class, 'update'])->name('update');
 });
 
+// Public shareable Training Session Invitation (no login required, excludes participants & test follow-up)
+Route::get('/training/invitations/{token}', [\App\Http\Controllers\Training\TrainingSessionController::class, 'showInvitation'])
+    ->where('token', '[A-Za-z0-9]+')
+    ->name('training.invitations.show');
+
 Route::middleware(['auth'])->prefix('training')->name('training.')->group(function () {
     // Compliance & Analytics Dashboard
     Route::get('/dashboard', [\App\Http\Controllers\Training\TrainingComplianceController::class, 'index'])->name('dashboard');
@@ -681,12 +686,18 @@ Route::middleware(['auth'])->prefix('training')->name('training.')->group(functi
         ->middleware('can:training.catalog.view')
         ->name('trainings.index');
 
+    Route::get('/trainings/create', [\App\Http\Controllers\Training\TrainingController::class, 'create'])
+        ->middleware('can:training.catalog.create')
+        ->name('trainings.create');
+
+    Route::get('/trainings/{training}/edit', [\App\Http\Controllers\Training\TrainingController::class, 'edit'])
+        ->name('trainings.edit');
+
     Route::post('/trainings', [\App\Http\Controllers\Training\TrainingController::class, 'store'])
         ->middleware('can:training.catalog.create')
         ->name('trainings.store');
 
     Route::put('/trainings/{training}', [\App\Http\Controllers\Training\TrainingController::class, 'update'])
-        ->middleware('can:training.catalog.update')
         ->name('trainings.update');
 
     Route::delete('/trainings/{training}', [\App\Http\Controllers\Training\TrainingController::class, 'destroy'])
@@ -701,6 +712,14 @@ Route::middleware(['auth'])->prefix('training')->name('training.')->group(functi
     Route::get('/sessions', [\App\Http\Controllers\Training\TrainingSessionController::class, 'index'])
         ->middleware('can:training-session.read')
         ->name('sessions.index');
+    Route::get('/sessions/create', [\App\Http\Controllers\Training\TrainingSessionController::class, 'create'])
+        ->middleware('can:training-session.create')
+        ->name('sessions.create');
+    Route::post('/places', [\App\Http\Controllers\Training\TrainingSessionController::class, 'storePlace'])
+        ->name('places.store');
+    Route::get('/sessions/{session}', [\App\Http\Controllers\Training\TrainingSessionController::class, 'show'])
+        ->middleware('can:training-session.read')
+        ->name('sessions.show');
     Route::post('/sessions', [\App\Http\Controllers\Training\TrainingSessionController::class, 'store'])
         ->middleware('can:training-session.create')
         ->name('sessions.store');
@@ -728,15 +747,25 @@ Route::middleware(['auth'])->prefix('training')->name('training.')->group(functi
     Route::put('/sessions/{session}/attendance', [\App\Http\Controllers\Training\TrainingSessionController::class, 'updateAttendance'])
         ->middleware('can:training-session.update')
         ->name('sessions.update-attendance');
+    Route::post('/sessions/{session}/regenerate-invite-token', [\App\Http\Controllers\Training\TrainingSessionController::class, 'regenerateInviteToken'])
+        ->middleware('can:training-session.update')
+        ->name('sessions.regenerate-invite-token');
 
     // Tests & Question Builder
     Route::get('/trainings/{training}/test-builder', [\App\Http\Controllers\Training\TestController::class, 'builder'])->name('tests.builder');
     Route::put('/tests/{test}/save-builder', [\App\Http\Controllers\Training\TestController::class, 'saveBuilder'])->name('tests.save-builder');
 
+    // Manual Grading Queue & Sheet (authorized strictly per training catalog graders, not Spatie permissions)
+    Route::get('/grading', [\App\Http\Controllers\Training\TestController::class, 'gradingQueue'])->name('grading.index');
+    Route::get('/attempts/{attempt}/grade', [\App\Http\Controllers\Training\TestController::class, 'showGradeAttempt'])->name('attempts.grade');
+    Route::post('/attempts/{attempt}/grade', [\App\Http\Controllers\Training\TestController::class, 'saveGradeAttempt'])->name('attempts.grade.save');
+
     // Employee Portal
     Route::get('/my-trainings', [\App\Http\Controllers\Training\TrainingEmployeeController::class, 'myTrainings'])->name('employee.my-trainings');
     Route::get('/assignments/{assignment}/tests/{test}/take', [\App\Http\Controllers\Training\TrainingEmployeeController::class, 'takeTest'])->name('employee.take-test');
     Route::post('/assignments/{assignment}/tests/{test}/submit', [\App\Http\Controllers\Training\TrainingEmployeeController::class, 'submitTest'])->name('employee.submit-test');
+    Route::post('/assignments/{assignment}/tests/{test}/upload-evidence', [\App\Http\Controllers\Training\TrainingEmployeeController::class, 'uploadEvidence'])->name('employee.upload-evidence');
+    Route::delete('/assignments/{assignment}/tests/{test}/upload-evidence', [\App\Http\Controllers\Training\TrainingEmployeeController::class, 'deleteEvidence'])->name('employee.delete-evidence');
 
     // Printable Training Scorecard & Certificate Template
     Route::get('/scorecard', [\App\Http\Controllers\Training\TrainingScorecardController::class, 'show'])->name('scorecard');

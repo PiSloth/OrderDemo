@@ -1,301 +1,780 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { Head, Link } from '@inertiajs/react';
 import AsideLayout from '../../../Layouts/AsideLayout';
 import {
-  Box,
-  Card,
-  CardContent,
-  Typography,
-  Button,
-  Chip,
-  Stack,
-  Divider,
-  LinearProgress,
-  Avatar,
-  Paper,
-  Tooltip
-} from '@mui/material';
+  AlertCircle,
+  ArrowUpRight,
+  Award,
+  BookOpen,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  Eye,
+  Hourglass,
+  Layers,
+  Lock,
+  PlayCircle,
+  Star,
+  Target,
+  TrendingUp,
+} from 'lucide-react';
 
-import {
-  School as SchoolIcon,
-  Schedule as ScheduleIcon,
-  CheckCircle as CheckCircleIcon,
-  Cancel as CancelIcon,
-  Quiz as QuizIcon,
-  PlayArrow as PlayIcon,
-  EmojiEvents as TrophyIcon,
-  HourglassEmpty as PendingIcon,
-  Event as EventIcon
-} from '@mui/icons-material';
+const OVERALL_TONE_CLASSES = {
+  amber:
+    'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200',
+  emerald:
+    'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-200',
+  sky: 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-700 dark:bg-sky-950/50 dark:text-sky-200',
+  violet:
+    'border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-700 dark:bg-violet-950/50 dark:text-violet-200',
+  rose: 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-200',
+  slate:
+    'border-stone-300 bg-stone-100 text-stone-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
+};
 
-export default function MyTrainings({ assignments = [] }) {
-  const getStatusChip = (status) => {
-    const map = {
-      COMPLETED: { color: 'success', label: 'COMPLETED' },
-      IN_PROGRESS: { color: 'primary', label: 'IN PROGRESS' },
-      PENDING: { color: 'warning', label: 'PENDING' },
-      OVERDUE: { color: 'error', label: 'OVERDUE' },
-      FAILED: { color: 'error', label: 'FAILED' },
-      EXPIRED: { color: 'default', label: 'EXPIRED' },
-    };
-    const s = map[status] || { color: 'default', label: status };
-    return <Chip label={s.label} color={s.color} size="small" sx={{ fontWeight: 700, fontSize: '0.7rem' }} />;
+const TASK_STATUS_STYLES = {
+  PENDING:
+    'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300',
+  IN_PROGRESS:
+    'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300',
+  OVERDUE:
+    'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300',
+  FAILED:
+    'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300',
+  PENDING_GRADING:
+    'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300',
+};
+
+function formatDateShort(value) {
+  if (!value) return null;
+  const str = String(value).substring(0, 10);
+  const parts = str.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return str;
+  const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+  return dt.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+/**
+ * Pure React SVG Donut/Pie Chart (immune to html { zoom: 0.75 } tooltip offset bugs).
+ */
+function SkillLevelPieChart({
+  distribution = [],
+  totalSkills = 0,
+  completionRate = 0,
+  selectedKey = null,
+  onSelectKey,
+}) {
+  const [hoveredKey, setHoveredKey] = useState(null);
+  const activeKey = hoveredKey || selectedKey;
+
+  const size = 212;
+  const center = size / 2;
+  const radius = 78;
+  const strokeWidth = 28;
+  const circumference = 2 * Math.PI * radius;
+
+  const segments = useMemo(() => {
+    const nonZero = distribution.filter((d) => Number(d.count) > 0);
+    const total = nonZero.reduce((sum, d) => sum + Number(d.count), 0);
+    if (total === 0) return [];
+
+    let offset = 0;
+    return nonZero.map((item) => {
+      const ratio = Number(item.count) / total;
+      const length = ratio * circumference;
+      const seg = {
+        ...item,
+        ratio,
+        percent: Math.round(ratio * 100),
+        dasharray: `${Math.max(0, length - (nonZero.length > 1 ? 2.5 : 0))} ${circumference}`,
+        dashoffset: -offset,
+      };
+      offset += length;
+      return seg;
+    });
+  }, [distribution, circumference]);
+
+  const activeItem = activeKey
+    ? distribution.find((d) => d.key === activeKey) || null
+    : null;
+  const activePercent =
+    activeItem && totalSkills > 0
+      ? Math.round((Number(activeItem.count) / totalSkills) * 100)
+      : 0;
+
+  return (
+    <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center sm:gap-7">
+      {/* Donut Ring */}
+      <div className="relative shrink-0" style={{ width: size, height: size }}>
+        <svg
+          viewBox={`0 0 ${size} ${size}`}
+          className="h-full w-full -rotate-90"
+          role="img"
+          aria-label="Self skill level distribution pie chart"
+        >
+          {/* Base Track */}
+          <circle
+            cx={center}
+            cy={center}
+            r={radius}
+            fill="none"
+            strokeWidth={strokeWidth}
+            className="stroke-[#EFE9DA] dark:stroke-slate-800"
+          />
+
+          {segments.map((seg) => {
+            const isHighlighted = activeKey === seg.key;
+            const isDimmed = activeKey && !isHighlighted;
+            return (
+              <circle
+                key={seg.key}
+                cx={center}
+                cy={center}
+                r={radius}
+                fill="none"
+                stroke={seg.color}
+                strokeWidth={isHighlighted ? strokeWidth + 5 : strokeWidth}
+                strokeDasharray={seg.dasharray}
+                strokeDashoffset={seg.dashoffset}
+                strokeLinecap="butt"
+                onMouseEnter={() => setHoveredKey(seg.key)}
+                onMouseLeave={() => setHoveredKey(null)}
+                onClick={() =>
+                  onSelectKey?.(selectedKey === seg.key ? null : seg.key)
+                }
+                style={{
+                  opacity: isDimmed ? 0.35 : 1,
+                  transition: 'all 180ms ease',
+                  cursor: 'pointer',
+                }}
+              />
+            );
+          })}
+        </svg>
+
+        {/* Center Readout */}
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+          {activeItem ? (
+            <>
+              <span
+                className="text-3xl font-extrabold tabular-nums leading-none"
+                style={{ color: activeItem.color }}
+              >
+                {activeItem.count}
+              </span>
+              <span className="mt-1 text-[10.5px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400">
+                {activePercent}%
+              </span>
+              <span className="mt-0.5 line-clamp-2 text-[10px] font-medium leading-tight text-slate-600 dark:text-slate-300">
+                {activeItem.label}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="text-3xl font-extrabold tabular-nums leading-none text-slate-900 dark:text-white">
+                {totalSkills > 0 ? `${completionRate}%` : '0'}
+              </span>
+              <span className="mt-1 text-[10.5px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400">
+                {totalSkills > 0 ? 'Certified' : 'No Skills'}
+              </span>
+              <span className="mt-0.5 text-[10px] text-stone-400 dark:text-slate-500">
+                {totalSkills} total skill{totalSkills === 1 ? '' : 's'}
+              </span>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Interactive Legend */}
+      <div className="w-full min-w-0 flex-1 space-y-2">
+        {distribution.map((item) => {
+          const count = Number(item.count) || 0;
+          const pct = totalSkills > 0 ? Math.round((count / totalSkills) * 100) : 0;
+          const isSelected = selectedKey === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onMouseEnter={() => setHoveredKey(item.key)}
+              onMouseLeave={() => setHoveredKey(null)}
+              onClick={() => onSelectKey?.(isSelected ? null : item.key)}
+              className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left transition-colors ${
+                isSelected
+                  ? 'border-violet-400 bg-violet-50/70 dark:border-violet-600 dark:bg-violet-950/30'
+                  : 'border-[#EAE3D2] bg-[#FAF7EF]/70 hover:bg-[#F5F1E6] dark:border-slate-800 dark:bg-slate-800/40 dark:hover:bg-slate-800'
+              }`}
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  className="h-3 w-3 shrink-0 rounded-full"
+                  style={{ backgroundColor: item.color }}
+                />
+                <span className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  {item.label}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums">
+                <span className="font-bold text-slate-900 dark:text-white">{count}</span>
+                <span className="w-9 text-right text-[11px] text-stone-500 dark:text-slate-400">
+                  {pct}%
+                </span>
+              </div>
+            </button>
+          );
+        })}
+        {selectedKey && (
+          <button
+            type="button"
+            onClick={() => onSelectKey?.(null)}
+            className="mt-1 text-[11px] font-semibold text-violet-700 hover:underline dark:text-violet-300"
+          >
+            Clear level filter
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function MyTrainings({
+  assignments = [],
+  employeeProfile = null,
+  skillDashboard = null,
+}) {
+  const [selectedLevelKey, setSelectedLevelKey] = useState(null);
+  const [competencyTab, setCompetencyTab] = useState('all'); // 'all' | 'certified' | 'attention'
+
+  const summary = skillDashboard?.summary || {
+    total_skills: 0,
+    certified_skills: 0,
+    mastery_skills: 0,
+    pending_tasks: 0,
+    completion_rate: 0,
+    overall_level: 'No Skills Assigned',
+    overall_description: 'You currently have no assigned training competencies.',
+    overall_tone: 'slate',
+  };
+  const levelDistribution = skillDashboard?.level_distribution || [];
+  const categoryBreakdown = skillDashboard?.category_breakdown || [];
+  const competencies = skillDashboard?.competencies || [];
+
+  // Separate "Need to Take" tasks (minimal clear test info only — no full session block)
+  const needToTakeTasks = useMemo(
+    () =>
+      assignments.filter(
+        (a) => a.status !== 'COMPLETED' && a.status !== 'EXPIRED'
+      ),
+    [assignments]
+  );
+
+  // Filtered competency records (synced with pie chart click + tab pill)
+  const filteredCompetencies = useMemo(() => {
+    return competencies.filter((comp) => {
+      if (selectedLevelKey && comp.level_key !== selectedLevelKey) return false;
+      if (competencyTab === 'certified') return comp.is_certified;
+      if (competencyTab === 'attention') return !comp.is_certified;
+      return true;
+    });
+  }, [competencies, selectedLevelKey, competencyTab]);
+
+  const handlePieSelect = (key) => {
+    setSelectedLevelKey(key);
+    if (key) setCompetencyTab('all');
   };
 
   return (
-    <AsideLayout title="My Assigned Trainings">
-      <Head title="My Trainings & Tests" />
+    <AsideLayout title="My Skill & Competencies">
+      <Head title="My Skill & Competencies Dashboard" />
 
-      <Box className="max-w-6xl mx-auto space-y-6">
-        {/* Header */}
-        <Box className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <Typography variant="h5" className="font-black text-slate-900 dark:text-slate-100 flex items-center gap-2">
-              <SchoolIcon className="text-sky-600" />
-              My Training Requirements
-            </Typography>
-            <Typography variant="body2" className="text-slate-500 dark:text-slate-400">
-              Track your assigned onboarding, workflow updates, and retraining compliance milestones.
-            </Typography>
+      <div className="mx-auto max-w-6xl space-y-6 pb-10">
+        {/* Top Profile & Overall Skill Tier Banner */}
+        <section className="rounded-2xl border border-[#E6DFCE] bg-[#FFFDF7] p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-widest text-violet-600 dark:text-violet-400">
+                Self Skill &amp; Competencies Dashboard
+              </p>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                  {employeeProfile?.name || 'My Competency Profile'}
+                </h1>
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-bold ${
+                    OVERALL_TONE_CLASSES[summary.overall_tone] ||
+                    OVERALL_TONE_CLASSES.slate
+                  }`}
+                >
+                  <Award className="h-3.5 w-3.5" />
+                  {summary.overall_level}
+                </span>
+              </div>
+              {employeeProfile && (
+                <p className="text-xs font-medium text-stone-500 dark:text-slate-400">
+                  {employeeProfile.department} · {employeeProfile.office_position}
+                </p>
+              )}
+              <p className="max-w-2xl text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                {summary.overall_description}
+              </p>
+            </div>
+
+            {/* 4 Concise KPI Cards */}
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:shrink-0">
+              <div className="rounded-xl border border-[#EAE3D2] bg-[#FAF7EF] px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/50">
+                <div className="flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider text-stone-500 dark:text-slate-400">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  Certified
+                </div>
+                <div className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 dark:text-white">
+                  {summary.certified_skills}
+                  <span className="ml-0.5 text-xs font-medium text-stone-400">
+                    /{summary.total_skills}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[#EAE3D2] bg-[#FAF7EF] px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/50">
+                <div className="flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider text-stone-500 dark:text-slate-400">
+                  <Star className="h-3.5 w-3.5 text-amber-500" />
+                  Mastery
+                </div>
+                <div className="mt-1 text-xl font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
+                  {summary.mastery_skills}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[#EAE3D2] bg-[#FAF7EF] px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/50">
+                <div className="flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider text-stone-500 dark:text-slate-400">
+                  <TrendingUp className="h-3.5 w-3.5 text-sky-600" />
+                  Completion
+                </div>
+                <div className="mt-1 text-xl font-extrabold tabular-nums text-sky-700 dark:text-sky-400">
+                  {summary.completion_rate}%
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[#EAE3D2] bg-[#FAF7EF] px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/50">
+                <div className="flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider text-stone-500 dark:text-slate-400">
+                  <ClipboardList className="h-3.5 w-3.5 text-violet-600" />
+                  Need to Take
+                </div>
+                <div className="mt-1 text-xl font-extrabold tabular-nums text-violet-700 dark:text-violet-400">
+                  {summary.pending_tasks}
+                </div>
+              </div>
+            </div>
           </div>
-        </Box>
+        </section>
 
-        {/* Assignments List */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {assignments.map((assignment) => {
-            const training = assignment.training;
-            const test = training?.test;
-            const activeSessionParticipant = assignment.session_participants?.[0] || assignment.sessionParticipants?.[0];
-            const session = activeSessionParticipant?.session;
-            const latestAttempt = assignment.test_attempts?.[0] || assignment.testAttempts?.[0];
+        {/* 2-Column Analytics Grid: Skill Level Pie Chart + Category Breakdown */}
+        <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Left: Skill Level Pie Chart */}
+          <div className="rounded-2xl border border-[#E6DFCE] bg-[#FFFDF7] p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6 lg:col-span-7">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div>
+                <h2 className="flex items-center gap-2 text-[15px] font-bold text-slate-900 dark:text-white">
+                  <Target className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+                  Self Skill Level Distribution
+                </h2>
+                <p className="mt-0.5 text-xs text-stone-500 dark:text-slate-400">
+                  Click any slice or legend row to filter your competency records below.
+                </p>
+              </div>
+            </div>
 
-            const isAttended = (assignment.session_participants || assignment.sessionParticipants)?.some((p) => p.attendance_status === 'ATTENDED');
-            const isTestPassed = latestAttempt?.result === 'PASSED';
-            const isCompleted = assignment.status === 'COMPLETED';
+            <SkillLevelPieChart
+              distribution={levelDistribution}
+              totalSkills={summary.total_skills}
+              completionRate={summary.completion_rate}
+              selectedKey={selectedLevelKey}
+              onSelectKey={handlePieSelect}
+            />
+          </div>
 
-            const isTestOnly = assignment.assignment_type === 'TEST_ONLY';
-            const isSessionApproved = Boolean(session?.approved_at || session?.status === 'APPROVED' || session?.status === 'COMPLETED');
-            const isAbsent = activeSessionParticipant?.attendance_status === 'ABSENT';
-            const isTestUnlocked = isTestOnly || (isSessionApproved && !isAbsent);
+          {/* Right: Competencies by Category */}
+          <div className="rounded-2xl border border-[#E6DFCE] bg-[#FFFDF7] p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6 lg:col-span-5">
+            <div className="mb-4">
+              <h2 className="flex items-center gap-2 text-[15px] font-bold text-slate-900 dark:text-white">
+                <Layers className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                Competencies by Category
+              </h2>
+              <p className="mt-0.5 text-xs text-stone-500 dark:text-slate-400">
+                Certified progress across each assigned skill domain.
+              </p>
+            </div>
 
-            return (
-              <Card
-                key={assignment.id}
-                elevation={0}
-                className="border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm hover:shadow-md transition-shadow bg-white dark:bg-slate-900 flex flex-col justify-between"
-              >
-                <CardContent className="p-6 space-y-4">
-                  {/* Top info */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs font-mono font-bold text-sky-600 bg-sky-50 dark:bg-sky-950 px-2 py-0.5 rounded border border-sky-200 dark:border-sky-800">
+            {categoryBreakdown.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[#DDD5C3] bg-[#FAF7EF]/60 px-4 py-10 text-center text-xs text-stone-500 dark:border-slate-700 dark:bg-slate-800/30 dark:text-slate-400">
+                No competency categories assigned yet.
+              </div>
+            ) : (
+              <div className="space-y-3.5">
+                {categoryBreakdown.map((cat) => (
+                  <div key={cat.category} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="truncate font-semibold text-slate-800 dark:text-slate-100">
+                        {cat.category}
+                      </span>
+                      <span className="shrink-0 tabular-nums text-stone-500 dark:text-slate-400">
+                        <strong className="text-slate-900 dark:text-white">
+                          {cat.certified}
+                        </strong>
+                        /{cat.total} ({cat.rate}%)
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#EFE9DA] dark:bg-slate-800">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          cat.rate === 100
+                            ? 'bg-emerald-500'
+                            : cat.rate >= 50
+                            ? 'bg-sky-500'
+                            : 'bg-violet-500'
+                        }`}
+                        style={{ width: `${cat.rate}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Separate Section: Need to Take Tasks (Minimal, Clear Test Info Only) */}
+        <section className="rounded-2xl border border-[#E6DFCE] bg-[#FFFDF7] p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE3D2] pb-3.5 dark:border-slate-800">
+            <div>
+              <h2 className="flex items-center gap-2 text-[15px] font-bold text-slate-900 dark:text-white">
+                <ClipboardList className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+                Need to Take
+                <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold tabular-nums text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
+                  {needToTakeTasks.length}
+                </span>
+              </h2>
+              <p className="mt-0.5 text-xs text-stone-500 dark:text-slate-400">
+                Actionable assessments waiting to be taken, reviewed, or unlocked.
+              </p>
+            </div>
+          </div>
+
+          {needToTakeTasks.length === 0 ? (
+            <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-4 text-xs text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/30 dark:text-emerald-200">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <div>
+                <p className="font-bold">All caught up!</p>
+                <p className="mt-0.5 text-emerald-700/90 dark:text-emerald-300/90">
+                  You have no pending tests to take right now.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="divide-y divide-[#EAE3D2] rounded-xl border border-[#EAE3D2] bg-[#FAF7EF]/50 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-800/20">
+              {needToTakeTasks.map((assignment) => {
+                const training = assignment.training || {};
+                const test = training.test || null;
+                const activeParticipant =
+                  assignment.session_participants?.[0] ||
+                  assignment.sessionParticipants?.[0] ||
+                  null;
+                const session = activeParticipant?.session || null;
+                const latestAttempt =
+                  assignment.test_attempts?.[0] || assignment.testAttempts?.[0] || null;
+
+                const isPendingGrading = latestAttempt?.result === 'PENDING_GRADING';
+                const isTestOnly = assignment.assignment_type === 'TEST_ONLY';
+                const isSessionApproved = Boolean(
+                  session?.approved_at ||
+                    session?.status === 'APPROVED' ||
+                    session?.status === 'COMPLETED'
+                );
+                const isAbsent = activeParticipant?.attendance_status === 'ABSENT';
+                const isTestUnlocked = isTestOnly || (isSessionApproved && !isAbsent);
+                const isFailedFinal = assignment.status === 'FAILED';
+
+                const displayStatusKey = isPendingGrading
+                  ? 'PENDING_GRADING'
+                  : assignment.status;
+                const displayStatusLabel = isPendingGrading
+                  ? 'PENDING GRADING'
+                  : String(assignment.status || 'PENDING').replace(/_/g, ' ');
+
+                const sessionDate = session?.start_date
+                  ? formatDateShort(session.start_date)
+                  : session?.scheduled_at
+                  ? formatDateShort(session.scheduled_at)
+                  : null;
+
+                return (
+                  <div
+                    key={assignment.id}
+                    className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    {/* Minimal Clear Test Info (no full session block) */}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-sky-700 ring-1 ring-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-800">
                           {training.code}
                         </span>
-                        {assignment.assignment_type === 'TEST_ONLY' && (
-                          <Chip
-                            label="TEST ONLY"
-                            size="small"
-                            color="secondary"
-                            sx={{ fontWeight: 700, fontSize: '0.65rem', height: 20 }}
-                          />
+                        {training.category?.name && (
+                          <span className="rounded-full bg-[#EFE9DA] px-2 py-0.5 text-[10.5px] font-medium text-stone-700 dark:bg-slate-800 dark:text-slate-300">
+                            {training.category.name}
+                          </span>
                         )}
-                      </div>
-                      <Typography variant="h6" className="font-extrabold text-slate-900 dark:text-slate-100 mt-1">
-                        {training.title}
-                      </Typography>
-                    </div>
-                    {getStatusChip(assignment.status)}
-                  </div>
-
-                  <Typography variant="body2" className="text-slate-500 dark:text-slate-400 line-clamp-2">
-                    {training.description || 'No description provided.'}
-                  </Typography>
-
-                  {/* Trigger Reason */}
-                  {assignment.trigger && (
-                    <div className="bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs">
-                      <span className="font-bold text-slate-700 dark:text-slate-300">Trigger: </span>
-                      <span className="text-slate-600 dark:text-slate-400">{assignment.trigger.reason}</span>
-                    </div>
-                  )}
-
-                  <Divider />
-
-                  {/* Completion Progress Checklist */}
-                  <div className="space-y-2">
-                    <Typography variant="caption" className="font-bold text-slate-500 uppercase tracking-wider block">
-                      Requirement Completion Criteria
-                    </Typography>
-
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      {/* 1. Attendance (or Waived if TEST_ONLY) */}
-                      {assignment.assignment_type === 'TEST_ONLY' ? (
-                        <Paper
-                          elevation={0}
-                          className="p-2.5 rounded-xl border border-indigo-200 bg-indigo-50/50 dark:bg-indigo-950/20 text-indigo-900 dark:text-indigo-200 flex items-center gap-2"
-                        >
-                          <CheckCircleIcon color="secondary" fontSize="small" />
-                          <div>
-                            <div className="font-bold">1. Attendance</div>
-                            <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                              Waived (Question Test Only)
-                            </div>
-                          </div>
-                        </Paper>
-                      ) : (
-                        <Paper
-                          elevation={0}
-                          className={`p-2.5 rounded-xl border flex items-center gap-2 ${
-                            isAttended
-                              ? 'border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200'
-                              : 'border-slate-200 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                        {isTestOnly && (
+                          <span className="rounded-full bg-violet-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-700 ring-1 ring-violet-200 dark:bg-violet-950/50 dark:text-violet-300">
+                            Test Only
+                          </span>
+                        )}
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                            TASK_STATUS_STYLES[displayStatusKey] ||
+                            TASK_STATUS_STYLES.PENDING
                           }`}
                         >
-                          {isAttended ? (
-                            <CheckCircleIcon color="success" fontSize="small" />
-                          ) : (
-                            <PendingIcon color="action" fontSize="small" />
-                          )}
-                          <div>
-                            <div className="font-bold">1. Attendance</div>
-                            <div className="text-[10px]">
-                              {isAttended ? 'Verified Attended' : (activeSessionParticipant?.attendance_status === 'ABSENT' ? 'Marked Absent' : 'Pending Session')}
-                            </div>
-                          </div>
-                        </Paper>
-                      )}
-
-                      {/* 2. Test Pass */}
-                      <Paper
-                        elevation={0}
-                        className={`p-2.5 rounded-xl border flex items-center gap-2 ${
-                          isTestPassed
-                            ? 'border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200'
-                            : 'border-slate-200 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        {isTestPassed ? (
-                          <CheckCircleIcon color="success" fontSize="small" />
-                        ) : latestAttempt ? (
-                          <CancelIcon color="error" fontSize="small" />
-                        ) : (
-                          <QuizIcon color="action" fontSize="small" />
-                        )}
-                        <div>
-                          <div className="font-bold">2. Test Result</div>
-                          <div className="text-[10px]">
-                            {latestAttempt
-                              ? `${latestAttempt.percentage}% (${latestAttempt.result})`
-                              : `Pass req: ${training.passing_score}%`}
-                          </div>
-                        </div>
-                      </Paper>
-                    </div>
-                  </div>
-
-                  {/* Scheduled Session Info */}
-                  {session && (
-                    <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1 bg-sky-50/50 dark:bg-sky-950/30 p-3 rounded-xl border border-sky-100 dark:border-sky-900/50">
-                      <div className="font-bold text-sky-800 dark:text-sky-200 flex items-center gap-1">
-                        <EventIcon fontSize="inherit" />
-                        Next Session: {session.title}
+                          {displayStatusLabel}
+                        </span>
                       </div>
-                      <div>Status: <b>{session.status}</b> {isSessionApproved && <span className="text-emerald-600 font-bold ml-1">✓ (Approved by Trainer)</span>}</div>
-                      {session.scheduled_at && (
-                        <div>Schedule: {new Date(session.scheduled_at).toLocaleString()}</div>
-                      )}
-                      {session.trainer && <div>Trainer: {session.trainer.name}</div>}
-                    </div>
-                  )}
 
-                  {/* Due Date & Completion Date */}
-                  <div className="flex items-center justify-between text-xs text-slate-500 pt-1">
-                    <span>Due: <b>{assignment.due_date || 'N/A'}</b></span>
-                    {assignment.completed_at && (
-                      <span className="text-emerald-600 font-bold">
-                        Completed: {assignment.completed_at.substring(0, 10)}
-                      </span>
-                    )}
-                  </div>
-                </CardContent>
-
-                  {/* Footer Action */}
-                  <Box className="p-4 pt-0 border-t border-slate-100 dark:border-slate-800 mt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    {isCompleted ? (
-                      <div className="flex items-center gap-1.5 text-emerald-600 font-bold text-xs">
-                        <TrophyIcon fontSize="small" />
-                        Requirement Satisfied & Compliant
+                      <div className="truncate text-sm font-bold leading-relaxed text-slate-900 dark:text-white">
+                        {training.title}
                       </div>
-                    ) : (
-                      <div className="text-xs text-amber-600 font-semibold">
-                        Action Required
-                      </div>
-                    )}
 
-                    <Stack direction="row" spacing={1} alignItems="center">
-                      {latestAttempt && (
-                        <Button
-                          variant="outlined"
-                          size="small"
-                          color="info"
-                          component={Link}
-                          href={`/training/assignments/${assignment.id}/scorecard`}
-                          startIcon={<TrophyIcon fontSize="small" />}
-                          sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2, fontSize: '0.75rem' }}
-                        >
-                          View Scorecard
-                        </Button>
-                      )}
-
-                      {test ? (
-                        isTestUnlocked ? (
-                          <Button
-                            variant={isCompleted ? 'outlined' : 'contained'}
-                            size="small"
-                            color={isCompleted ? 'secondary' : 'primary'}
-                            component={Link}
-                            href={`/training/assignments/${assignment.id}/tests/${test.id}/take`}
-                            startIcon={<QuizIcon fontSize="small" />}
-                            sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2, fontSize: '0.75rem' }}
-                          >
-                            {latestAttempt ? 'Retake / Review' : 'Take Test'}
-                          </Button>
-                        ) : (
-                          <Tooltip title={isAbsent ? 'You were marked absent. Please attend the rescheduled session before taking the test.' : 'Awaiting trainer to approve the training session before unlocking the test.'}>
-                            <span>
-                              <Button
-                                variant="outlined"
-                                size="small"
-                                disabled
-                                startIcon={<QuizIcon fontSize="small" />}
-                                sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2, fontSize: '0.75rem' }}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-stone-500 dark:text-slate-400">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="h-3.5 w-3.5 text-stone-400" />
+                          Due:{' '}
+                          <strong className="font-semibold text-slate-700 dark:text-slate-200">
+                            {formatDateShort(assignment.due_date) || 'N/A'}
+                          </strong>
+                        </span>
+                        <span>
+                          Pass:{' '}
+                          <strong className="font-semibold text-slate-700 dark:text-slate-200">
+                            {training.passing_score ?? 80}%
+                          </strong>
+                        </span>
+                        {!isTestOnly && sessionDate && (
+                          <span className="inline-flex items-center gap-1">
+                            <Calendar className="h-3.5 w-3.5 text-stone-400" />
+                            Session:{' '}
+                            <strong className="font-semibold text-slate-700 dark:text-slate-200">
+                              {sessionDate}
+                            </strong>
+                            {session?.invite_token && (
+                              <a
+                                href={`/training/invitations/${session.invite_token}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="ml-1 inline-flex items-center gap-0.5 font-semibold text-violet-700 hover:underline dark:text-violet-300"
                               >
-                                {isAbsent ? 'Test Locked (Absent)' : 'Test Locked (Awaiting Approval)'}
-                              </Button>
-                            </span>
-                          </Tooltip>
-                        )
-                      ) : (
-                        <span className="text-xs text-slate-400">No test attached</span>
-                      )}
-                    </Stack>
-                  </Box>
-                </Card>
-              );
-          })}
+                                Invitation
+                                <ArrowUpRight className="h-3 w-3" />
+                              </a>
+                            )}
+                          </span>
+                        )}
+                      </div>
+                    </div>
 
-          {assignments.length === 0 && (
-            <div className="col-span-full py-16 text-center text-slate-400 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl">
-              <SchoolIcon sx={{ fontSize: 48 }} className="text-slate-300 mb-2" />
-              <Typography variant="h6">No Assigned Trainings</Typography>
-              <Typography variant="body2">
-                You are fully compliant! No active training assignments currently pending for your position.
-              </Typography>
+                    {/* Clear Right Action Button */}
+                    <div className="flex shrink-0 items-center gap-2">
+                      {!test ? (
+                        <span className="text-xs font-medium text-stone-400">
+                          No test attached
+                        </span>
+                      ) : isPendingGrading ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300">
+                          <Hourglass className="h-3.5 w-3.5" />
+                          Awaiting Grading
+                        </span>
+                      ) : isFailedFinal ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
+                          <AlertCircle className="h-3.5 w-3.5" />
+                          Remedial Scheduled
+                        </span>
+                      ) : isTestUnlocked ? (
+                        <Link
+                          href={`/training/assignments/${assignment.id}/tests/${test.id}/take`}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-violet-700 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-violet-800"
+                        >
+                          <PlayCircle className="h-3.5 w-3.5" />
+                          {latestAttempt ? 'Retake Test' : 'Take Test'}
+                        </Link>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDD5C3] bg-[#FFFDF8] px-3 py-1.5 text-xs font-medium text-stone-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
+                          <Lock className="h-3.5 w-3.5" />
+                          {isAbsent ? 'Locked (Absent)' : 'Awaiting Approval'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
-        </div>
-      </Box>
+        </section>
+
+        {/* Separate Section: My Skill & Competency Records */}
+        <section className="rounded-2xl border border-[#E6DFCE] bg-[#FFFDF7] p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[#EAE3D2] pb-3.5 dark:border-slate-800">
+            <div>
+              <h2 className="flex items-center gap-2 text-[15px] font-bold text-slate-900 dark:text-white">
+                <BookOpen className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                My Skill &amp; Competency Records
+              </h2>
+              <p className="mt-0.5 text-xs text-stone-500 dark:text-slate-400">
+                Summary of all assigned competencies and your current certification level.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: 'all', label: `All (${competencies.length})` },
+                {
+                  id: 'certified',
+                  label: `Certified (${competencies.filter((c) => c.is_certified).length})`,
+                },
+                {
+                  id: 'attention',
+                  label: `Needs Attention (${
+                    competencies.filter((c) => !c.is_certified).length
+                  })`,
+                },
+              ].map((tab) => {
+                const active = competencyTab === tab.id && !selectedLevelKey;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedLevelKey(null);
+                      setCompetencyTab(tab.id);
+                    }}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                      active
+                        ? 'border-violet-700 bg-violet-700 text-white'
+                        : 'border-[#DDD5C3] bg-[#FAF7EF] text-slate-600 hover:bg-[#F5F1E6] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {filteredCompetencies.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#DDD5C3] bg-[#FAF7EF]/50 px-4 py-10 text-center text-xs text-stone-500 dark:border-slate-700 dark:bg-slate-800/30 dark:text-slate-400">
+              No competency records match the current filter.
+            </div>
+          ) : (
+            <div className="divide-y divide-[#EAE3D2] rounded-xl border border-[#EAE3D2] dark:divide-slate-800 dark:border-slate-800">
+              {filteredCompetencies.map((comp) => {
+                const isExpired = Boolean(comp.self_result_expired);
+                const canReviewResult =
+                  comp.is_certified && !isExpired && comp.assignment_id;
+
+                return (
+                  <div
+                    key={comp.training_id}
+                    className="flex flex-col gap-3 px-4 py-3.5 transition-colors hover:bg-[#FAF7EF]/60 dark:hover:bg-slate-800/30 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-sky-700 ring-1 ring-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-800">
+                          {comp.code}
+                        </span>
+                        <span className="rounded-full bg-[#EFE9DA] px-2 py-0.5 text-[10.5px] font-medium text-stone-700 dark:bg-slate-800 dark:text-slate-300">
+                          {comp.category}
+                        </span>
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold text-white"
+                          style={{ backgroundColor: comp.level_color }}
+                        >
+                          {comp.level_label}
+                        </span>
+                      </div>
+
+                      <div className="truncate text-sm font-semibold leading-relaxed text-slate-900 dark:text-white">
+                        {comp.title}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-stone-500 dark:text-slate-400">
+                        {comp.completed_at ? (
+                          <span>
+                            Completed:{' '}
+                            <strong className="font-medium text-slate-700 dark:text-slate-200">
+                              {formatDateShort(comp.completed_at)}
+                            </strong>
+                          </span>
+                        ) : (
+                          <span>
+                            Due:{' '}
+                            <strong className="font-medium text-slate-700 dark:text-slate-200">
+                              {formatDateShort(comp.due_date) || 'N/A'}
+                            </strong>
+                          </span>
+                        )}
+                        {comp.is_certified && !isExpired && comp.self_result_expires_at && (
+                          <span className="text-amber-700 dark:text-amber-300">
+                            Result viewable until{' '}
+                            {formatDateShort(comp.self_result_expires_at)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Right Side Score & Result Actions (Respecting 2-Day Window) */}
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      {comp.is_certified && isExpired ? (
+                        <span className="rounded-full border border-[#DDD5C3] bg-[#FAF7EF] px-3 py-1 text-[11px] font-medium text-stone-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
+                          Result view expired (2-day limit)
+                        </span>
+                      ) : canReviewResult ? (
+                        <>
+                          {comp.score !== null && comp.score !== undefined && (
+                            <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-extrabold tabular-nums text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800">
+                              {comp.score}%
+                            </span>
+                          )}
+                          <Link
+                            href={`/training/assignments/${comp.assignment_id}/scorecard`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#DDD5C3] bg-[#FFFDF8] px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-[#F5F1E6] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                          >
+                            <Award className="h-3.5 w-3.5 text-amber-500" />
+                            Scorecard
+                          </Link>
+                          {comp.test_id && (
+                            <Link
+                              href={`/training/assignments/${comp.assignment_id}/tests/${comp.test_id}/take`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#DDD5C3] bg-[#FFFDF8] px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-[#F5F1E6] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                            >
+                              <Eye className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
+                              Review
+                            </Link>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-xs font-medium text-stone-400 dark:text-slate-500">
+                          {comp.assignment_status === 'FAILED'
+                            ? 'Retraining needed'
+                            : 'Not yet certified'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
     </AsideLayout>
   );
 }

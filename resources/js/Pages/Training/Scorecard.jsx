@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Head, router } from '@inertiajs/react';
 import AsideLayout from '@/Layouts/AsideLayout';
 import UserSelectModal from '@/components/IT/UserSelectModal';
+import PhotoEvidenceLightbox from '@/components/Training/PhotoEvidenceLightbox';
 import {
   Box,
   Card,
@@ -43,12 +44,14 @@ export default function Scorecard({
   attendedSession = null,
   scorecardUsers = [],
   scorecardDepartments = [],
-  currentUserName = ''
+  currentUserName = '',
+  selfResultExpiresAt = null,
 }) {
   const [copied, setCopied] = useState(false);
   const [fabOpen, setFabOpen] = useState(false);
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [showTranscript, setShowTranscript] = useState(false);
+  const [lightboxState, setLightboxState] = useState({ open: false, photos: [], index: 0 });
   const user = assignment.user || {};
   const training = assignment.training || {};
   const answers = latestAttempt?.answers || [];
@@ -116,6 +119,12 @@ export default function Scorecard({
       `}</style>
 
       <Box className="max-w-[210mm] mx-auto space-y-6">
+        {selfResultExpiresAt && (
+          <div className="no-print print:hidden rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            Self-view available until{' '}
+            <strong>{new Date(selfResultExpiresAt).toLocaleString()}</strong> (2 days after grading is finalized).
+          </div>
+        )}
         {/* Printable Scorecard Document */}
         <div id="training-scorecard-print" className="space-y-6">
           {/* Premium gold certificate frame */}
@@ -451,6 +460,16 @@ export default function Scorecard({
                     <TableBody>
                       {answers.map((ans, aIdx) => {
                         const q = ans.question || {};
+                        const isObjective = ['MULTIPLE_CHOICE', 'MULTI_SELECT', 'TRUE_FALSE'].includes(q.question_type);
+                        const isPending = ans.grading_status === 'PENDING';
+                        const typeLabelMap = {
+                          MULTI_SELECT: 'Multi-Select',
+                          TRUE_FALSE: 'True/False',
+                          MULTIPLE_CHOICE: 'Multiple Choice',
+                          SHORT_ANSWER: 'Short Answer',
+                          FILL_IN_BLANKS: 'Fill in Blanks',
+                          LONG_ANSWER: 'Long Answer',
+                        };
                         const selectedAnswers =
                           ans.selected_options && ans.selected_options.length > 0
                             ? ans.selected_options.map((o) => o.answer).join(', ')
@@ -481,13 +500,7 @@ export default function Scorecard({
 
                             <TableCell className="text-xs">
                               <Chip
-                                label={
-                                  q.question_type === 'MULTI_SELECT'
-                                    ? 'Multi-Select'
-                                    : q.question_type === 'TRUE_FALSE'
-                                    ? 'True/False'
-                                    : 'Multiple Choice'
-                                }
+                                label={typeLabelMap[q.question_type] || q.question_type}
                                 size="small"
                                 variant="outlined"
                                 color={q.question_type === 'MULTI_SELECT' ? 'info' : 'default'}
@@ -496,15 +509,75 @@ export default function Scorecard({
                             </TableCell>
 
                             <TableCell className="text-xs text-slate-700 dark:text-slate-300">
-                              <span className="font-medium">{selectedAnswers}</span>
+                              {isObjective ? (
+                                <span className="font-medium">{selectedAnswers}</span>
+                              ) : q.question_type === 'FILL_IN_BLANKS' ? (
+                                <div className="space-y-1">
+                                  {(q.answer_config?.blanks || []).map((blank, bIdx) => (
+                                    <div key={blank.key || bIdx}>
+                                      <span className="text-slate-500">{blank.label || `Blank #${bIdx + 1}`}:</span>{' '}
+                                      <span className="font-medium">
+                                        {ans.answer_json?.values?.[blank.key] || '—'}
+                                        {blank.unit ? ` ${blank.unit}` : ''}
+                                      </span>
+                                    </div>
+                                  ))}
+                                  {(ans.answer_json?.working || ans.answer_text) && (
+                                    <div className="text-[11px] text-slate-600 dark:text-slate-400 whitespace-pre-wrap pt-0.5 border-t border-slate-100 dark:border-slate-800">
+                                      <strong>Working:</strong> {ans.answer_json?.working || ans.answer_text}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="whitespace-pre-wrap font-medium">
+                                  {ans.answer_text || <span className="italic text-slate-400">No answer submitted</span>}
+                                  {q.question_type === 'SHORT_ANSWER' && q.answer_config?.unit && ans.answer_text
+                                    ? ` ${q.answer_config.unit}`
+                                    : ''}
+                                </div>
+                              )}
+                              {Array.isArray(ans.attachments) && ans.attachments.length > 0 && (
+                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                  {ans.attachments.map((photo, pIdx) => (
+                                    <button
+                                      key={photo.path || pIdx}
+                                      type="button"
+                                      onClick={() =>
+                                        setLightboxState({
+                                          open: true,
+                                          photos: ans.attachments,
+                                          index: pIdx,
+                                        })
+                                      }
+                                      className="h-12 w-16 overflow-hidden rounded border border-slate-200 dark:border-slate-700 bg-slate-50 hover:ring-2 hover:ring-sky-400"
+                                      title={photo.original_name || `Photo ${pIdx + 1}`}
+                                    >
+                                      <img
+                                        src={photo.url || `/storage/${String(photo.path).replace(/^\/+/, '')}`}
+                                        alt={photo.original_name || `Photo ${pIdx + 1}`}
+                                        className="h-full w-full object-cover"
+                                      />
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                              {ans.grader_feedback && (
+                                <div className="mt-1 text-[11px] italic text-indigo-700 dark:text-indigo-300">
+                                  Grader note: {ans.grader_feedback}
+                                </div>
+                              )}
                             </TableCell>
 
                             <TableCell className="text-xs text-center font-mono font-bold">
-                              {ans.marks_obtained} / {q.marks}
+                              {isPending ? `— / ${q.marks}` : `${ans.marks_obtained} / ${q.marks}`}
                             </TableCell>
 
                             <TableCell className="text-xs text-center">
-                              {ans.is_correct ? (
+                              {isPending ? (
+                                <span className="text-amber-600 font-bold text-xs">
+                                  Pending
+                                </span>
+                              ) : ans.is_correct ? (
                                 <span className="text-emerald-600 font-bold text-xs flex items-center justify-center gap-0.5">
                                   <CheckCircleIcon sx={{ fontSize: 14 }} /> Correct
                                 </span>
@@ -713,6 +786,13 @@ export default function Scorecard({
           />
         )}
       </Box>
+
+      <PhotoEvidenceLightbox
+        open={lightboxState.open}
+        photos={lightboxState.photos}
+        initialIndex={lightboxState.index}
+        onClose={() => setLightboxState((s) => ({ ...s, open: false }))}
+      />
     </AsideLayout>
   );
 }

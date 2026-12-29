@@ -527,9 +527,22 @@ export default function AIFloatingDrawer({ initialPage }) {
         await streamTurn({ conversation: activeConversation, promptText: null, regenerate: true });
     }, [activeConversation, isStreaming, streamTurn]);
 
-    // Hide on /ai full page or when unauthenticated/disabled
+    // Hide on /ai full page, Test Take page, public Invitation page, or when unauthenticated/disabled
     const isOnAiPage = currentPath === '/ai' || currentPath.startsWith('/ai/');
-    if (!isAuthenticated || !aiConfig.enabled || isOnAiPage) {
+    const isOnTakeTestPage =
+        page?.component === 'Training/Employee/TakeTest' ||
+        /^\/training\/assignments\/\d+\/tests\/\d+\/take(\/|$)/.test(currentPath);
+    const isOnInvitationPage =
+        page?.component === 'Training/Sessions/Invitation' ||
+        /^\/training\/invitations\/[^/]+(\/|$)/.test(currentPath);
+
+    useEffect(() => {
+        if ((isOnTakeTestPage || isOnInvitationPage) && open) {
+            setOpen(false);
+        }
+    }, [isOnTakeTestPage, isOnInvitationPage, open]);
+
+    if (!isAuthenticated || !aiConfig.enabled || isOnAiPage || isOnTakeTestPage || isOnInvitationPage) {
         return null;
     }
 

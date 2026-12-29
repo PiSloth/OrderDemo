@@ -100,6 +100,7 @@ class TrainingMasterTest extends TestCase
             'training_id' => $training->id,
             'title' => 'Cash SOP Test',
             'passing_score' => 80.00,
+            'attempt_limit' => 3,
             'status' => 'active',
         ]);
 
@@ -172,8 +173,8 @@ class TrainingMasterTest extends TestCase
         $this->assertEquals(50.0, $res1['percentage']);
         $this->assertFalse($res1['passed']);
 
-        // Check that Session #2 was automatically provisioned as PENDING
-        $this->assertDatabaseHas('training_sessions', [
+        // Attempt 1 is NOT the last attempt (attempt_limit = 3), so no PENDING remedial session yet
+        $this->assertDatabaseMissing('training_sessions', [
             'training_id' => $training->id,
             'status' => 'PENDING',
         ]);
@@ -812,7 +813,15 @@ class TrainingMasterTest extends TestCase
         $this->actingAs($authorizedUser)->get(route('training.trainings.index'))->assertStatus(200);
 
         $authorizedUser->givePermissionTo('training.catalog.create');
-        $newCode = 'PERM-CREATED-' . uniqid();
+        $newCode = null;
+        for ($seq = 900; $seq <= 999; $seq++) {
+            $candidate = 'TRN-HR-' . str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
+            if (!Training::where('code', $candidate)->exists()) {
+                $newCode = $candidate;
+                break;
+            }
+        }
+        $this->assertNotNull($newCode);
         $this->actingAs($authorizedUser)->post(route('training.trainings.store'), [
             'code' => $newCode,
             'title' => 'Authorized New Course',
@@ -902,6 +911,7 @@ class TrainingMasterTest extends TestCase
         ]);
 
         $resp->assertRedirect();
+        $test->refresh();
 
         $question = TestQuestion::where('test_id', $test->id)->firstOrFail();
         $this->assertEquals('MULTI_SELECT', $question->question_type);
@@ -1336,5 +1346,2464 @@ class TrainingMasterTest extends TestCase
         // With 8 questions over 5 loads, the probability of all 5 being identical order is virtually 0 (1/(8!)^4)
         $uniqueOrders = collect($orders)->unique()->count();
         $this->assertGreaterThan(1, $uniqueOrders, 'Question cards must be presented in randomized order each time user takes the test');
+    }
+
+    public function test_training_catalog_index_filters_by_category_and_searches_by_title_or_code(): void
+    {
+        $permPos = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'HQ Branch']);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'HQ Location']);
+        $dept = Department::create(['name' => 'Catalog Filter Dept ' . uniqid()]);
+        $pos = OfficePosition::create(['name' => 'Catalog Filter Pos ' . uniqid()]);
+
+        $user = User::create([
+            'name' => 'Catalog Viewer',
+            'email' => 'catalog.viewer.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+        $user->givePermissionTo('training.catalog.view');
+
+        $token = uniqid('FLT');
+        $cat1 = TrainingCategory::create(['name' => "Safety Category {$token}"]);
+        $cat2 = TrainingCategory::create(['name' => "Quality Category {$token}"]);
+
+        $t1 = Training::create([
+            'code' => "SAF-{$token}-01",
+            'title' => "Fire Evacuation Drill {$token}",
+            'description' => "DESC_ONLY_TOKEN_{$token}",
+            'training_category_id' => $cat1->id,
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 80.00,
+            'status' => 'active',
+        ]);
+
+        $t2 = Training::create([
+            'code' => "QLT-{$token}-02",
+            'title' => "Gold Purity Inspection {$token}",
+            'description' => "Another description {$token}",
+            'training_category_id' => $cat2->id,
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 85.00,
+            'status' => 'active',
+        ]);
+
+        // 1. Filter by category_id returns only training in that category and preserves filters.category_id
+        $respCat = $this->actingAs($user)->get(route('training.trainings.index', [
+            'category_id' => $cat1->id,
+        ]));
+        $respCat->assertStatus(200);
+        $catProps = $respCat->original->getData()['page']['props'];
+        $catIds = collect($catProps['trainings']['data'])->pluck('id')->all();
+        $this->assertContains($t1->id, $catIds);
+        $this->assertNotContains($t2->id, $catIds);
+        $this->assertEquals((string) $cat1->id, (string) $catProps['filters']['category_id']);
+
+        // 2. Search by training name (title)
+        $respTitle = $this->actingAs($user)->get(route('training.trainings.index', [
+            'search' => "Fire Evacuation Drill {$token}",
+        ]));
+        $respTitle->assertStatus(200);
+        $titleIds = collect($respTitle->original->getData()['page']['props']['trainings']['data'])->pluck('id')->all();
+        $this->assertContains($t1->id, $titleIds);
+        $this->assertNotContains($t2->id, $titleIds);
+
+        // 3. Search by training code
+        $respCode = $this->actingAs($user)->get(route('training.trainings.index', [
+            'search' => "QLT-{$token}-02",
+        ]));
+        $respCode->assertStatus(200);
+        $codeIds = collect($respCode->original->getData()['page']['props']['trainings']['data'])->pluck('id')->all();
+        $this->assertContains($t2->id, $codeIds);
+        $this->assertNotContains($t1->id, $codeIds);
+
+        // 4. Search token that only exists in description must NOT match
+        $respDesc = $this->actingAs($user)->get(route('training.trainings.index', [
+            'search' => "DESC_ONLY_TOKEN_{$token}",
+        ]));
+        $respDesc->assertStatus(200);
+        $descIds = collect($respDesc->original->getData()['page']['props']['trainings']['data'])->pluck('id')->all();
+        $this->assertNotContains($t1->id, $descIds);
+        $this->assertCount(0, $descIds);
+    }
+
+    public function test_training_catalog_create_and_edit_detail_pages_and_permissions(): void
+    {
+        $permPos = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'HQ Branch']);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'HQ Location']);
+        $dept = Department::create(['name' => 'Detail Page Dept ' . uniqid()]);
+        $pos = OfficePosition::create(['name' => 'Detail Page Pos ' . uniqid()]);
+
+        $unauthorized = User::create([
+            'name' => 'No Perm User',
+            'email' => 'noperm.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+
+        $editor = User::create([
+            'name' => 'Catalog Editor',
+            'email' => 'editor.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+        $editor->givePermissionTo(['training.catalog.view', 'training.catalog.create', 'training.catalog.update', 'training.catalog.delete']);
+
+        $training = Training::create([
+            'code' => 'DTL-' . uniqid(),
+            'title' => 'Detail Sheet Training',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 80.00,
+            'status' => 'active',
+        ]);
+        TrainingScope::create([
+            'training_id' => $training->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+
+        // 1. Unauthorized user receives 403 on create & edit pages
+        $this->actingAs($unauthorized)->get(route('training.trainings.create'))->assertStatus(403);
+        $this->actingAs($unauthorized)->get(route('training.trainings.edit', $training))->assertStatus(403);
+
+        // 2. Authorized user sees create Inertia Form page with training = null
+        $createResp = $this->actingAs($editor)->get(route('training.trainings.create'));
+        $createResp->assertStatus(200);
+        $createPage = $createResp->original->getData()['page'];
+        $this->assertEquals('Training/Trainings/Form', $createPage['component']);
+        $this->assertNull($createPage['props']['training']);
+        $this->assertArrayHasKey('categories', $createPage['props']);
+        $this->assertArrayHasKey('departments', $createPage['props']);
+        $this->assertArrayHasKey('officePositions', $createPage['props']);
+        $this->assertArrayHasKey('allDocuments', $createPage['props']);
+
+        // 3. Authorized user sees edit Inertia Form page with loaded training, scopes, company_documents
+        $editResp = $this->actingAs($editor)->get(route('training.trainings.edit', $training));
+        $editResp->assertStatus(200);
+        $editPage = $editResp->original->getData()['page'];
+        $this->assertEquals('Training/Trainings/Form', $editPage['component']);
+        $this->assertEquals($training->id, $editPage['props']['training']['id']);
+        $this->assertCount(1, $editPage['props']['training']['scopes']);
+        $this->assertArrayHasKey('company_documents', $editPage['props']['training']);
+
+        // 4. Deleting redirects back to catalog index
+        $deleteResp = $this->actingAs($editor)->delete(route('training.trainings.destroy', $training));
+        $deleteResp->assertRedirect(route('training.trainings.index'));
+    }
+
+    public function test_training_code_format_and_uniqueness_restriction(): void
+    {
+        $permPos = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'HQ Branch']);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'HQ Location']);
+        $dept = Department::create(['name' => 'Code Rule Dept ' . uniqid()]);
+        $pos = OfficePosition::create(['name' => 'Code Rule Pos ' . uniqid()]);
+
+        $user = User::create([
+            'name' => 'Code Rule Admin',
+            'email' => 'coderule.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+        $user->givePermissionTo(['training.catalog.create', 'training.catalog.update']);
+
+        $basePayload = [
+            'title' => 'Format Validation Course',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 80,
+            'status' => 'active',
+        ];
+
+        $invalidCodes = ['TR-IT-001', 'TRN-IT-1', 'TRN-IT-000', 'TRN-12-001', 'trn-zz-999', 'INVALID'];
+        foreach ($invalidCodes as $badCode) {
+            $resp = $this->actingAs($user)->post(route('training.trainings.store'), array_merge($basePayload, [
+                'code' => $badCode,
+            ]));
+            $resp->assertSessionHasErrors('code');
+            $this->assertDatabaseMissing('trainings', ['code' => $badCode]);
+        }
+
+        // Valid unique code succeeds
+        $createResp = $this->actingAs($user)->post(route('training.trainings.store'), array_merge($basePayload, [
+            'code' => 'TRN-QA-901',
+        ]));
+        $createResp->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('trainings', ['code' => 'TRN-QA-901']);
+        $created = Training::where('code', 'TRN-QA-901')->firstOrFail();
+
+        // Duplicate sequence fails
+        $dupResp = $this->actingAs($user)->post(route('training.trainings.store'), array_merge($basePayload, [
+            'code' => 'TRN-QA-901',
+        ]));
+        $dupResp->assertSessionHasErrors('code');
+
+        // Update with invalid code fails
+        $badUpdate = $this->actingAs($user)->put(route('training.trainings.update', $created), array_merge($basePayload, [
+            'code' => 'BAD-CODE',
+        ]));
+        $badUpdate->assertSessionHasErrors('code');
+        $this->assertEquals('TRN-QA-901', $created->fresh()->code);
+
+        // Update keeping its own code succeeds
+        $sameUpdate = $this->actingAs($user)->put(route('training.trainings.update', $created), array_merge($basePayload, [
+            'code' => 'TRN-QA-901',
+            'title' => 'Updated Same Code',
+        ]));
+        $sameUpdate->assertSessionHasNoErrors();
+        $this->assertEquals('Updated Same Code', $created->fresh()->title);
+
+        // Update renaming to another valid unique code succeeds
+        $renameUpdate = $this->actingAs($user)->put(route('training.trainings.update', $created), array_merge($basePayload, [
+            'code' => 'TRN-QA-902',
+        ]));
+        $renameUpdate->assertSessionHasNoErrors();
+        $this->assertEquals('TRN-QA-902', $created->fresh()->code);
+    }
+
+    public function test_training_catalog_detail_page_view_only_vs_create_or_update_permissions(): void
+    {
+        $permPos = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'HQ Branch']);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'HQ Location']);
+        $dept = Department::create(['name' => 'Perm Detail Dept ' . uniqid()]);
+        $pos = OfficePosition::create(['name' => 'Perm Detail Pos ' . uniqid()]);
+
+        $makeUser = function (string $prefix) use ($permPos, $branch, $location, $dept, $pos) {
+            return User::create([
+                'name' => $prefix . ' User',
+                'email' => strtolower($prefix) . '.' . uniqid() . '@example.com',
+                'password' => bcrypt('password'),
+                'position_id' => $permPos->id,
+                'branch_id' => $branch->id,
+                'location_id' => $location->id,
+                'department_id' => $dept->id,
+                'office_position_id' => $pos->id,
+            ]);
+        };
+
+        $training = Training::create([
+            'code' => 'TRN-PM-951',
+            'title' => 'Permission Detail Course',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 80.00,
+            'status' => 'active',
+        ]);
+
+        $updatePayload = [
+            'code' => 'TRN-PM-951',
+            'title' => 'Updated Permission Course',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 85,
+            'status' => 'active',
+        ];
+
+        // 1. No permissions -> 403 on edit GET & update PUT
+        $noPerm = $makeUser('NoPerm');
+        $this->actingAs($noPerm)->get(route('training.trainings.edit', $training))->assertStatus(403);
+        $this->actingAs($noPerm)->put(route('training.trainings.update', $training), $updatePayload)->assertStatus(403);
+
+        // 2. View-only -> 200 on edit GET (read-only flags), 403 on update PUT & store POST
+        $viewOnly = $makeUser('ViewOnly');
+        $viewOnly->givePermissionTo('training.catalog.view');
+        $viewResp = $this->actingAs($viewOnly)->get(route('training.trainings.edit', $training));
+        $viewResp->assertStatus(200);
+        $viewPerms = $viewResp->original->getData()['page']['props']['permissions'];
+        $this->assertTrue($viewPerms['can_view']);
+        $this->assertFalse($viewPerms['can_create']);
+        $this->assertFalse($viewPerms['can_update']);
+
+        $this->actingAs($viewOnly)->put(route('training.trainings.update', $training), $updatePayload)->assertStatus(403);
+        $this->actingAs($viewOnly)->post(route('training.trainings.store'), array_merge($updatePayload, [
+            'code' => 'TRN-PM-952',
+        ]))->assertStatus(403);
+
+        // 3. Create-only -> 200 on edit GET (can_create true) & PUT update allowed
+        $createOnly = $makeUser('CreateOnly');
+        $createOnly->givePermissionTo('training.catalog.create');
+        $createEditResp = $this->actingAs($createOnly)->get(route('training.trainings.edit', $training));
+        $createEditResp->assertStatus(200);
+        $this->assertTrue($createEditResp->original->getData()['page']['props']['permissions']['can_create']);
+
+        $this->actingAs($createOnly)->put(route('training.trainings.update', $training), $updatePayload)->assertRedirect();
+        $this->assertEquals('Updated Permission Course', $training->fresh()->title);
+
+        // 4. Update-only -> 200 on edit GET (can_update true) & PUT update allowed
+        $updateOnly = $makeUser('UpdateOnly');
+        $updateOnly->givePermissionTo('training.catalog.update');
+        $updateEditResp = $this->actingAs($updateOnly)->get(route('training.trainings.edit', $training));
+        $updateEditResp->assertStatus(200);
+        $this->assertTrue($updateEditResp->original->getData()['page']['props']['permissions']['can_update']);
+
+        $this->actingAs($updateOnly)->put(route('training.trainings.update', $training), array_merge($updatePayload, [
+            'title' => 'Updated By UpdateOnly',
+        ]))->assertRedirect();
+        $this->assertEquals('Updated By UpdateOnly', $training->fresh()->title);
+    }
+
+    public function test_catalog_graders_sections_new_question_types_and_manual_grading(): void
+    {
+        $permPos = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'HQ Branch']);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'HQ Location']);
+        $dept = Department::firstOrCreate(['name' => 'Gold Retail ' . uniqid()]);
+        $pos = OfficePosition::firstOrCreate(['name' => 'Sales Staff ' . uniqid()]);
+
+        $makeUser = fn(string $label) => User::create([
+            'name' => $label,
+            'email' => strtolower(preg_replace('/\s+/', '.', $label)) . '.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+
+        $admin = $makeUser('Catalog Admin');
+        $admin->givePermissionTo(['training.catalog.view', 'training.catalog.create', 'training.catalog.update']);
+
+        // Assigned grader has NO Spatie training permissions at all
+        $assignedGrader = $makeUser('Senior Grader');
+        $employee = $makeUser('Sales Trainee');
+
+        // 1. Create catalog with grader_ids
+        $this->actingAs($admin)->post(route('training.trainings.store'), [
+            'code' => 'TRN-GRD-901',
+            'title' => 'Gold Shop 7-Day Exam',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 70,
+            'status' => 'active',
+            'grader_ids' => [$assignedGrader->id],
+        ])->assertRedirect();
+
+        $training = Training::where('code', 'TRN-GRD-901')->firstOrFail();
+        $this->assertTrue($training->isGrader($assignedGrader));
+        $this->assertFalse($training->isGrader($admin));
+
+        $test = Test::create([
+            'training_id' => $training->id,
+            'title' => 'Gold Shop Final Exam',
+            'passing_score' => 70,
+            'attempt_limit' => 2,
+            'status' => 'active',
+        ]);
+
+        // 2. Save builder with time_limit_minutes, sections, and all 6 question types
+        $this->actingAs($admin)->put(route('training.tests.save-builder', $test), [
+            'title' => 'Gold Shop Final Exam',
+            'description' => 'Comprehensive 3-part assessment',
+            'passing_score' => 70,
+            'attempt_limit' => 2,
+            'time_limit_minutes' => 45,
+            'status' => 'active',
+            'sections' => [
+                ['id' => null, 'client_key' => 'sec-a', 'title' => 'အပိုင်း (၁) - ရွေးချယ်ရန်', 'description' => 'Part 1'],
+                ['id' => null, 'client_key' => 'sec-b', 'title' => 'အပိုင်း (၂) - တွက်ချက်မှုနှင့် အဖြေရှည်', 'description' => 'Part 2'],
+            ],
+            'questions' => [
+                [
+                    'section_key' => 'sec-a',
+                    'question' => 'MCQ Q1',
+                    'question_type' => 'MULTIPLE_CHOICE',
+                    'marks' => 10,
+                    'options' => [
+                        ['answer' => 'Right', 'is_correct' => true],
+                        ['answer' => 'Wrong', 'is_correct' => false],
+                    ],
+                ],
+                [
+                    'section_key' => 'sec-a',
+                    'question' => 'Multi Q2',
+                    'question_type' => 'MULTI_SELECT',
+                    'marks' => 10,
+                    'options' => [
+                        ['answer' => 'A', 'is_correct' => true],
+                        ['answer' => 'B', 'is_correct' => true],
+                        ['answer' => 'C', 'is_correct' => false],
+                    ],
+                ],
+                [
+                    'section_key' => 'sec-a',
+                    'question' => 'TF Q3',
+                    'question_type' => 'TRUE_FALSE',
+                    'marks' => 10,
+                    'options' => [
+                        ['answer' => 'True', 'is_correct' => true],
+                        ['answer' => 'False', 'is_correct' => false],
+                    ],
+                ],
+                [
+                    'section_key' => 'sec-a',
+                    'question' => 'Short Answer Price',
+                    'question_type' => 'SHORT_ANSWER',
+                    'marks' => 20,
+                    'answer_config' => [
+                        'input_type' => 'number',
+                        'unit' => 'ကျပ်',
+                        'auto_grade' => true,
+                        'accepted_answers' => ['4500000'],
+                    ],
+                    'reference_answer' => 'Secret rubric 4500000',
+                ],
+                [
+                    'section_key' => 'sec-b',
+                    'question' => 'Gold calculation blanks with working',
+                    'question_type' => 'FILL_IN_BLANKS',
+                    'marks' => 25,
+                    'answer_config' => [
+                        'blanks' => [
+                            ['key' => 'b1', 'label' => '၁၆ ပဲရည် ဈေး', 'input_type' => 'number', 'unit' => 'ကျပ်', 'expected_answer' => '4500000'],
+                            ['key' => 'b2', 'label' => 'စုစုပေါင်း', 'input_type' => 'number', 'unit' => 'ကျပ်', 'expected_answer' => '9000000'],
+                        ],
+                        'require_working' => true,
+                        'auto_grade' => true, // Must be forced false server-side because require_working=true
+                    ],
+                    'reference_answer' => 'Secret formula steps',
+                ],
+                [
+                    'section_key' => 'sec-b',
+                    'question' => 'Explain customer greeting SOP',
+                    'question_type' => 'LONG_ANSWER',
+                    'marks' => 25,
+                    'answer_config' => ['placeholder' => 'Explain in detail'],
+                    'reference_answer' => 'Secret SOP model answer',
+                ],
+            ],
+        ])->assertRedirect();
+
+        $test->refresh();
+        $this->assertEquals(45, $test->time_limit_minutes);
+        $this->assertCount(2, $test->sections);
+        $this->assertCount(6, $test->questions);
+
+        $shortQ = $test->questions->firstWhere('question_type', 'SHORT_ANSWER');
+        $fillQ = $test->questions->firstWhere('question_type', 'FILL_IN_BLANKS');
+        $longQ = $test->questions->firstWhere('question_type', 'LONG_ANSWER');
+        $mcqQ = $test->questions->firstWhere('question_type', 'MULTIPLE_CHOICE');
+        $msQ = $test->questions->firstWhere('question_type', 'MULTI_SELECT');
+        $tfQ = $test->questions->firstWhere('question_type', 'TRUE_FALSE');
+
+        $this->assertFalse((bool) $shortQ->requires_manual_grading);
+        $this->assertTrue((bool) $fillQ->requires_manual_grading);
+        $this->assertFalse((bool) ($fillQ->answer_config['auto_grade'] ?? true));
+        $this->assertTrue((bool) $longQ->requires_manual_grading);
+
+        $assignment = TrainingAssignment::create([
+            'training_id' => $training->id,
+            'user_id' => $employee->id,
+            'assignment_type' => 'TEST_ONLY',
+            'status' => 'PENDING',
+        ]);
+
+        // 3. takeTest strips secret answer keys & preserves section order
+        $takeResp = $this->actingAs($employee)->get(route('training.employee.take-test', [
+            'assignment' => $assignment->id,
+            'test' => $test->id,
+        ]));
+        $takeResp->assertStatus(200);
+        $pageQuestions = collect($takeResp->original->getData()['page']['props']['test']['questions']);
+        $pageSections = collect($takeResp->original->getData()['page']['props']['test']['sections']);
+        $secAId = $pageSections->firstWhere('title', 'အပိုင်း (၁) - ရွေးချယ်ရန်')['id'];
+        $secBId = $pageSections->firstWhere('title', 'အပိုင်း (၂) - တွက်ချက်မှုနှင့် အဖြေရှည်')['id'];
+
+        $this->assertEquals(
+            [$secAId, $secAId, $secAId, $secAId, $secBId, $secBId],
+            $pageQuestions->map(fn($q) => $q['pivot']['test_section_id'])->values()->all()
+        );
+        foreach ($pageQuestions as $pq) {
+            $this->assertNull($pq['reference_answer']);
+            if (is_array($pq['answer_config'] ?? null)) {
+                $this->assertArrayNotHasKey('accepted_answers', $pq['answer_config']);
+                foreach (($pq['answer_config']['blanks'] ?? []) as $blank) {
+                    $this->assertArrayNotHasKey('expected_answer', $blank);
+                }
+            }
+        }
+
+        // 4. Submit mixed attempt -> PENDING_GRADING, assignment stays IN_PROGRESS
+        $evalService = app(TestEvaluationService::class);
+        $attempt = $evalService->startAttempt($test, $employee, $assignment);
+        $subResult = $evalService->submitAttempt($attempt, [
+            $mcqQ->id => $mcqQ->options()->where('is_correct', true)->first()->id,
+            $msQ->id => $msQ->options()->where('is_correct', true)->pluck('id')->all(),
+            $tfQ->id => $tfQ->options()->where('is_correct', true)->first()->id,
+            $shortQ->id => '4,500,000', // numeric with commas matches 4500000
+            $fillQ->id => [
+                'values' => ['b1' => '4500000', 'b2' => '9000000'],
+                'working' => '2 x 4,500,000 = 9,000,000',
+            ],
+            $longQ->id => 'Greet warmly with smile and assist customer.',
+        ]);
+
+        $this->assertTrue($subResult['pending_grading']);
+        $this->assertEquals('PENDING_GRADING', $subResult['attempt']->result);
+        $this->assertEquals('PENDING', $subResult['attempt']->grading_status);
+        $this->assertEquals(50.0, (float) $subResult['total_score']); // 10+10+10+20 auto-graded
+        $this->assertEquals('IN_PROGRESS', $assignment->fresh()->status);
+
+        $fillAnswer = $attempt->answers()->where('test_question_id', $fillQ->id)->firstOrFail();
+        $longAnswer = $attempt->answers()->where('test_question_id', $longQ->id)->firstOrFail();
+        $this->assertEquals('PENDING', $fillAnswer->grading_status);
+        $this->assertEquals('PENDING', $longAnswer->grading_status);
+
+        // 5. Admin WITH training.catalog.update permission but NOT assigned as grader MUST get 403
+        $this->actingAs($admin)->get(route('training.attempts.grade', $attempt))->assertStatus(403);
+        $this->actingAs($admin)->post(route('training.attempts.grade.save', $attempt), [
+            'grades' => [
+                ['answer_id' => $fillAnswer->id, 'marks_obtained' => 25, 'feedback' => 'Good'],
+                ['answer_id' => $longAnswer->id, 'marks_obtained' => 20, 'feedback' => 'Clear'],
+            ],
+        ])->assertStatus(403);
+
+        // 6. Assigned grader (with NO training Spatie permissions) CAN view queue, sheet, and finalize grade
+        $queueResp = $this->actingAs($assignedGrader)->get(route('training.grading.index'));
+        $queueResp->assertStatus(200);
+        $queueData = $queueResp->original->getData()['page']['props']['attempts']['data'];
+        $this->assertCount(1, $queueData);
+        $this->assertEquals($attempt->id, $queueData[0]['id']);
+
+        $this->actingAs($assignedGrader)->get(route('training.attempts.grade', $attempt))->assertStatus(200);
+        $this->actingAs($assignedGrader)->post(route('training.attempts.grade.save', $attempt), [
+            'grades' => [
+                ['answer_id' => $fillAnswer->id, 'marks_obtained' => 25, 'feedback' => 'Exact calculation'],
+                ['answer_id' => $longAnswer->id, 'marks_obtained' => 20, 'feedback' => 'Well explained'],
+            ],
+            'grader_notes' => 'Strong overall performance.',
+        ])->assertRedirect();
+
+        $attempt->refresh();
+        $this->assertEquals('PASSED', $attempt->result);
+        $this->assertEquals('COMPLETED', $attempt->grading_status);
+        $this->assertEquals(95.0, (float) $attempt->score);
+        $this->assertEquals(95.0, (float) $attempt->percentage);
+        $this->assertEquals($assignedGrader->id, $attempt->graded_by);
+        $this->assertEquals('COMPLETED', $assignment->fresh()->status);
+    }
+
+    public function test_auto_graded_short_answer_and_fill_in_blanks(): void
+    {
+        $permPos = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'HQ Branch']);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'HQ Location']);
+        $dept = Department::firstOrCreate(['name' => 'Ops Auto ' . uniqid()]);
+        $pos = OfficePosition::firstOrCreate(['name' => 'Clerk ' . uniqid()]);
+
+        $user = User::create([
+            'name' => 'Auto Grader Trainee',
+            'email' => 'autograde.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+        $user->givePermissionTo('training.catalog.update');
+
+        $training = Training::create([
+            'code' => 'TRN-AG-902',
+            'title' => 'Auto Graded Written Test',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 75,
+            'status' => 'active',
+        ]);
+
+        $test = Test::create([
+            'training_id' => $training->id,
+            'title' => 'Auto Graded Exam',
+            'passing_score' => 75,
+            'attempt_limit' => 2,
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($user)->put(route('training.tests.save-builder', $test), [
+            'title' => 'Auto Graded Exam',
+            'passing_score' => 75,
+            'attempt_limit' => 2,
+            'status' => 'active',
+            'questions' => [
+                [
+                    'question' => 'Today gold price',
+                    'question_type' => 'SHORT_ANSWER',
+                    'marks' => 40,
+                    'answer_config' => [
+                        'input_type' => 'number',
+                        'unit' => 'ကျပ်',
+                        'auto_grade' => true,
+                        'accepted_answers' => ['4500000'],
+                    ],
+                ],
+                [
+                    'question' => 'Fill two blanks',
+                    'question_type' => 'FILL_IN_BLANKS',
+                    'marks' => 60,
+                    'answer_config' => [
+                        'blanks' => [
+                            ['key' => 'k1', 'label' => '16 Pae', 'input_type' => 'number', 'expected_answer' => '16'],
+                            ['key' => 'k2', 'label' => '15 Pae', 'input_type' => 'number', 'expected_answer' => '15'],
+                        ],
+                        'require_working' => false,
+                        'auto_grade' => true,
+                    ],
+                ],
+            ],
+        ])->assertRedirect();
+
+        $shortQ = $test->fresh('questions')->questions->firstWhere('question_type', 'SHORT_ANSWER');
+        $fillQ = $test->fresh('questions')->questions->firstWhere('question_type', 'FILL_IN_BLANKS');
+
+        $assignment = TrainingAssignment::create([
+            'training_id' => $training->id,
+            'user_id' => $user->id,
+            'assignment_type' => 'TEST_ONLY',
+            'status' => 'PENDING',
+        ]);
+
+        $evalService = app(TestEvaluationService::class);
+        $attempt = $evalService->startAttempt($test, $user, $assignment);
+        $res = $evalService->submitAttempt($attempt, [
+            $shortQ->id => '4,500,000.0',
+            $fillQ->id => ['values' => ['k1' => '16', 'k2' => '14']], // 1 of 2 blanks -> 30/60
+        ]);
+
+        $this->assertFalse($res['pending_grading']);
+        $this->assertEquals(70.0, (float) $res['total_score']); // 40 + 30
+        $this->assertEquals('FAILED', $res['attempt']->result);
+        $this->assertEquals('COMPLETED', $res['attempt']->grading_status);
+    }
+
+    public function test_photo_evidence_toggle_upload_verification_and_grading(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+
+        $permPos = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'HQ Branch']);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'HQ Location']);
+        $dept = Department::firstOrCreate(['name' => 'Photo Test ' . uniqid()]);
+        $pos = OfficePosition::firstOrCreate(['name' => 'Retail ' . uniqid()]);
+
+        $makeUser = fn(string $label) => User::create([
+            'name' => $label,
+            'email' => strtolower(preg_replace('/\s+/', '.', $label)) . '.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+
+        $admin = $makeUser('Photo Admin');
+        $admin->givePermissionTo(['training.catalog.view', 'training.catalog.create', 'training.catalog.update']);
+        $grader = $makeUser('Photo Grader');
+        $employee = $makeUser('Photo Employee');
+        $otherUser = $makeUser('Other Employee');
+
+        $training = Training::create([
+            'code' => 'TRN-PH-903',
+            'title' => 'Photo Evidence Assessment',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 70,
+            'status' => 'active',
+        ]);
+        $training->graders()->sync([$grader->id]);
+
+        $test = Test::create([
+            'training_id' => $training->id,
+            'title' => 'Photo Evidence Exam',
+            'passing_score' => 70,
+            'attempt_limit' => 2,
+            'status' => 'active',
+        ]);
+
+        // 1. Save builder with allow_photo_upload toggle on FILL_IN_BLANKS & LONG_ANSWER
+        $this->actingAs($admin)->put(route('training.tests.save-builder', $test), [
+            'title' => 'Photo Evidence Exam',
+            'passing_score' => 70,
+            'attempt_limit' => 2,
+            'status' => 'active',
+            'questions' => [
+                [
+                    'question' => 'Calculate gold price & upload paper working',
+                    'question_type' => 'FILL_IN_BLANKS',
+                    'marks' => 50,
+                    'answer_config' => [
+                        'blanks' => [
+                            ['key' => 'b1', 'label' => 'Total', 'input_type' => 'number', 'expected_answer' => '500000'],
+                        ],
+                        'require_working' => false,
+                        'auto_grade' => true, // Must be forced false because allow_photo_upload = true
+                        'allow_photo_upload' => true,
+                        'require_photo_upload' => true,
+                        'max_photos' => 3,
+                    ],
+                ],
+                [
+                    'question' => 'Explain display tray check with optional photo',
+                    'question_type' => 'LONG_ANSWER',
+                    'marks' => 50,
+                    'answer_config' => [
+                        'allow_photo_upload' => true,
+                        'require_photo_upload' => false,
+                        'max_photos' => 2,
+                    ],
+                ],
+            ],
+        ])->assertRedirect();
+
+        $fillQ = $test->fresh('questions')->questions->firstWhere('question_type', 'FILL_IN_BLANKS');
+        $longQ = $test->fresh('questions')->questions->firstWhere('question_type', 'LONG_ANSWER');
+        $this->assertTrue((bool) $fillQ->requires_manual_grading);
+        $this->assertFalse((bool) ($fillQ->answer_config['auto_grade'] ?? true));
+        $this->assertTrue((bool) ($fillQ->answer_config['allow_photo_upload'] ?? false));
+        $this->assertTrue((bool) ($fillQ->answer_config['require_photo_upload'] ?? false));
+        $this->assertEquals(3, (int) ($fillQ->answer_config['max_photos'] ?? 0));
+
+        $assignment = TrainingAssignment::create([
+            'training_id' => $training->id,
+            'user_id' => $employee->id,
+            'assignment_type' => 'TEST_ONLY',
+            'status' => 'PENDING',
+        ]);
+
+        // 2. Other user gets 403 uploading on employee's assignment
+        $this->actingAs($otherUser)->postJson(
+            route('training.employee.upload-evidence', ['assignment' => $assignment->id, 'test' => $test->id]),
+            [
+                'photo' => \Illuminate\Http\UploadedFile::fake()->image('hack.jpg', 800, 600),
+                'question_id' => $fillQ->id,
+            ]
+        )->assertStatus(403);
+
+        // 3. Employee uploads a real image -> stored on public disk under scoped prefix
+        $uploadResp = $this->actingAs($employee)->postJson(
+            route('training.employee.upload-evidence', ['assignment' => $assignment->id, 'test' => $test->id]),
+            [
+                'photo' => \Illuminate\Http\UploadedFile::fake()->image('working.jpg', 2000, 1500),
+                'question_id' => $fillQ->id,
+            ]
+        );
+        $uploadResp->assertStatus(201);
+        $uploadedMeta = $uploadResp->json();
+        $expectedPrefix = "training-test-evidence/a{$assignment->id}/u{$employee->id}/";
+        $this->assertStringStartsWith($expectedPrefix, $uploadedMeta['path']);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($uploadedMeta['path']);
+
+        // 4. Submit with valid photo + spoofed foreign path -> spoofed path must be stripped
+        $spoofed = [
+            'path' => "training-test-evidence/a{$assignment->id}/u{$otherUser->id}/spoof.jpg",
+            'url' => "/storage/training-test-evidence/a{$assignment->id}/u{$otherUser->id}/spoof.jpg",
+            'original_name' => 'spoof.jpg',
+        ];
+        $evalService = app(TestEvaluationService::class);
+        $attempt = $evalService->startAttempt($test, $employee, $assignment);
+        $result = $evalService->submitAttempt($attempt, [
+            $fillQ->id => [
+                'values' => ['b1' => '500000'],
+                'working' => '',
+                'attachments' => [$uploadedMeta, $spoofed],
+            ],
+            $longQ->id => [
+                'text' => 'Checked tag, count, and weight.',
+                'attachments' => [],
+            ],
+        ]);
+
+        $this->assertTrue($result['pending_grading']);
+        $fillAns = $attempt->answers()->where('test_question_id', $fillQ->id)->firstOrFail();
+        $this->assertCount(1, $fillAns->attachments);
+        $this->assertEquals($uploadedMeta['path'], $fillAns->attachments[0]['path']);
+
+        // 5. Assigned grader sees attachments on grading sheet & finalizes grade -> PASSED + COMPLETED
+        $gradeView = $this->actingAs($grader)->get(route('training.attempts.grade', $attempt));
+        $gradeView->assertStatus(200);
+        $gradeAnswers = collect($gradeView->original->getData()['page']['props']['attempt']['answers']);
+        $this->assertCount(1, $gradeAnswers->firstWhere('test_question_id', $fillQ->id)['attachments']);
+
+        $longAns = $attempt->answers()->where('test_question_id', $longQ->id)->firstOrFail();
+        $this->actingAs($grader)->post(route('training.attempts.grade.save', $attempt), [
+            'grades' => [
+                ['answer_id' => $fillAns->id, 'marks_obtained' => 45, 'feedback' => 'Clear working photo'],
+                ['answer_id' => $longAns->id, 'marks_obtained' => 40, 'feedback' => 'Good SOP'],
+            ],
+        ])->assertRedirect();
+
+        $this->assertEquals('PASSED', $attempt->fresh()->result);
+        $this->assertEquals('COMPLETED', $assignment->fresh()->status);
+
+        // 6. Delete endpoint rejects other user (403) and lets owner delete
+        $this->actingAs($otherUser)->deleteJson(
+            route('training.employee.delete-evidence', ['assignment' => $assignment->id, 'test' => $test->id]),
+            ['path' => $uploadedMeta['path']]
+        )->assertStatus(403);
+
+        $this->actingAs($employee)->deleteJson(
+            route('training.employee.delete-evidence', ['assignment' => $assignment->id, 'test' => $test->id]),
+            ['path' => $uploadedMeta['path']]
+        )->assertStatus(200)->assertJson(['deleted' => true]);
+
+        \Illuminate\Support\Facades\Storage::disk('public')->assertMissing($uploadedMeta['path']);
+    }
+
+    public function test_required_min_length_and_anti_placeholder_validation_on_submit(): void
+    {
+        $permPos = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'HQ Branch']);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'HQ Location']);
+        $dept = Department::firstOrCreate(['name' => 'Validation Test ' . uniqid()]);
+        $pos = OfficePosition::firstOrCreate(['name' => 'Sales ' . uniqid()]);
+
+        $makeUser = fn(string $label) => User::create([
+            'name' => $label,
+            'email' => strtolower(preg_replace('/\s+/', '.', $label)) . '.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+
+        $admin = $makeUser('Rule Admin');
+        $admin->givePermissionTo(['training.catalog.view', 'training.catalog.create', 'training.catalog.update']);
+        $employee = $makeUser('Rule Employee');
+
+        $training = Training::create([
+            'code' => 'TRN-VL-' . rand(100, 999),
+            'title' => 'Required & Min Length Assessment',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 70,
+            'status' => 'active',
+        ]);
+
+        $test = Test::create([
+            'training_id' => $training->id,
+            'title' => 'Validation Rules Exam',
+            'passing_score' => 70,
+            'attempt_limit' => 5,
+            'status' => 'active',
+        ]);
+
+        // 1. Save builder with required, min_length, per-blank rules, working rules & a legacy omitted question
+        $this->actingAs($admin)->put(route('training.tests.save-builder', $test), [
+            'title' => 'Validation Rules Exam',
+            'passing_score' => 70,
+            'attempt_limit' => 5,
+            'status' => 'active',
+            'questions' => [
+                [
+                    'question' => 'Short required min 5',
+                    'question_type' => 'SHORT_ANSWER',
+                    'marks' => 25,
+                    'answer_config' => [
+                        'input_type' => 'text',
+                        'is_required' => true,
+                        'min_length' => 5,
+                    ],
+                ],
+                [
+                    'question' => 'Fill blanks with required working',
+                    'question_type' => 'FILL_IN_BLANKS',
+                    'marks' => 40,
+                    'answer_config' => [
+                        'blanks' => [
+                            ['key' => 'b1', 'label' => 'Rate', 'input_type' => 'number', 'is_required' => true, 'min_length' => 2],
+                            ['key' => 'b2', 'label' => 'Optional Note', 'input_type' => 'text', 'is_required' => false, 'min_length' => 0],
+                        ],
+                        'require_working' => true,
+                        'working_required' => true,
+                        'working_min_length' => 8,
+                    ],
+                ],
+                [
+                    'question' => 'Long answer min 10',
+                    'question_type' => 'LONG_ANSWER',
+                    'marks' => 25,
+                    'answer_config' => [
+                        'is_required' => true,
+                        'min_length' => 10,
+                    ],
+                ],
+                [
+                    'question' => 'Legacy optional omitted config',
+                    'question_type' => 'SHORT_ANSWER',
+                    'marks' => 10,
+                    'answer_config' => [
+                        'input_type' => 'text',
+                    ],
+                ],
+            ],
+        ])->assertRedirect();
+
+        $questions = $test->fresh('questions')->questions->values();
+        $shortQ = $questions->firstWhere('question', 'Short required min 5');
+        $fillQ = $questions->firstWhere('question', 'Fill blanks with required working');
+        $longQ = $questions->firstWhere('question', 'Long answer min 10');
+        $legacyQ = $questions->firstWhere('question', 'Legacy optional omitted config');
+
+        // Verify persisted normalization & backward-compatible defaults
+        $this->assertTrue((bool) $shortQ->answer_config['is_required']);
+        $this->assertEquals(5, (int) $shortQ->answer_config['min_length']);
+        $this->assertTrue((bool) $fillQ->answer_config['blanks'][0]['is_required']);
+        $this->assertEquals(2, (int) $fillQ->answer_config['blanks'][0]['min_length']);
+        $this->assertFalse((bool) $fillQ->answer_config['blanks'][1]['is_required']);
+        $this->assertTrue((bool) $fillQ->answer_config['working_required']);
+        $this->assertEquals(8, (int) $fillQ->answer_config['working_min_length']);
+        $this->assertTrue((bool) $longQ->answer_config['is_required']);
+        $this->assertEquals(10, (int) $longQ->answer_config['min_length']);
+        $this->assertFalse((bool) $legacyQ->answer_config['is_required']);
+        $this->assertEquals(0, (int) $legacyQ->answer_config['min_length']);
+
+        $assignment = TrainingAssignment::create([
+            'training_id' => $training->id,
+            'user_id' => $employee->id,
+            'assignment_type' => 'TEST_ONLY',
+            'status' => 'PENDING',
+        ]);
+
+        $submitUrl = route('training.employee.submit-test', [
+            'assignment' => $assignment->id,
+            'test' => $test->id,
+        ]);
+
+        // 2. Reject "-" placeholder on required SHORT_ANSWER
+        $this->actingAs($employee)->post($submitUrl, [
+            'answers' => [
+                $shortQ->id => '-',
+                $fillQ->id => ['values' => ['b1' => '50'], 'working' => '50 * 2 = 100'],
+                $longQ->id => 'Valid detailed answer here',
+            ],
+        ])->assertSessionHasErrors('answers');
+
+        // 3. Reject "---" / "..." on required working textarea
+        $this->actingAs($employee)->post($submitUrl, [
+            'answers' => [
+                $shortQ->id => 'Gold24K',
+                $fillQ->id => ['values' => ['b1' => '50'], 'working' => '--- ...'],
+                $longQ->id => 'Valid detailed answer here',
+            ],
+        ])->assertSessionHasErrors('answers');
+
+        // 4. Reject skipped required blank b1
+        $this->actingAs($employee)->post($submitUrl, [
+            'answers' => [
+                $shortQ->id => 'Gold24K',
+                $fillQ->id => ['values' => ['b1' => ''], 'working' => '50 * 2 = 100'],
+                $longQ->id => 'Valid detailed answer here',
+            ],
+        ])->assertSessionHasErrors('answers');
+
+        // 5. Reject too-short LONG_ANSWER (meaningful count < 10 even with spaces/dashes)
+        $this->actingAs($employee)->post($submitUrl, [
+            'answers' => [
+                $shortQ->id => 'Gold24K',
+                $fillQ->id => ['values' => ['b1' => '50'], 'working' => '50 * 2 = 100'],
+                $longQ->id => 'abc - def', // only 6 meaningful chars
+            ],
+        ])->assertSessionHasErrors('answers');
+
+        // No attempt should have been created by any rejected submission
+        $this->assertEquals(0, TestAttempt::where('training_assignment_id', $assignment->id)->count());
+
+        // 6. Accept valid answers (even with legacy optional question omitted)
+        $this->actingAs($employee)->post($submitUrl, [
+            'answers' => [
+                $shortQ->id => 'Gold24K',
+                $fillQ->id => ['values' => ['b1' => '50'], 'working' => '50 * 2 = 100'],
+                $longQ->id => 'Check weight and voucher carefully.',
+            ],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertEquals(1, TestAttempt::where('training_assignment_id', $assignment->id)->count());
+
+        // 7. Timer auto_submitted=true bypasses strict required/min-length blocking
+        $this->actingAs($employee)->post($submitUrl, [
+            'auto_submitted' => true,
+            'answers' => [
+                $shortQ->id => '-',
+                $fillQ->id => ['values' => ['b1' => ''], 'working' => ''],
+                $longQ->id => '',
+            ],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertEquals(2, TestAttempt::where('training_assignment_id', $assignment->id)->count());
+    }
+
+    public function test_grading_attempt_blocks_saving_when_pending_questions_are_left_unmarked(): void
+    {
+        $permPos = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'HQ Branch']);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'HQ Location']);
+        $dept = Department::firstOrCreate(['name' => 'Grade Check ' . uniqid()]);
+        $pos = OfficePosition::firstOrCreate(['name' => 'Assessor ' . uniqid()]);
+
+        $makeUser = fn(string $label) => User::create([
+            'name' => $label,
+            'email' => strtolower(preg_replace('/\s+/', '.', $label)) . '.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+
+        $grader = $makeUser('Strict Grader');
+        $employee = $makeUser('Strict Candidate');
+
+        $training = Training::create([
+            'code' => 'TRN-GR-' . rand(100, 999),
+            'title' => 'Grading Completeness Check',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 70,
+            'status' => 'active',
+        ]);
+        $training->graders()->sync([$grader->id]);
+
+        $test = Test::create([
+            'training_id' => $training->id,
+            'title' => 'Completeness Exam',
+            'passing_score' => 70,
+            'attempt_limit' => 3,
+            'status' => 'active',
+        ]);
+
+        $objQ = TestQuestion::create([
+            'test_id' => $test->id,
+            'question' => 'Is gold a precious metal?',
+            'question_type' => 'TRUE_FALSE',
+            'marks' => 20,
+            'sort_order' => 1,
+        ]);
+        $optTrue = TestOption::create(['test_question_id' => $objQ->id, 'answer' => 'True', 'is_correct' => true]);
+        TestOption::create(['test_question_id' => $objQ->id, 'answer' => 'False', 'is_correct' => false]);
+
+        $fillQ = TestQuestion::create([
+            'test_id' => $test->id,
+            'question' => 'Calculate gold exchange price',
+            'question_type' => 'FILL_IN_BLANKS',
+            'marks' => 40,
+            'requires_manual_grading' => true,
+            'answer_config' => [
+                'blanks' => [['key' => 'k1', 'label' => 'Price', 'input_type' => 'number']],
+                'require_working' => true,
+            ],
+            'sort_order' => 2,
+        ]);
+
+        $longQ = TestQuestion::create([
+            'test_id' => $test->id,
+            'question' => 'Explain the SOP',
+            'question_type' => 'LONG_ANSWER',
+            'marks' => 40,
+            'requires_manual_grading' => true,
+            'sort_order' => 3,
+        ]);
+
+        $test->questions()->sync([
+            $objQ->id => ['marks' => 20, 'sort_order' => 1, 'is_mandatory' => true],
+            $fillQ->id => ['marks' => 40, 'sort_order' => 2, 'is_mandatory' => true],
+            $longQ->id => ['marks' => 40, 'sort_order' => 3, 'is_mandatory' => true],
+        ]);
+
+        $assignment = TrainingAssignment::create([
+            'training_id' => $training->id,
+            'user_id' => $employee->id,
+            'assignment_type' => 'TEST_ONLY',
+            'status' => 'PENDING',
+        ]);
+
+        $evalService = app(TestEvaluationService::class);
+        $attempt = $evalService->startAttempt($test, $employee, $assignment);
+        $evalService->submitAttempt($attempt, [
+            $objQ->id => $optTrue->id,
+            $fillQ->id => ['values' => ['k1' => '500000'], 'working' => 'Step 1'],
+            $longQ->id => 'Follow the SOP carefully.',
+        ]);
+
+        $fillAns = $attempt->answers()->where('test_question_id', $fillQ->id)->firstOrFail();
+        $longAns = $attempt->answers()->where('test_question_id', $longQ->id)->firstOrFail();
+        $this->assertEquals('PENDING', $fillAns->grading_status);
+        $this->assertEquals('PENDING', $longAns->grading_status);
+
+        $saveUrl = route('training.attempts.grade.save', $attempt);
+
+        // 1. Only 1 of 2 pending answers submitted -> blocked
+        $this->actingAs($grader)->post($saveUrl, [
+            'grades' => [
+                ['answer_id' => $fillAns->id, 'marks_obtained' => 35, 'feedback' => 'Good'],
+            ],
+        ])->assertSessionHasErrors('grades');
+        $this->assertEquals('PENDING', $attempt->fresh()->grading_status);
+
+        // 2. 2nd pending answer left empty (marks_obtained => '') -> blocked
+        $this->actingAs($grader)->post($saveUrl, [
+            'grades' => [
+                ['answer_id' => $fillAns->id, 'marks_obtained' => 35, 'feedback' => 'Good'],
+                ['answer_id' => $longAns->id, 'marks_obtained' => '', 'feedback' => ''],
+            ],
+        ])->assertSessionHasErrors('grades.1.marks_obtained');
+        $this->assertEquals('PENDING', $attempt->fresh()->grading_status);
+
+        // 3. Both pending answers explicitly marked (including 0) -> allowed and finalized
+        $this->actingAs($grader)->post($saveUrl, [
+            'grades' => [
+                ['answer_id' => $fillAns->id, 'marks_obtained' => 35, 'feedback' => 'Good'],
+                ['answer_id' => $longAns->id, 'marks_obtained' => 0, 'feedback' => 'Incomplete'],
+            ],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $this->assertEquals('COMPLETED', $attempt->fresh()->grading_status);
+        $this->assertEquals(55.0, (float) $attempt->fresh()->score);
+    }
+
+    public function test_training_place_creation_and_session_channel_validation(): void
+    {
+        $permPos = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'HQ Branch ' . uniqid()]);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'HQ Location ' . uniqid()]);
+
+        $hr = User::create([
+            'name' => 'HR Manager',
+            'email' => 'hr.place.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+        ]);
+        $hr->givePermissionTo(['training-session.read', 'training-session.create', 'training-session.update']);
+
+        $trainer = User::create([
+            'name' => 'Lead Trainer',
+            'email' => 'trainer.place.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+        ]);
+
+        $training = Training::create([
+            'code' => 'TRN-PL-' . rand(100, 999),
+            'title' => 'Place Channel Training',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 80,
+            'status' => 'active',
+        ]);
+
+        // 1. Create a dedicated TrainingPlace via JSON endpoint
+        $placeResp = $this->actingAs($hr)->postJson(route('training.places.store'), [
+            'name' => 'Conference Room A',
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+        ]);
+        $placeResp->assertStatus(201)->assertJsonFragment(['name' => 'Conference Room A']);
+        $placeId = $placeResp->json('id');
+
+        $this->assertDatabaseHas('training_places', [
+            'id' => $placeId,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'name' => 'Conference Room A',
+        ]);
+
+        // 2. Online session without meeting_link fails validation
+        $this->actingAs($hr)->post(route('training.sessions.store'), [
+            'training_id' => $training->id,
+            'trainer_id' => $trainer->id,
+            'title' => 'Online Session Missing Link',
+            'start_date' => now()->addDays(5)->toDateString(),
+            'channel' => 'online',
+            'meeting_link' => '',
+            'status' => 'OPEN',
+        ])->assertSessionHasErrors('meeting_link');
+
+        // 3. Online session with valid meeting_link succeeds and clears training_place_id
+        $this->actingAs($hr)->post(route('training.sessions.store'), [
+            'training_id' => $training->id,
+            'trainer_id' => $trainer->id,
+            'title' => 'Online Session Valid',
+            'start_date' => now()->addDays(5)->toDateString(),
+            'channel' => 'online',
+            'meeting_link' => 'https://meet.google.com/abc-defg-hij',
+            'training_place_id' => $placeId,
+            'status' => 'OPEN',
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $onlineSession = TrainingSession::where('title', 'Online Session Valid')->firstOrFail();
+        $this->assertEquals('online', $onlineSession->channel);
+        $this->assertNull($onlineSession->training_place_id);
+        $this->assertTrue($onlineSession->is_setup_complete);
+
+        // 4. On-ground session without training_place_id fails validation
+        $this->actingAs($hr)->post(route('training.sessions.store'), [
+            'training_id' => $training->id,
+            'trainer_id' => $trainer->id,
+            'title' => 'Ground Session Missing Place',
+            'start_date' => now()->addDays(6)->toDateString(),
+            'channel' => 'ground',
+            'training_place_id' => null,
+            'status' => 'OPEN',
+        ])->assertSessionHasErrors('training_place_id');
+
+        // 5. On-ground session with valid training_place_id succeeds and clears meeting_link
+        $this->actingAs($hr)->post(route('training.sessions.store'), [
+            'training_id' => $training->id,
+            'trainer_id' => $trainer->id,
+            'title' => 'Ground Session Valid',
+            'start_date' => now()->addDays(6)->toDateString(),
+            'channel' => 'ground',
+            'training_place_id' => $placeId,
+            'venue' => 'Floor 3',
+            'meeting_link' => 'https://meet.google.com/should-clear',
+            'status' => 'OPEN',
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $groundSession = TrainingSession::where('title', 'Ground Session Valid')->firstOrFail();
+        $this->assertEquals('ground', $groundSession->channel);
+        $this->assertEquals($placeId, $groundSession->training_place_id);
+        $this->assertNull($groundSession->meeting_link);
+        $this->assertTrue($groundSession->is_setup_complete);
+    }
+
+    public function test_training_session_hr_readiness_gate_and_followup_filters(): void
+    {
+        $permPos = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'HQ Branch ' . uniqid()]);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'HQ Location ' . uniqid()]);
+
+        $hr = User::create([
+            'name' => 'HR Followup',
+            'email' => 'hr.followup.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+        ]);
+        $hr->givePermissionTo(['training-session.read', 'training-session.create', 'training-session.update']);
+
+        $trainer = User::create([
+            'name' => 'Followup Trainer',
+            'email' => 'trainer.followup.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+        ]);
+
+        $place = \App\Models\Training\TrainingPlace::create([
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'name' => 'Main Training Hall',
+            'is_active' => true,
+            'created_by' => $hr->id,
+        ]);
+
+        $training = Training::create([
+            'code' => 'TRN-RD-' . rand(100, 999),
+            'title' => 'Readiness Gate Training',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 80,
+            'status' => 'active',
+        ]);
+
+        // Auto-provisioned style PENDING session missing trainer & channel
+        $pendingSession = TrainingSession::create([
+            'training_id' => $training->id,
+            'session_code' => $training->code . '-S001',
+            'title' => 'Auto Pending Session',
+            'start_date' => now()->addDays(10)->toDateString(),
+            'end_date' => now()->addDays(10)->toDateString(),
+            'duration_days' => 1,
+            'status' => 'PENDING',
+        ]);
+        $this->assertFalse($pendingSession->is_setup_complete);
+        $this->assertContains('trainer', $pendingSession->setup_missing);
+        $this->assertContains('channel', $pendingSession->setup_missing);
+
+        // Ongoing session
+        $ongoingSession = TrainingSession::create([
+            'training_id' => $training->id,
+            'trainer_id' => $trainer->id,
+            'session_code' => $training->code . '-S002',
+            'title' => 'Ongoing Today Session',
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->toDateString(),
+            'duration_days' => 1,
+            'channel' => 'ground',
+            'training_place_id' => $place->id,
+            'status' => 'OPEN',
+        ]);
+
+        // 1. Approving incomplete PENDING session is blocked
+        $this->actingAs($hr)->post(route('training.sessions.approve', $pendingSession), [
+            'notes' => 'Attempt early approve',
+        ])->assertSessionHasErrors('approval');
+        $this->assertNull($pendingSession->fresh()->approved_at);
+
+        // 2. Completing required settings unlocks approval
+        $this->actingAs($hr)->put(route('training.sessions.update', $pendingSession), [
+            'title' => $pendingSession->title,
+            'trainer_id' => $trainer->id,
+            'start_date' => now()->addDays(10)->toDateString(),
+            'duration_days' => 1,
+            'channel' => 'ground',
+            'training_place_id' => $place->id,
+            'status' => 'OPEN',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertTrue($pendingSession->fresh()->is_setup_complete);
+        $this->actingAs($hr)->post(route('training.sessions.approve', $pendingSession), [
+            'notes' => 'Ready to run',
+        ])->assertSessionHasNoErrors();
+        $this->assertNotNull($pendingSession->fresh()->approved_at);
+
+        // 3. Follow-up filters & live counts work
+        $ongoingResp = $this->actingAs($hr)->get(route('training.sessions.index', ['time_filter' => 'ongoing']));
+        $ongoingResp->assertStatus(200);
+        $ongoingIds = collect($ongoingResp->original->getData()['page']['props']['sessions']['data'])->pluck('id');
+        $this->assertTrue($ongoingIds->contains($ongoingSession->id));
+        $this->assertFalse($ongoingIds->contains($pendingSession->id));
+
+        $upcomingResp = $this->actingAs($hr)->get(route('training.sessions.index', ['time_filter' => 'upcoming']));
+        $upcomingResp->assertStatus(200);
+        $upcomingIds = collect($upcomingResp->original->getData()['page']['props']['sessions']['data'])->pluck('id');
+        $this->assertTrue($upcomingIds->contains($pendingSession->id));
+        $counts = $upcomingResp->original->getData()['page']['props']['counts'];
+        $this->assertArrayHasKey('needs_setup', $counts);
+        $this->assertArrayHasKey('ongoing', $counts);
+        $this->assertArrayHasKey('upcoming', $counts);
+    }
+
+    public function test_attendance_today_only_and_absent_requires_reason(): void
+    {
+        $permPos = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'HQ Branch ' . uniqid()]);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'HQ Location ' . uniqid()]);
+
+        $makeUser = fn(string $label) => User::create([
+            'name' => $label,
+            'email' => strtolower(preg_replace('/\s+/', '.', $label)) . '.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+        ]);
+
+        $hr = $makeUser('HR Attendance');
+        $hr->givePermissionTo(['training-session.read', 'training-session.create', 'training-session.update']);
+        $p1User = $makeUser('Trainee One');
+        $p2User = $makeUser('Trainee Two');
+
+        $training = Training::create([
+            'code' => 'TRN-AT-' . rand(100, 999),
+            'title' => 'Attendance Rules Training',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 80,
+            'duration_days' => 3,
+            'status' => 'active',
+        ]);
+
+        $yesterday = now()->subDay()->toDateString();
+        $today = now()->toDateString();
+        $tomorrow = now()->addDay()->toDateString();
+
+        $session = TrainingSession::create([
+            'training_id' => $training->id,
+            'trainer_id' => $hr->id,
+            'session_code' => $training->code . '-S001',
+            'title' => 'Three Day Attendance Session',
+            'start_date' => $yesterday,
+            'end_date' => $tomorrow,
+            'duration_days' => 3,
+            'schedule_slots' => [
+                ['id' => 's1', 'date' => $yesterday, 'time' => '09:00', 'trainer_id' => $hr->id, 'status' => 'COMPLETED'],
+                ['id' => 's2', 'date' => $today, 'time' => '09:00', 'trainer_id' => $hr->id, 'status' => 'PENDING'],
+                ['id' => 's3', 'date' => $tomorrow, 'time' => '09:00', 'trainer_id' => $hr->id, 'status' => 'PENDING'],
+            ],
+            'channel' => 'online',
+            'meeting_link' => 'https://meet.google.com/att-test-123',
+            'status' => 'IN_PROGRESS',
+        ]);
+
+        $a1 = TrainingAssignment::create(['training_id' => $training->id, 'user_id' => $p1User->id, 'status' => 'PENDING']);
+        $a2 = TrainingAssignment::create(['training_id' => $training->id, 'user_id' => $p2User->id, 'status' => 'PENDING']);
+
+        $p1 = TrainingSessionParticipant::create([
+            'training_session_id' => $session->id,
+            'training_assignment_id' => $a1->id,
+            'user_id' => $p1User->id,
+            'attendance_status' => 'ATTENDED',
+            'daily_attendance' => [
+                $yesterday => ['status' => 'ATTENDED', 'recorded_at' => now()->subDay()->toIso8601String(), 'notes' => ''],
+            ],
+        ]);
+        $p2 = TrainingSessionParticipant::create([
+            'training_session_id' => $session->id,
+            'training_assignment_id' => $a2->id,
+            'user_id' => $p2User->id,
+            'attendance_status' => 'REGISTERED',
+            'daily_attendance' => [
+                $yesterday => ['status' => 'ABSENT', 'recorded_at' => now()->subDay()->toIso8601String(), 'notes' => 'Prior leave'],
+            ],
+        ]);
+
+        $url = route('training.sessions.update-attendance', $session);
+
+        // 1. Reject explicit yesterday date parameter
+        $this->actingAs($hr)->put($url, [
+            'date' => $yesterday,
+            'participants' => [
+                ['id' => $p1->id, 'today_status' => 'ATTENDED', 'reason' => ''],
+            ],
+        ])->assertSessionHasErrors('attendance');
+
+        // 2. Reject tampering with yesterday inside daily_attendance payload
+        $this->actingAs($hr)->put($url, [
+            'participants' => [
+                [
+                    'id' => $p2->id,
+                    'daily_attendance' => [
+                        $yesterday => ['status' => 'ATTENDED', 'notes' => ''],
+                        $today => ['status' => 'ATTENDED', 'notes' => ''],
+                    ],
+                ],
+            ],
+        ])->assertSessionHasErrors('attendance');
+
+        // 3. Reject marking ABSENT today without a reason
+        $this->actingAs($hr)->put($url, [
+            'date' => $today,
+            'participants' => [
+                ['id' => $p1->id, 'today_status' => 'ATTENDED', 'reason' => ''],
+                ['id' => $p2->id, 'today_status' => 'ABSENT', 'reason' => '   '],
+            ],
+        ])->assertSessionHasErrors('attendance');
+
+        // 4. Accept valid today submission (p1 Present, p2 Absent with 1 reason) & preserve yesterday
+        $this->actingAs($hr)->put($url, [
+            'date' => $today,
+            'participants' => [
+                ['id' => $p1->id, 'today_status' => 'ATTENDED', 'reason' => ''],
+                ['id' => $p2->id, 'today_status' => 'ABSENT', 'reason' => 'Medical Leave'],
+            ],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+
+        $p1Fresh = $p1->fresh();
+        $p2Fresh = $p2->fresh();
+        $this->assertEquals('ATTENDED', $p1Fresh->daily_attendance[$yesterday]['status']);
+        $this->assertEquals('ATTENDED', $p1Fresh->daily_attendance[$today]['status']);
+        $this->assertEquals('ABSENT', $p2Fresh->daily_attendance[$yesterday]['status']);
+        $this->assertEquals('Prior leave', $p2Fresh->daily_attendance[$yesterday]['notes']);
+        $this->assertEquals('ABSENT', $p2Fresh->daily_attendance[$today]['status']);
+        $this->assertEquals('Medical Leave', $p2Fresh->daily_attendance[$today]['notes']);
+
+        // 5. Reject attendance on a future-only session (today not in session_dates)
+        $futureSession = TrainingSession::create([
+            'training_id' => $training->id,
+            'trainer_id' => $hr->id,
+            'session_code' => $training->code . '-S002',
+            'title' => 'Future Session Only',
+            'start_date' => now()->addDays(5)->toDateString(),
+            'end_date' => now()->addDays(5)->toDateString(),
+            'duration_days' => 1,
+            'channel' => 'online',
+            'meeting_link' => 'https://meet.google.com/future-only',
+            'status' => 'OPEN',
+        ]);
+        $pf = TrainingSessionParticipant::create([
+            'training_session_id' => $futureSession->id,
+            'training_assignment_id' => $a1->id,
+            'user_id' => $p1User->id,
+            'attendance_status' => 'REGISTERED',
+        ]);
+
+        $this->actingAs($hr)->put(route('training.sessions.update-attendance', $futureSession), [
+            'date' => $today,
+            'participants' => [
+                ['id' => $pf->id, 'today_status' => 'ATTENDED', 'reason' => ''],
+            ],
+        ])->assertSessionHasErrors('attendance');
+    }
+
+    public function test_session_completion_reason_and_slot_datetime_lock_after_attendance(): void
+    {
+        $permPos = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'HQ Branch ' . uniqid()]);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'HQ Location ' . uniqid()]);
+
+        $makeUser = fn(string $label) => User::create([
+            'name' => $label,
+            'email' => strtolower(preg_replace('/\s+/', '.', $label)) . '.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $permPos->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+        ]);
+
+        $hr = $makeUser('HR Lock Tester');
+        $hr->givePermissionTo(['training-session.read', 'training-session.create', 'training-session.update']);
+        $empPending = $makeUser('Pending Test Trainee');
+        $empDone = $makeUser('Completed Test Trainee');
+
+        $training = Training::create([
+            'code' => 'TRN-LK-' . rand(100, 999),
+            'title' => 'Completion & Lock Training',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'passing_score' => 80,
+            'duration_days' => 1,
+            'status' => 'active',
+        ]);
+
+        $test = Test::create([
+            'training_id' => $training->id,
+            'title' => 'Lock Exam',
+            'passing_score' => 80,
+            'attempt_limit' => 3,
+            'status' => 'active',
+        ]);
+
+        $today = now()->toDateString();
+
+        // Session 1: Attended participant has NO submitted test result yet
+        $session1 = TrainingSession::create([
+            'training_id' => $training->id,
+            'trainer_id' => $hr->id,
+            'session_code' => $training->code . '-S001',
+            'title' => 'Session With Pending Test',
+            'start_date' => $today,
+            'end_date' => $today,
+            'duration_days' => 1,
+            'schedule_slots' => [
+                ['id' => 'slot-lock-1', 'date' => $today, 'time' => '09:00', 'trainer_id' => $hr->id, 'status' => 'PENDING'],
+            ],
+            'channel' => 'online',
+            'meeting_link' => 'https://meet.google.com/lock-test-1',
+            'status' => 'IN_PROGRESS',
+            'approved_at' => now(),
+            'approved_by' => $hr->id,
+        ]);
+
+        $assign1 = TrainingAssignment::create(['training_id' => $training->id, 'user_id' => $empPending->id, 'status' => 'IN_PROGRESS']);
+        TrainingSessionParticipant::create([
+            'training_session_id' => $session1->id,
+            'training_assignment_id' => $assign1->id,
+            'user_id' => $empPending->id,
+            'attendance_status' => 'ATTENDED',
+            'daily_attendance' => [
+                $today => ['status' => 'ATTENDED', 'recorded_at' => now()->toIso8601String(), 'notes' => ''],
+            ],
+        ]);
+
+        // 1. Changing locked slot date fails
+        $this->actingAs($hr)->put(route('training.sessions.update', $session1), [
+            'title' => $session1->title,
+            'trainer_id' => $hr->id,
+            'channel' => 'online',
+            'meeting_link' => 'https://meet.google.com/lock-test-1',
+            'status' => 'IN_PROGRESS',
+            'schedule_slots' => [
+                ['id' => 'slot-lock-1', 'date' => now()->addDay()->toDateString(), 'time' => '09:00', 'trainer_id' => $hr->id, 'status' => 'PENDING'],
+            ],
+        ])->assertSessionHasErrors('schedule_slots');
+
+        // 2. Changing locked slot time fails
+        $this->actingAs($hr)->put(route('training.sessions.update', $session1), [
+            'title' => $session1->title,
+            'trainer_id' => $hr->id,
+            'channel' => 'online',
+            'meeting_link' => 'https://meet.google.com/lock-test-1',
+            'status' => 'IN_PROGRESS',
+            'schedule_slots' => [
+                ['id' => 'slot-lock-1', 'date' => $today, 'time' => '14:00', 'trainer_id' => $hr->id, 'status' => 'PENDING'],
+            ],
+        ])->assertSessionHasErrors('schedule_slots');
+
+        // 3. Completing session while attended trainee has pending test WITHOUT reason fails
+        $this->actingAs($hr)->put(route('training.sessions.update', $session1), [
+            'title' => $session1->title,
+            'trainer_id' => $hr->id,
+            'channel' => 'online',
+            'meeting_link' => 'https://meet.google.com/lock-test-1',
+            'status' => 'COMPLETED',
+            'completion_reason' => '',
+            'schedule_slots' => [
+                ['id' => 'slot-lock-1', 'date' => $today, 'time' => '09:00', 'trainer_id' => $hr->id, 'status' => 'COMPLETED'],
+            ],
+        ])->assertSessionHasErrors('completion_reason');
+
+        // 4. Completing session WITH reason succeeds and persists completion_reason
+        $this->actingAs($hr)->put(route('training.sessions.update', $session1), [
+            'title' => $session1->title,
+            'trainer_id' => $hr->id,
+            'channel' => 'online',
+            'meeting_link' => 'https://meet.google.com/lock-test-1',
+            'status' => 'COMPLETED',
+            'completion_reason' => 'Trainee on approved leave; makeup test scheduled next week.',
+            'schedule_slots' => [
+                ['id' => 'slot-lock-1', 'date' => $today, 'time' => '09:00', 'trainer_id' => $hr->id, 'status' => 'COMPLETED'],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $this->assertEquals('COMPLETED', $session1->fresh()->status);
+        $this->assertEquals(
+            'Trainee on approved leave; makeup test scheduled next week.',
+            $session1->fresh()->completion_reason
+        );
+
+        // Session 2: Attended participant already PASSED test -> completes WITHOUT reason
+        $session2 = TrainingSession::create([
+            'training_id' => $training->id,
+            'trainer_id' => $hr->id,
+            'session_code' => $training->code . '-S002',
+            'title' => 'Session With All Tests Done',
+            'start_date' => $today,
+            'end_date' => $today,
+            'duration_days' => 1,
+            'schedule_slots' => [
+                ['id' => 'slot-lock-2', 'date' => $today, 'time' => '09:00', 'trainer_id' => $hr->id, 'status' => 'PENDING'],
+            ],
+            'channel' => 'online',
+            'meeting_link' => 'https://meet.google.com/lock-test-2',
+            'status' => 'IN_PROGRESS',
+            'approved_at' => now(),
+            'approved_by' => $hr->id,
+        ]);
+
+        $assign2 = TrainingAssignment::create(['training_id' => $training->id, 'user_id' => $empDone->id, 'status' => 'COMPLETED']);
+        TrainingSessionParticipant::create([
+            'training_session_id' => $session2->id,
+            'training_assignment_id' => $assign2->id,
+            'user_id' => $empDone->id,
+            'attendance_status' => 'ATTENDED',
+            'daily_attendance' => [
+                $today => ['status' => 'ATTENDED', 'recorded_at' => now()->toIso8601String(), 'notes' => ''],
+            ],
+        ]);
+        TestAttempt::create([
+            'test_id' => $test->id,
+            'user_id' => $empDone->id,
+            'training_assignment_id' => $assign2->id,
+            'training_session_id' => $session2->id,
+            'attempt_number' => 1,
+            'score' => 90,
+            'max_score' => 100,
+            'percentage' => 90,
+            'result' => 'PASSED',
+            'grading_status' => 'COMPLETED',
+            'started_at' => now()->subMinutes(10),
+            'submitted_at' => now(),
+        ]);
+
+        $this->actingAs($hr)->put(route('training.sessions.update-status', $session2), [
+            'status' => 'COMPLETED',
+        ])->assertSessionHasNoErrors();
+        $this->assertEquals('COMPLETED', $session2->fresh()->status);
+    }
+
+    public function test_public_training_session_invitation_link_and_token_regeneration(): void
+    {
+        $position = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'Invite Branch ' . uniqid()]);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'Invite Location ' . uniqid()]);
+        $dept = Department::create(['name' => 'Invite Dept ' . uniqid()]);
+        $pos = OfficePosition::create(['name' => 'Invite Pos ' . uniqid()]);
+
+        $makeUser = fn (string $label) => User::create([
+            'name' => $label,
+            'email' => strtolower(preg_replace('/\s+/', '.', $label)) . '.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $position->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+
+        $hr = $makeUser('Invite HR');
+        $hr->givePermissionTo(['training-session.read', 'training-session.update']);
+        $noPerm = $makeUser('Invite Viewer');
+        $trainee = $makeUser('Invite Trainee');
+
+        $training = Training::create([
+            'code' => 'TRN-INV-' . rand(100, 999),
+            'title' => 'Public Invitation Course',
+            'description' => 'Overview for invited trainees.',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'duration_days' => 1,
+            'passing_score' => 75.00,
+            'status' => 'active',
+        ]);
+
+        $test = Test::create([
+            'training_id' => $training->id,
+            'title' => 'Invite Exam',
+            'passing_score' => 75,
+            'status' => 'active',
+        ]);
+
+        $today = now()->toDateString();
+        $session = TrainingSession::create([
+            'training_id' => $training->id,
+            'trainer_id' => $hr->id,
+            'session_code' => $training->code . '-S001',
+            'title' => 'Invitation Session',
+            'start_date' => $today,
+            'end_date' => $today,
+            'duration_days' => 1,
+            'schedule_slots' => [
+                [
+                    'id' => 'inv-slot-1',
+                    'date' => $today,
+                    'time' => '10:00',
+                    'trainer_id' => $hr->id,
+                    'trainer_name' => $hr->name,
+                    'status' => 'PENDING',
+                    'notes' => 'Opening Briefing',
+                ],
+            ],
+            'channel' => 'online',
+            'meeting_link' => 'https://meet.google.com/invite-check-xyz',
+            'status' => 'OPEN',
+            'approval_notes' => 'Confidential HR approval note',
+            'completion_reason' => 'Confidential HR completion reason',
+            'approved_at' => now(),
+            'approved_by' => $hr->id,
+        ]);
+
+        // Auto-generated invite token exists on creation
+        $originalToken = $session->invite_token;
+        $this->assertNotEmpty($originalToken);
+
+        $assignment = TrainingAssignment::create([
+            'training_id' => $training->id,
+            'user_id' => $trainee->id,
+            'status' => 'IN_PROGRESS',
+        ]);
+
+        TrainingSessionParticipant::create([
+            'training_session_id' => $session->id,
+            'training_assignment_id' => $assignment->id,
+            'user_id' => $trainee->id,
+            'attendance_status' => 'ATTENDED',
+            'daily_attendance' => [
+                $today => ['status' => 'ATTENDED', 'recorded_at' => now()->toIso8601String(), 'notes' => 'Present'],
+            ],
+        ]);
+
+        TestAttempt::create([
+            'test_id' => $test->id,
+            'user_id' => $trainee->id,
+            'training_assignment_id' => $assignment->id,
+            'training_session_id' => $session->id,
+            'attempt_number' => 1,
+            'score' => 88,
+            'max_score' => 100,
+            'percentage' => 88,
+            'result' => 'PASSED',
+            'grading_status' => 'COMPLETED',
+            'started_at' => now()->subMinutes(15),
+            'submitted_at' => now(),
+        ]);
+
+        // HR show page returns invitation_url
+        $showResp = $this->actingAs($hr)->get(route('training.sessions.show', $session));
+        $showResp->assertStatus(200);
+        $this->assertEquals(
+            route('training.invitations.show', ['token' => $originalToken]),
+            $showResp->original->getData()['page']['props']['invitation_url']
+        );
+
+        // Unauthenticated guest can view public invitation without sensitive data
+        auth()->logout();
+        $guestResp = $this->get(route('training.invitations.show', ['token' => $originalToken]));
+        $guestResp->assertStatus(200);
+        $page = $guestResp->original->getData()['page'];
+        $this->assertEquals('Training/Sessions/Invitation', $page['component']);
+
+        $inv = $page['props']['invitation'];
+        $this->assertEquals($session->title, $inv['title']);
+        $this->assertEquals($session->session_code, $inv['session_code']);
+        $this->assertEquals('online', $inv['channel']);
+        $this->assertEquals('https://meet.google.com/invite-check-xyz', $inv['meeting_link']);
+        $this->assertCount(1, $inv['schedule_slots']);
+        $this->assertEquals($training->code, $inv['training']['code']);
+
+        // Strictly omitted private fields
+        $this->assertArrayNotHasKey('participants', $inv);
+        $this->assertArrayNotHasKey('test_attempts', $inv);
+        $this->assertArrayNotHasKey('daily_attendance', $inv);
+        $this->assertArrayNotHasKey('completion_reason', $inv);
+        $this->assertArrayNotHasKey('approval_notes', $inv);
+
+        // Invalid token returns 404
+        $this->get('/training/invitations/invalidTokenDoesNotExist999')->assertStatus(404);
+
+        // User without training-session.update cannot regenerate token
+        $this->actingAs($noPerm)
+            ->postJson(route('training.sessions.regenerate-invite-token', $session))
+            ->assertStatus(403);
+
+        // Authorized HR can regenerate token; old link stops working, new link works
+        $regenResp = $this->actingAs($hr)
+            ->postJson(route('training.sessions.regenerate-invite-token', $session));
+        $regenResp->assertStatus(200);
+        $newToken = $regenResp->json('invite_token');
+        $this->assertNotEmpty($newToken);
+        $this->assertNotEquals($originalToken, $newToken);
+        $this->assertEquals(
+            route('training.invitations.show', ['token' => $newToken]),
+            $regenResp->json('invitation_url')
+        );
+
+        auth()->logout();
+        $this->get(route('training.invitations.show', ['token' => $originalToken]))->assertStatus(404);
+        $this->get(route('training.invitations.show', ['token' => $newToken]))->assertStatus(200);
+    }
+
+    public function test_default_attempt_limit_is_one_and_passed_self_result_expires_after_two_days(): void
+    {
+        $position = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'Policy Branch ' . uniqid()]);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'Policy Location ' . uniqid()]);
+        $dept = Department::create(['name' => 'Policy Dept ' . uniqid()]);
+        $pos = OfficePosition::create(['name' => 'Policy Pos ' . uniqid()]);
+
+        $makeUser = fn (string $label) => User::create([
+            'name' => $label,
+            'email' => strtolower(preg_replace('/\s+/', '.', $label)) . '.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $position->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+
+        $hr = $makeUser('Policy HR');
+        $hr->givePermissionTo(['training.catalog.view', 'training.catalog.create', 'training.catalog.update', 'training.attempt.view']);
+        $employee = $makeUser('Policy Employee');
+        $employee2 = $makeUser('Policy Employee Two');
+        $employee3 = $makeUser('Policy Employee Three');
+
+        $training = Training::create([
+            'code' => 'TRN-POL-' . rand(100, 999),
+            'title' => 'Attempt Limit & Result Expiry Course',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'duration_days' => 1,
+            'passing_score' => 80.00,
+            'status' => 'active',
+        ]);
+
+        // 1. Default attempt_limit via Test::create() without specifying attempt_limit
+        $directTest = Test::create([
+            'training_id' => $training->id,
+            'title' => 'Default Limit Test',
+            'passing_score' => 80.00,
+            'status' => 'active',
+        ]);
+        $this->assertSame(1, $directTest->attempt_limit);
+        $this->assertSame(1, $directTest->fresh()->attempt_limit);
+
+        // 2. Default attempt_limit via builder auto-create
+        $training2 = Training::create([
+            'code' => 'TRN-BLD-' . rand(100, 999),
+            'title' => 'Builder Default Test Course',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'duration_days' => 1,
+            'passing_score' => 80.00,
+            'status' => 'active',
+        ]);
+        $builderResp = $this->actingAs($hr)->get(route('training.tests.builder', $training2));
+        $builderResp->assertStatus(200);
+        $this->assertSame(1, $builderResp->original->getData()['page']['props']['test']['attempt_limit']);
+
+        // 3. After 1 failed attempt on default test, starting a 2nd attempt fails with 422
+        $q = TestQuestion::create([
+            'test_id' => $directTest->id,
+            'question' => 'Basic question?',
+            'question_type' => 'TRUE_FALSE',
+            'marks' => 100,
+            'sort_order' => 1,
+        ]);
+        $optTrue = TestOption::create(['test_question_id' => $q->id, 'answer' => 'True', 'is_correct' => true]);
+        $optFalse = TestOption::create(['test_question_id' => $q->id, 'answer' => 'False', 'is_correct' => false]);
+
+        $evalService = app(TestEvaluationService::class);
+        $failAssign = TrainingAssignment::create([
+            'training_id' => $training->id,
+            'user_id' => $employee->id,
+            'assignment_type' => 'TEST_ONLY',
+            'status' => 'PENDING',
+        ]);
+        $failAttempt = $evalService->startAttempt($directTest, $employee, $failAssign);
+        $evalService->submitAttempt($failAttempt, [$q->id => $optFalse->id]);
+
+        try {
+            $evalService->startAttempt($directTest, $employee, $failAssign);
+            $this->fail('Expected 422 when starting a 2nd attempt with default attempt_limit = 1.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(422, $e->getStatusCode());
+        }
+
+        // FAILED attempt older than 2 days is NOT blocked from self-view
+        $failAttempt->update([
+            'graded_at' => now()->subDays(5),
+            'submitted_at' => now()->subDays(5),
+        ]);
+        $this->actingAs($employee)->get(route('training.employee.scorecard', $failAssign))->assertStatus(200);
+        $this->actingAs($employee)->get(route('training.employee.take-test', [$failAssign, $directTest]))->assertStatus(200);
+        $this->actingAs($employee)->getJson(route('training.assignments.attempt-history', $failAssign))->assertStatus(200);
+
+        // 4. PASSED attempt: viewable within 2 days of graded_at, blocked after 2 days
+        $passAssign = TrainingAssignment::create([
+            'training_id' => $training->id,
+            'user_id' => $employee2->id,
+            'assignment_type' => 'TEST_ONLY',
+            'status' => 'COMPLETED',
+            'completed_at' => now()->subHours(47),
+        ]);
+        $passAttempt = TestAttempt::create([
+            'test_id' => $directTest->id,
+            'user_id' => $employee2->id,
+            'training_assignment_id' => $passAssign->id,
+            'attempt_number' => 1,
+            'started_at' => now()->subHours(48),
+            'submitted_at' => now()->subHours(48),
+            'score' => 100,
+            'max_score' => 100,
+            'percentage' => 100,
+            'result' => 'PASSED',
+            'grading_status' => 'COMPLETED',
+            'graded_at' => now()->subHours(47),
+            'graded_by' => $hr->id,
+        ]);
+
+        // Within 2 days (47 hours ago)
+        $this->actingAs($employee2)->get(route('training.employee.scorecard', $passAssign))->assertStatus(200);
+        $this->actingAs($employee2)->get(route('training.employee.take-test', [$passAssign, $directTest]))->assertStatus(200);
+        $this->actingAs($employee2)->getJson(route('training.assignments.attempt-history', $passAssign))->assertStatus(200);
+        $myRespActive = $this->actingAs($employee2)->get(route('training.employee.my-trainings'));
+        $myRespActive->assertStatus(200);
+        $activeAssignData = collect($myRespActive->original->getData()['page']['props']['assignments'])
+            ->firstWhere('id', $passAssign->id);
+        $this->assertFalse($activeAssignData['self_result_expired']);
+        $this->assertEquals(100, $activeAssignData['test_attempts'][0]['percentage']);
+
+        // Exceeds 2 days (2 days + 1 minute ago)
+        $passAttempt->update(['graded_at' => now()->subDays(2)->subMinute()]);
+        $this->actingAs($employee2)->get(route('training.employee.scorecard', $passAssign))->assertStatus(403);
+        $this->actingAs($employee2)->get(route('training.employee.take-test', [$passAssign, $directTest]))->assertStatus(403);
+        $this->actingAs($employee2)->getJson(route('training.assignments.attempt-history', $passAssign))->assertStatus(403);
+
+        $myRespExpired = $this->actingAs($employee2)->get(route('training.employee.my-trainings'));
+        $myRespExpired->assertStatus(200);
+        $expiredAssignData = collect($myRespExpired->original->getData()['page']['props']['assignments'])
+            ->firstWhere('id', $passAssign->id);
+        $this->assertTrue($expiredAssignData['self_result_expired']);
+        $this->assertNull($expiredAssignData['test_attempts'][0]['percentage']);
+        $this->assertNull($expiredAssignData['test_attempts'][0]['score']);
+        $this->assertEmpty($expiredAssignData['test_attempts'][0]['answers']);
+
+        // HR/supervisor with permission can STILL inspect employee's expired result
+        $this->actingAs($hr)->get(route('training.employee.scorecard', $passAssign))->assertStatus(200);
+        $this->actingAs($hr)->getJson(route('training.assignments.attempt-history', $passAssign))->assertStatus(200);
+
+        // 5. Auto-graded PASSED attempt sets graded_at and expires after 2 days
+        $autoAssign = TrainingAssignment::create([
+            'training_id' => $training->id,
+            'user_id' => $employee3->id,
+            'assignment_type' => 'TEST_ONLY',
+            'status' => 'PENDING',
+        ]);
+        $autoAttempt = $evalService->startAttempt($directTest, $employee3, $autoAssign);
+        $evalService->submitAttempt($autoAttempt, [$q->id => $optTrue->id]);
+        $autoAttempt->refresh();
+        $this->assertNotNull($autoAttempt->graded_at);
+        $this->assertEquals('PASSED', $autoAttempt->result);
+
+        $autoAttempt->update([
+            'submitted_at' => now()->subDays(2)->subMinute(),
+            'graded_at' => now()->subDays(2)->subMinute(),
+        ]);
+        $this->actingAs($employee3)->get(route('training.employee.scorecard', $autoAssign))->assertStatus(403);
+    }
+
+    public function test_failed_last_attempt_auto_creates_remedial_session_with_sunday_shift_and_three_day_combine_window(): void
+    {
+        $position = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'Rem Branch ' . uniqid()]);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'Rem Location ' . uniqid()]);
+        $dept = Department::create(['name' => 'Rem Dept ' . uniqid()]);
+        $pos = OfficePosition::create(['name' => 'Rem Pos ' . uniqid()]);
+
+        $makeUser = fn (string $label) => User::create([
+            'name' => $label,
+            'email' => strtolower(preg_replace('/\s+/', '.', $label)) . '.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $position->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+
+        $u1 = $makeUser('Rem User One');
+        $u2 = $makeUser('Rem User Two');
+        $u3 = $makeUser('Rem User Three');
+        $u4 = $makeUser('Rem User Four');
+
+        $training = Training::create([
+            'code' => 'TRN-REM-' . rand(100, 999),
+            'title' => 'Remedial Combining Course',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'duration_days' => 1,
+            'passing_score' => 80.00,
+            'status' => 'active',
+        ]);
+
+        $test = Test::create([
+            'training_id' => $training->id,
+            'title' => 'Remedial Test',
+            'passing_score' => 80.00,
+            'attempt_limit' => 2,
+            'status' => 'active',
+        ]);
+
+        $q = TestQuestion::create([
+            'test_id' => $test->id,
+            'question' => 'Pass question?',
+            'question_type' => 'TRUE_FALSE',
+            'marks' => 100,
+            'sort_order' => 1,
+        ]);
+        TestOption::create(['test_question_id' => $q->id, 'answer' => 'True', 'is_correct' => true]);
+        $optFalse = TestOption::create(['test_question_id' => $q->id, 'answer' => 'False', 'is_correct' => false]);
+
+        $parentSession = TrainingSession::create([
+            'training_id' => $training->id,
+            'session_code' => $training->code . '-S001',
+            'title' => 'Initial Session',
+            'status' => 'OPEN',
+        ]);
+
+        $evalService = app(TestEvaluationService::class);
+
+        try {
+            // 1. User 1 fails Attempt 1 of 2 on 2026-12-29 -> NO remedial session yet
+            \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 29, 10, 0, 0));
+            $a1 = TrainingAssignment::create([
+                'training_id' => $training->id,
+                'user_id' => $u1->id,
+                'status' => 'PENDING',
+            ]);
+            $u1Att1 = $evalService->startAttempt($test, $u1, $a1, $parentSession->id);
+            $evalService->submitAttempt($u1Att1, [$q->id => $optFalse->id]);
+
+            $this->assertEquals(
+                0,
+                TrainingSession::where('training_id', $training->id)
+                    ->where('id', '!=', $parentSession->id)
+                    ->count()
+            );
+
+            // 2. User 1 fails last attempt (Attempt 2 of 2) on 2026-12-29 14:00 -> creates Session A (+7 days = Tue 2027-01-05)
+            \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2026, 12, 29, 14, 0, 0));
+            $u1Att2 = $evalService->startAttempt($test, $u1, $a1, $parentSession->id);
+            $u1Res2 = $evalService->submitAttempt($u1Att2, [$q->id => $optFalse->id]);
+
+            $this->assertFalse($u1Res2['passed'], 'Expected u1Att2 to fail');
+            $this->assertTrue($u1Res2['limit_reached'], 'Expected u1Att2 to reach attempt limit');
+            $this->assertFalse($u1Res2['pending_grading'], 'Expected u1Att2 not to be pending grading');
+
+            $remedials = TrainingSession::where('training_id', $training->id)
+                ->where('id', '!=', $parentSession->id)
+                ->orderBy('id')
+                ->get();
+            $this->assertCount(1, $remedials);
+            $sessionA = $remedials->first();
+            $this->assertEquals('PENDING', $sessionA->status);
+            $this->assertEquals('2027-01-05', $sessionA->start_date->format('Y-m-d'));
+            $this->assertTrue($sessionA->participants()->where('user_id', $u1->id)->exists());
+
+            // 3. User 2 fails last attempt on 2027-01-01 18:00 (3 calendar days after Dec 29, no parent session) -> combines into Session A
+            \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2027, 1, 1, 18, 0, 0));
+            $a2 = TrainingAssignment::create([
+                'training_id' => $training->id,
+                'user_id' => $u2->id,
+                'assignment_type' => 'TEST_ONLY',
+                'status' => 'PENDING',
+            ]);
+            $u2Att1 = $evalService->startAttempt($test, $u2, $a2);
+            $evalService->submitAttempt($u2Att1, [$q->id => $optFalse->id]);
+            $u2Att2 = $evalService->startAttempt($test, $u2, $a2);
+            $evalService->submitAttempt($u2Att2, [$q->id => $optFalse->id]);
+
+            $remedials = TrainingSession::where('training_id', $training->id)
+                ->where('id', '!=', $parentSession->id)
+                ->orderBy('id')
+                ->get();
+            $this->assertCount(1, $remedials);
+            $this->assertEquals(2, $sessionA->participants()->count());
+            $this->assertTrue($sessionA->participants()->where('user_id', $u2->id)->exists());
+
+            // 4. User 3 fails last attempt on 2027-01-02 09:00 (4 calendar days after Dec 29) -> creates Session B (+7 days = Sat 2027-01-09)
+            \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2027, 1, 2, 9, 0, 0));
+            $a3 = TrainingAssignment::create([
+                'training_id' => $training->id,
+                'user_id' => $u3->id,
+                'status' => 'PENDING',
+            ]);
+            $u3Att1 = $evalService->startAttempt($test, $u3, $a3, $parentSession->id);
+            $evalService->submitAttempt($u3Att1, [$q->id => $optFalse->id]);
+            $u3Att2 = $evalService->startAttempt($test, $u3, $a3, $parentSession->id);
+            $evalService->submitAttempt($u3Att2, [$q->id => $optFalse->id]);
+
+            $remedials = TrainingSession::where('training_id', $training->id)
+                ->where('id', '!=', $parentSession->id)
+                ->orderBy('id')
+                ->get();
+            $this->assertCount(2, $remedials);
+            $sessionB = $remedials->last();
+            $this->assertEquals('2027-01-09', $sessionB->start_date->format('Y-m-d'));
+            $this->assertEquals(2, $sessionA->participants()->count());
+            $this->assertEquals(1, $sessionB->participants()->count());
+            $this->assertTrue($sessionB->participants()->where('user_id', $u3->id)->exists());
+
+            // 5. Sunday -> Monday shift: fail on Sun 2027-01-03 (+7 = Sun 2027-01-10 -> shift to Mon 2027-01-11)
+            $sundayTraining = Training::create([
+                'code' => 'TRN-SUN-' . rand(100, 999),
+                'title' => 'Sunday Shift Course',
+                'retrain_interval' => 12,
+                'retrain_unit' => 'month',
+                'duration_days' => 1,
+                'passing_score' => 80.00,
+                'status' => 'active',
+            ]);
+            $sundayTest = Test::create([
+                'training_id' => $sundayTraining->id,
+                'title' => 'Sunday Shift Test',
+                'passing_score' => 80.00,
+                'status' => 'active', // default attempt_limit = 1
+            ]);
+            $sq = TestQuestion::create([
+                'test_id' => $sundayTest->id,
+                'question' => 'Sunday question?',
+                'question_type' => 'TRUE_FALSE',
+                'marks' => 100,
+                'sort_order' => 1,
+            ]);
+            $sOptFalse = TestOption::create(['test_question_id' => $sq->id, 'answer' => 'False', 'is_correct' => false]);
+
+            \Carbon\Carbon::setTestNow(\Carbon\Carbon::create(2027, 1, 3, 10, 0, 0)); // Sunday
+            $a4 = TrainingAssignment::create([
+                'training_id' => $sundayTraining->id,
+                'user_id' => $u4->id,
+                'status' => 'PENDING',
+            ]);
+            $u4Att = $evalService->startAttempt($sundayTest, $u4, $a4);
+            $evalService->submitAttempt($u4Att, [$sq->id => $sOptFalse->id]);
+
+            $sunSession = TrainingSession::where('training_id', $sundayTraining->id)->firstOrFail();
+            $this->assertEquals('2027-01-11', $sunSession->start_date->format('Y-m-d'));
+            $this->assertEquals('2027-01-11 09:00:00', $sunSession->scheduled_at->format('Y-m-d H:i:s'));
+        } finally {
+            \Carbon\Carbon::setTestNow();
+        }
+    }
+
+    public function test_my_trainings_returns_self_skill_dashboard_pie_data_and_separates_need_to_take_tasks(): void
+    {
+        $position = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'Dash Branch ' . uniqid()]);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'Dash Location ' . uniqid()]);
+        $dept = Department::create(['name' => 'Dash Dept ' . uniqid()]);
+        $pos = OfficePosition::create(['name' => 'Dash Pos ' . uniqid()]);
+
+        $employee = User::create([
+            'name' => 'Dash Employee',
+            'email' => 'dash.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $position->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+
+        $catSales = \App\Models\Training\TrainingCategory::firstOrCreate(['name' => 'Sales Skills ' . uniqid()]);
+        $catOps = \App\Models\Training\TrainingCategory::firstOrCreate(['name' => 'Ops Compliance ' . uniqid()]);
+
+        $makeCourse = function (string $code, string $title, int $categoryId) {
+            $t = Training::create([
+                'code' => $code,
+                'title' => $title,
+                'training_category_id' => $categoryId,
+                'retrain_interval' => 12,
+                'retrain_unit' => 'month',
+                'duration_days' => 1,
+                'passing_score' => 80.00,
+                'status' => 'active',
+            ]);
+            $test = Test::create([
+                'training_id' => $t->id,
+                'title' => $title . ' Test',
+                'passing_score' => 80.00,
+                'status' => 'active',
+            ]);
+            return [$t, $test];
+        };
+
+        [$t1, $test1] = $makeCourse('TRN-DSH-01' . rand(1, 9), 'Mastery Sales Course', $catSales->id);
+        [$t2, $test2] = $makeCourse('TRN-DSH-02' . rand(1, 9), 'Expired Proficient Course', $catSales->id);
+        [$t3, $test3] = $makeCourse('TRN-DSH-03' . rand(1, 9), 'Pending Ops Course', $catOps->id);
+
+        // 1. Passed Mastery (95%) within 2 days
+        $a1 = TrainingAssignment::create([
+            'training_id' => $t1->id,
+            'user_id' => $employee->id,
+            'assignment_type' => 'TEST_ONLY',
+            'status' => 'COMPLETED',
+            'completed_at' => now()->subHours(6),
+        ]);
+        TestAttempt::create([
+            'test_id' => $test1->id,
+            'user_id' => $employee->id,
+            'training_assignment_id' => $a1->id,
+            'attempt_number' => 1,
+            'started_at' => now()->subHours(7),
+            'submitted_at' => now()->subHours(6),
+            'graded_at' => now()->subHours(6),
+            'score' => 95,
+            'max_score' => 100,
+            'percentage' => 95,
+            'result' => 'PASSED',
+            'grading_status' => 'COMPLETED',
+        ]);
+
+        // 2. Passed Proficient (84%) expired (> 2 days ago)
+        $a2 = TrainingAssignment::create([
+            'training_id' => $t2->id,
+            'user_id' => $employee->id,
+            'assignment_type' => 'TEST_ONLY',
+            'status' => 'COMPLETED',
+            'completed_at' => now()->subDays(5),
+        ]);
+        TestAttempt::create([
+            'test_id' => $test2->id,
+            'user_id' => $employee->id,
+            'training_assignment_id' => $a2->id,
+            'attempt_number' => 1,
+            'started_at' => now()->subDays(5),
+            'submitted_at' => now()->subDays(5),
+            'graded_at' => now()->subDays(5),
+            'score' => 84,
+            'max_score' => 100,
+            'percentage' => 84,
+            'result' => 'PASSED',
+            'grading_status' => 'COMPLETED',
+        ]);
+
+        // 3. Pending Need-to-Take assignment
+        TrainingAssignment::create([
+            'training_id' => $t3->id,
+            'user_id' => $employee->id,
+            'assignment_type' => 'TEST_ONLY',
+            'status' => 'PENDING',
+            'due_date' => now()->addDays(10)->toDateString(),
+        ]);
+
+        $resp = $this->actingAs($employee)->get(route('training.employee.my-trainings'));
+        $resp->assertStatus(200);
+
+        $props = $resp->original->getData()['page']['props'];
+        $this->assertEquals('Dash Employee', $props['employeeProfile']['name']);
+
+        $summary = $props['skillDashboard']['summary'];
+        $this->assertSame(3, $summary['total_skills']);
+        $this->assertSame(2, $summary['certified_skills']);
+        $this->assertSame(1, $summary['mastery_skills']);
+        $this->assertSame(1, $summary['pending_tasks']);
+        $this->assertSame(67, $summary['completion_rate']);
+
+        $dist = collect($props['skillDashboard']['level_distribution'])->keyBy('key');
+        $this->assertSame(1, $dist['mastery']['count']);
+        $this->assertSame(1, $dist['proficient']['count']);
+        $this->assertSame(1, $dist['pending']['count']);
+        $this->assertSame(0, $dist['competent']['count']);
+        $this->assertSame(0, $dist['needs_retraining']['count']);
+
+        $cats = collect($props['skillDashboard']['category_breakdown'])->keyBy('category');
+        $this->assertCount(2, $cats);
+        $this->assertSame(2, $cats[$catSales->name]['total']);
+        $this->assertSame(2, $cats[$catSales->name]['certified']);
+        $this->assertSame(100, $cats[$catSales->name]['rate']);
+        $this->assertSame(1, $cats[$catOps->name]['total']);
+        $this->assertSame(0, $cats[$catOps->name]['certified']);
+
+        $comps = collect($props['skillDashboard']['competencies'])->keyBy('training_id');
+        $this->assertEquals(95, $comps[$t1->id]['score']);
+        $this->assertFalse($comps[$t1->id]['self_result_expired']);
+        $this->assertNull($comps[$t2->id]['score']);
+        $this->assertTrue($comps[$t2->id]['self_result_expired']);
+        $this->assertEquals('proficient', $comps[$t2->id]['level_key']);
+        $this->assertEquals('pending', $comps[$t3->id]['level_key']);
+    }
+
+    public function test_upload_evidence_resizes_images_greater_than_two_mb_to_at_most_one_mb(): void
+    {
+        if (!function_exists('imagecreatetruecolor') || !function_exists('imagepng') || !function_exists('imagejpeg')) {
+            $this->markTestSkipped('GD extension with PNG and JPEG support is required.');
+        }
+
+        $position = \App\Models\Position::firstOrCreate(['name' => 'General Staff']);
+        $branch = \App\Models\Branch::firstOrCreate(['name' => 'Img Branch ' . uniqid()]);
+        $location = \App\Models\Location::firstOrCreate(['name' => 'Img Location ' . uniqid()]);
+        $dept = Department::create(['name' => 'Img Dept ' . uniqid()]);
+        $pos = OfficePosition::create(['name' => 'Img Pos ' . uniqid()]);
+
+        $employee = User::create([
+            'name' => 'Image Trainee',
+            'email' => 'img.' . uniqid() . '@example.com',
+            'password' => bcrypt('password'),
+            'position_id' => $position->id,
+            'branch_id' => $branch->id,
+            'location_id' => $location->id,
+            'department_id' => $dept->id,
+            'office_position_id' => $pos->id,
+        ]);
+
+        $training = Training::create([
+            'code' => 'TRN-IMG-' . rand(100, 999),
+            'title' => 'Image Resize Test Course',
+            'retrain_interval' => 12,
+            'retrain_unit' => 'month',
+            'duration_days' => 1,
+            'passing_score' => 70.00,
+            'status' => 'active',
+        ]);
+
+        $test = Test::create([
+            'training_id' => $training->id,
+            'title' => 'Image Resize Exam',
+            'passing_score' => 70.00,
+            'status' => 'active',
+        ]);
+
+        $assignment = TrainingAssignment::create([
+            'training_id' => $training->id,
+            'user_id' => $employee->id,
+            'assignment_type' => 'TEST_ONLY',
+            'status' => 'IN_PROGRESS',
+        ]);
+
+        $bigTmp = tempnam(sys_get_temp_dir(), 'ev_big_') . '.png';
+        $smallTmp = tempnam(sys_get_temp_dir(), 'ev_small_') . '.jpg';
+        $storedPaths = [];
+
+        try {
+            // Build a high-entropy PNG > 2 MB (1400x1000 random pixel blocks)
+            $img = imagecreatetruecolor(1400, 1000);
+            for ($y = 0; $y < 1000; $y++) {
+                for ($x = 0; $x < 1400; $x++) {
+                    $c = imagecolorallocate($img, mt_rand(0, 255), mt_rand(0, 255), mt_rand(0, 255));
+                    imagesetpixel($img, $x, $y, $c);
+                }
+            }
+            imagepng($img, $bigTmp, 0);
+            imagedestroy($img);
+
+            $bigSize = filesize($bigTmp);
+            $this->assertGreaterThan(2 * 1024 * 1024, $bigSize, 'Expected generated PNG to exceed 2 MB.');
+
+            $bigUpload = new \Illuminate\Http\UploadedFile(
+                $bigTmp,
+                'large-voucher.png',
+                'image/png',
+                null,
+                true
+            );
+
+            $bigResp = $this->actingAs($employee)->postJson(
+                route('training.employee.upload-evidence', [$assignment, $test]),
+                ['photo' => $bigUpload]
+            );
+            $bigResp->assertStatus(201);
+            $bigPath = $bigResp->json('path');
+            $storedPaths[] = $bigPath;
+
+            $this->assertEquals('image/jpeg', $bigResp->json('mime_type'));
+            $this->assertTrue(\Illuminate\Support\Facades\Storage::disk('public')->exists($bigPath));
+            $this->assertLessThanOrEqual(1 * 1024 * 1024, (int) $bigResp->json('size'));
+            $this->assertLessThanOrEqual(
+                1 * 1024 * 1024,
+                (int) \Illuminate\Support\Facades\Storage::disk('public')->size($bigPath)
+            );
+
+            // Compact JPEG (< 2 MB) uploads normally
+            $smallImg = imagecreatetruecolor(200, 150);
+            $bg = imagecolorallocate($smallImg, 255, 253, 247);
+            imagefill($smallImg, 0, 0, $bg);
+            imagejpeg($smallImg, $smallTmp, 80);
+            imagedestroy($smallImg);
+
+            $smallUpload = new \Illuminate\Http\UploadedFile(
+                $smallTmp,
+                'small-receipt.jpg',
+                'image/jpeg',
+                null,
+                true
+            );
+
+            $smallResp = $this->actingAs($employee)->postJson(
+                route('training.employee.upload-evidence', [$assignment, $test]),
+                ['photo' => $smallUpload]
+            );
+            $smallResp->assertStatus(201);
+            $smallPath = $smallResp->json('path');
+            $storedPaths[] = $smallPath;
+            $this->assertTrue(\Illuminate\Support\Facades\Storage::disk('public')->exists($smallPath));
+        } finally {
+            foreach ($storedPaths as $p) {
+                if ($p && \Illuminate\Support\Facades\Storage::disk('public')->exists($p)) {
+                    \Illuminate\Support\Facades\Storage::disk('public')->delete($p);
+                }
+            }
+            @unlink($bigTmp);
+            @unlink($smallTmp);
+        }
     }
 }

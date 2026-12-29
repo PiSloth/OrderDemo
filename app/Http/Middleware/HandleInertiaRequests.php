@@ -146,6 +146,11 @@ class HandleInertiaRequests extends Middleware
                             || $request->user()->can((string) config('ai.dashboard_permission', 'ai.dashboard.view'))
                             || $request->user()->can((string) config('ai.settings_permission', 'ai.settings.manage')))
                         : false,
+                    'trainingGrader' => $request->user()
+                        ? \Illuminate\Support\Facades\DB::table('training_graders')
+                            ->where('user_id', $request->user()->id)
+                            ->exists()
+                        : false,
                 ],
             ],
             'flash' => [

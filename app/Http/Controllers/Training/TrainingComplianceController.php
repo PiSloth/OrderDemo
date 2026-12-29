@@ -257,6 +257,12 @@ class TrainingComplianceController extends Controller
             },
         ]);
 
+        $isSelfView = ($assignment->user_id === $currentUser->id);
+        $passedAttempt = $assignment->testAttempts->firstWhere('result', 'PASSED');
+        if ($isSelfView && $passedAttempt && $passedAttempt->isSelfResultExpired()) {
+            abort(403, 'Result viewing period has expired. Passed assessment results can only be viewed within 2 days after grading is finalized.');
+        }
+
         return response()->json([
             'assignment' => $assignment,
             'attempts' => $assignment->testAttempts,

@@ -16,6 +16,9 @@ use Illuminate\Support\Str;
 
 class TrainingAssignmentService
 {
+    public const REMEDIAL_START_OFFSET_DAYS = 7;
+    public const REMEDIAL_COMBINE_WINDOW_DAYS = 3;
+
     /**
      * Assign training to users based on custom target criteria (scopes, departments, positions, or specific employees).
      */
@@ -370,47 +373,74 @@ class TrainingAssignmentService
     }
 
     /**
-     * Attach a failed trainee to a shared remedial session referencing the parent session.
+     * Compute remedial session start date: 7 days from failure, shifting Sunday to Monday.
+     */
+    public function computeRemedialStartDate(?Carbon $failedAt = null): Carbon
+    {
+        $start = ($failedAt ? $failedAt->copy() : now())
+            ->startOfDay()
+            ->addDays(self::REMEDIAL_START_OFFSET_DAYS);
+
+        if ($start->isSunday()) {
+            $start->addDay();
+        }
+
+        return $start;
+    }
+
+    /**
+     * Attach a failed trainee to a shared remedial session for the same training catalog
+     * created within the 3-day combining window, or create a new one starting +7 days
+     * (shifting Sunday to Monday).
      */
     public function attachToRemedialSession(TrainingAssignment $assignment, ?int $parentSessionId = null): TrainingSessionParticipant
     {
         $training = $assignment->training;
         $parentSession = $parentSessionId ? TrainingSession::find($parentSessionId) : null;
+        $now = now();
+        $today = $now->toDateString();
+        $combineCutoff = $now->copy()->startOfDay()->subDays(self::REMEDIAL_COMBINE_WINDOW_DAYS);
 
-        // Look for an existing pending/open remedial session linked to this parent session (or training)
-        $remedialSession = null;
-        if ($parentSession) {
-            $remedialSession = TrainingSession::query()
-                ->where('training_id', $training->id)
-                ->where('parent_session_id', $parentSession->id)
-                ->whereIn('status', ['PENDING', 'OPEN', 'IN_PROGRESS'])
-                ->first();
-        } else {
-            $remedialSession = TrainingSession::query()
-                ->where('training_id', $training->id)
-                ->whereNull('parent_session_id')
-                ->where('session_code', 'like', '%-REM-%')
-                ->whereIn('status', ['PENDING', 'OPEN', 'IN_PROGRESS'])
-                ->first();
-        }
+        // Combine failed users for the same training catalog within the 3-day calendar window
+        $remedialSession = TrainingSession::query()
+            ->where('training_id', $training->id)
+            ->when($parentSession?->id, fn ($q, $id) => $q->where('id', '!=', $id))
+            ->whereIn('status', ['PENDING', 'OPEN', 'IN_PROGRESS'])
+            ->where(function ($q) {
+                $q->whereNotNull('parent_session_id')
+                    ->orWhere('title', 'like', '% - Remedial Session%');
+            })
+            ->where('created_at', '>=', $combineCutoff)
+            ->where(function ($q) use ($today) {
+                $q->whereNull('start_date')
+                    ->orWhere('start_date', '>=', $today);
+            })
+            ->latest('id')
+            ->first();
 
         if (!$remedialSession) {
-            $parentCode = $parentSession?->session_code;
+            $basePrefix = $parentSession?->session_code ?: $training->code;
             $remCount = TrainingSession::where('training_id', $training->id)
-                ->where('parent_session_id', $parentSession?->id)
+                ->where(function ($q) {
+                    $q->whereNotNull('parent_session_id')
+                        ->orWhere('title', 'like', '% - Remedial Session%');
+                })
                 ->count() + 1;
 
+            do {
+                $sessionCode = $basePrefix . '-REM-' . str_pad((string) $remCount, 2, '0', STR_PAD_LEFT);
+                $remCount++;
+            } while (TrainingSession::where('session_code', $sessionCode)->exists());
+
+            $startCarbon = $this->computeRemedialStartDate($now);
             $durationDays = max(1, (int) ($training->duration_days ?: 1));
-            $startDate = now()->addDays(3)->toDateString();
-            $endDate = now()->addDays(3 + $durationDays - 1)->toDateString();
+            $startDate = $startCarbon->toDateString();
+            $endDate = $startCarbon->copy()->addDays($durationDays - 1)->toDateString();
+            $scheduledAt = $startCarbon->copy()->setTime(9, 0, 0);
 
-            $sessionCode = $parentCode
-                ? ($parentCode . '-REM-' . str_pad((string) $remCount, 2, '0', STR_PAD_LEFT))
-                : ($training->code . '-REM-' . str_pad((string) $remCount, 2, '0', STR_PAD_LEFT));
-
-            $title = $parentCode
-                ? ($training->title . ' - Remedial Session (Ref: ' . $parentCode . ')')
-                : ($training->title . ' - Remedial Session #' . $remCount);
+            $title = $parentSession?->session_code
+                ? ($training->title . ' - Remedial Session (Ref: ' . $parentSession->session_code . ')')
+                : ($training->title . ' - Remedial Session #' . ($remCount - 1));
 
             $remedialSession = TrainingSession::create([
                 'training_id' => $training->id,
@@ -418,10 +448,12 @@ class TrainingAssignmentService
                 'trainer_id' => $parentSession?->trainer_id,
                 'session_code' => $sessionCode,
                 'title' => $title,
-                'scheduled_at' => now()->addDays(3)->setHour(9)->setMinute(0),
+                'scheduled_at' => $scheduledAt,
                 'start_date' => $startDate,
                 'end_date' => $endDate,
                 'duration_days' => $durationDays,
+                'channel' => $parentSession?->channel,
+                'training_place_id' => $parentSession?->training_place_id,
                 'venue' => $parentSession?->venue,
                 'meeting_link' => $parentSession?->meeting_link,
                 'status' => 'PENDING',

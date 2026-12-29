@@ -596,6 +596,14 @@ export const NAV_GROUPS = [
                 inertia: true,
             },
             {
+                id: 'training-grading',
+                title: 'Grading Queue',
+                href: '/training/grading',
+                icon: 'clipboard-check',
+                check: (auth) => Boolean(auth?.can?.trainingGrader),
+                inertia: true,
+            },
+            {
                 id: 'training-my',
                 title: 'My Trainings & Tests',
                 href: '/training/my-trainings',
