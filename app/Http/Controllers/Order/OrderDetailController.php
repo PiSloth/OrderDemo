@@ -232,10 +232,13 @@ class OrderDetailController extends Controller
 
         // Enforce supplier mapping gates on Status 2 -> 3 (quotes) and Status 3 -> 4 (approved supplier)
         if ($oldStatusId === 2 && $order->lines->isNotEmpty()) {
-            $allMapped = $order->lines->every(
+            $activeLines = $order->lines->filter(
+                fn (OrderLine $l) => !in_array($l->line_status, ['canceled', 'closed'], true)
+            );
+            $allMapped = $activeLines->every(
                 fn (OrderLine $l) => $l->approvedOrder !== null || $l->requestedOrders->isNotEmpty()
             );
-            if (!$allMapped) {
+            if ($activeLines->isNotEmpty() && !$allMapped) {
                 return response()->json([
                     'message' => 'Please attach available supplier(s) to all order lines before submitting.',
                 ], 422);
@@ -264,6 +267,14 @@ class OrderDetailController extends Controller
         DB::transaction(function () use ($order, $oldStatusId, $targetStatusId, $user, $remark, $proposedChanges, $allowedFields) {
             if (!empty($proposedChanges)) {
                 $this->applyDirectChanges($order, $proposedChanges, $allowedFields, $user, $remark !== '' ? $remark : null);
+            }
+
+            if ($oldStatusId === 2 && $targetStatusId === 3) {
+                foreach ($order->lines as $activeLine) {
+                    if (!in_array($activeLine->line_status, ['requested', 'approved', 'ordered', 'arrived', 'closed', 'canceled'], true)) {
+                        $activeLine->update(['line_status' => 'requested']);
+                    }
+                }
             }
 
             $order->update([
@@ -769,8 +780,10 @@ class OrderDetailController extends Controller
         $reason = trim((string) ($validated['cancel_reason'] ?? ''));
 
         $orderCanceled = false;
+        $orderTransitioned = false;
+        $newStatusId = $statusId;
 
-        DB::transaction(function () use ($order, $line, $user, $reason, $statusId, &$orderCanceled) {
+        DB::transaction(function () use ($order, $line, $user, $reason, $statusId, &$orderCanceled, &$orderTransitioned, &$newStatusId) {
             $oldQty = $line->effectiveQty();
             $productLabel = $line->product_name_snapshot ?: ($line->product?->product_name ?: "Line #{$line->id}");
 
@@ -844,14 +857,72 @@ class OrderDetailController extends Controller
                         ]);
                     }
                 }
+            } elseif ($statusId === 2) {
+                $remainingActive = $order->lines->filter(fn (OrderLine $l) => $l->line_status !== 'canceled');
+                $allRemainingRequestedOrBeyond = $remainingActive->isNotEmpty()
+                    && $remainingActive->every(
+                        fn (OrderLine $l) => in_array($l->line_status, ['requested', 'approved', 'ordered', 'arrived', 'closed'], true)
+                    );
+
+                if ($allRemainingRequestedOrBeyond) {
+                    $hasOpenTodo = $order->todoReferences()
+                        ->with('todo.status')
+                        ->get()
+                        ->pluck('todo')
+                        ->contains(fn ($t) => $t && !$t->isClosed());
+
+                    if (!$hasOpenTodo) {
+                        $allRemainingApprovedOrBeyond = $remainingActive->every(
+                            fn (OrderLine $l) => in_array($l->line_status, ['approved', 'ordered', 'arrived', 'closed'], true)
+                        );
+                        $targetStatusId = $allRemainingApprovedOrBeyond ? 4 : 3;
+                        $targetLabel = $targetStatusId === 4 ? 'Approved' : 'Requested';
+
+                        $order->update([
+                            'status_id' => $targetStatusId,
+                            'validated_by_user_id' => $user?->id,
+                            'validated_at' => now(),
+                        ]);
+
+                        OrderHistory::create([
+                            'order_id' => $order->id,
+                            'user_id' => $user?->id,
+                            'status_id' => $targetStatusId,
+                            'content' => "Remaining lines are already requested. Status changed from #2 to #{$targetStatusId} ({$targetLabel}) by {$user->name} after line cancellation.",
+                            'validator_remark' => $reason !== '' ? $reason : null,
+                        ]);
+
+                        $this->ruleEngine->triggerForModel(
+                            $order->fresh(),
+                            'state_change',
+                            [
+                                'from_status_id' => 2,
+                                'to_status_id' => $targetStatusId,
+                                'status_id' => $targetStatusId,
+                            ],
+                            $user
+                        );
+
+                        $orderTransitioned = true;
+                        $newStatusId = $targetStatusId;
+                    }
+                }
             }
         });
 
+        $message = $orderCanceled
+            ? 'Order line canceled. All lines were canceled, so the order has been marked Canceled.'
+            : ($orderTransitioned
+                ? ($newStatusId === 4
+                    ? 'Order line canceled. Remaining lines are approved, so the order moved to Approved.'
+                    : 'Order line canceled. Remaining lines are requested, so the order moved to Requested.')
+                : 'Order line has been canceled.');
+
         return response()->json([
-            'message' => $orderCanceled
-                ? 'Order line canceled. All lines were canceled, so the order has been marked Canceled.'
-                : 'Order line has been canceled.',
+            'message' => $message,
             'order_canceled' => $orderCanceled,
+            'order_transitioned' => $orderTransitioned,
+            'new_status_id' => $newStatusId,
             'line_id' => $line->id,
         ]);
     }

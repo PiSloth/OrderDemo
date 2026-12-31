@@ -48,7 +48,7 @@ export default function PurchaseList({
     const [branchFilter, setBranchFilter] = useState('');
     const [openAttachmentFilter, setOpenAttachmentFilter] = useState(null);
     const [mappingLineId, setMappingLineId] = useState(null);
-    const [requestingOrderId, setRequestingOrderId] = useState(null);
+    const [requestingLineId, setRequestingLineId] = useState(null);
     const [readyTodo, setReadyTodo] = useState(null);
     const [cancelLineTarget, setCancelLineTarget] = useState(null);
     const [cancelLineReason, setCancelLineReason] = useState('');
@@ -142,22 +142,23 @@ export default function PurchaseList({
         };
     }, [activeMappingLine]);
 
-    const handleRequestOrder = async (line) => {
-        if (!line?.order_id || requestingOrderId !== null) return;
-        setRequestingOrderId(line.order_id);
+    const handleRequestLine = async (line) => {
+        if (!line?.id || requestingLineId !== null) return;
+        setRequestingLineId(line.id);
         try {
-            const res = await axios.post(`/order/purchases/orders/${line.order_id}/request`);
+            const res = await axios.post(`/order/purchases/lines/${line.id}/request`);
             if (res.data?.ready_todo) {
                 setReadyTodo(res.data.ready_todo);
                 toast.success(res.data?.message || 'Complete the assigned Todo to submit this order.');
+                router.reload({ preserveScroll: true });
             } else {
-                toast.success(res.data?.message || 'Order moved to Requested.');
+                toast.success(res.data?.message || 'Order line requested.');
                 router.reload({ preserveScroll: true });
             }
         } catch (err) {
-            toast.error(err.response?.data?.message || 'Failed to request order.');
+            toast.error(err.response?.data?.message || 'Failed to request order line.');
         } finally {
-            setRequestingOrderId(null);
+            setRequestingLineId(null);
         }
     };
 
@@ -396,14 +397,16 @@ export default function PurchaseList({
                                         <tbody className="divide-y divide-stone-100 dark:divide-slate-800">
                                             {filteredAttachmentLines.map((line) => {
                                                 const quotes = line.requested_orders || [];
-                                                const isRequesting = requestingOrderId === line.order_id;
+                                                const isRequesting = requestingLineId === line.id;
                                                 const canClickRequest =
-                                                    line.order_all_lines_mapped && line.can_request && !isRequesting;
+                                                    Boolean(line.line_has_supplier) &&
+                                                    Boolean(line.can_request) &&
+                                                    !isRequesting;
                                                 const requestDisabledHint = !line.can_request
-                                                    ? 'You do not have permission or an assigned Todo to request this order.'
-                                                    : !line.order_all_lines_mapped
-                                                      ? `Attach supplier(s) to all lines in ${line.order_number} first (${line.order_mapped_lines}/${line.order_total_lines} mapped).`
-                                                      : `Submit ${line.order_number} to Requested`;
+                                                    ? 'You do not have permission or an assigned Todo to request this order line.'
+                                                    : !line.line_has_supplier
+                                                      ? 'Attach at least one supplier to this line before requesting.'
+                                                      : `Request this line from ${line.order_number}`;
 
                                                 return (
                                                     <tr
@@ -426,7 +429,11 @@ export default function PurchaseList({
                                                                     {line.order_created_at}
                                                                 </div>
                                                             )}
-                                                            {line.order_total_lines > 1 && (
+                                                            {line.is_partial_request ? (
+                                                                <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                                                    Partial Request ({line.order_requested_lines}/{line.order_total_lines})
+                                                                </span>
+                                                            ) : line.order_total_lines > 1 ? (
                                                                 <span
                                                                     className={`mt-1 inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                                                                         line.order_all_lines_mapped
@@ -436,7 +443,7 @@ export default function PurchaseList({
                                                                 >
                                                                     {line.order_mapped_lines}/{line.order_total_lines} lines mapped
                                                                 </span>
-                                                            )}
+                                                            ) : null}
                                                         </td>
 
                                                         <td className="px-4 py-3 min-w-[290px]">
@@ -594,7 +601,7 @@ export default function PurchaseList({
                                                                     disabled={!canClickRequest}
                                                                     title={requestDisabledHint}
                                                                     leftIcon={<Send className="w-3.5 h-3.5" />}
-                                                                    onClick={() => handleRequestOrder(line)}
+                                                                    onClick={() => handleRequestLine(line)}
                                                                 >
                                                                     {isRequesting ? 'Requesting...' : 'Request'}
                                                                 </AppButton>

@@ -51,7 +51,7 @@ class PurchaseOrderController extends Controller
                         ->where(fn ($ls) => $ls->whereNull('line_status')->orWhereNotIn('line_status', ['pending_approval', 'ordered', 'arrived', 'closed', 'canceled']));
                 })->orWhere(function ($sub) {
                     $sub->where('line_status', 'approved')
-                        ->whereHas('order', fn ($oq) => $oq->where('status_id', 3)->where('is_scheduled', false));
+                        ->whereHas('order', fn ($oq) => $oq->whereIn('status_id', [2, 3])->where('is_scheduled', false));
                 });
             });
     }
@@ -139,7 +139,7 @@ class PurchaseOrderController extends Controller
         // Tab: Pending Supplier Attachment (status_id = 2, Confirmed orders waiting for supplier quotes)
         $user = $request->user();
         $status2Lines = OrderLine::query()
-            ->where(fn ($q) => $q->whereNull('line_status')->orWhereNotIn('line_status', ['closed', 'canceled']))
+            ->where(fn ($q) => $q->whereNull('line_status')->orWhereNotIn('line_status', ['requested', 'approved', 'ordered', 'arrived', 'closed', 'canceled']))
             ->whereHas('order', fn ($q) => $q->where('status_id', 2)->where('is_scheduled', false))
             ->with([
                 'order:id,order_number,branch_id,status_id,quality_id,design_id,is_scheduled,created_at',
@@ -170,6 +170,11 @@ class PurchaseOrderController extends Controller
             $mappedLines = $orderLines->filter(
                 fn (OrderLine $l) => $l->approvedOrder !== null || $l->requestedOrders->isNotEmpty()
             )->count();
+            $requestedLines = $orderLines->filter(
+                fn (OrderLine $l) => in_array($l->line_status, ['requested', 'approved', 'ordered', 'arrived', 'closed'], true)
+            )->count();
+            $lineHasSupplier = $line->approvedOrder !== null || $line->requestedOrders->isNotEmpty();
+            $isPartialRequest = $requestedLines > 0 && $requestedLines < $totalLines;
 
             $hasOpenTodo = $order?->todoReferences
                 ?->pluck('todo')
@@ -236,6 +241,9 @@ class PurchaseOrderController extends Controller
                 'order_total_lines' => $totalLines,
                 'order_mapped_lines' => $mappedLines,
                 'order_all_lines_mapped' => $totalLines > 0 && $mappedLines === $totalLines,
+                'line_has_supplier' => $lineHasSupplier,
+                'order_requested_lines' => $requestedLines,
+                'is_partial_request' => $isPartialRequest,
                 'has_open_todo' => $hasOpenTodo,
                 'can_map_supplier' => $canMapSupplier,
                 'can_request' => $canRequest,
@@ -340,7 +348,13 @@ class PurchaseOrderController extends Controller
 
         $remark = trim((string) $request->input('remark', ''));
 
-        DB::transaction(function () use ($order, $user, $remark) {
+        DB::transaction(function () use ($order, $user, $remark, $activeOrderLines) {
+            foreach ($activeOrderLines as $activeLine) {
+                if (!in_array($activeLine->line_status, ['requested', 'approved', 'ordered', 'arrived', 'closed', 'canceled'], true)) {
+                    $activeLine->update(['line_status' => 'requested']);
+                }
+            }
+
             $order->update([
                 'status_id' => 3,
                 'validator_remark' => $remark !== '' ? $remark : $order->validator_remark,
@@ -372,6 +386,161 @@ class PurchaseOrderController extends Controller
             'message' => ($order->order_number ?: "Order #{$order->id}") . ' moved to Requested.',
             'new_status_id' => 3,
         ]);
+    }
+
+    /**
+     * Request a single Confirmed (Status #2) order line independently.
+     * - Marks the line as 'requested' (leaving parent order at status_id = 2 as Partial Request).
+     * - Once all active (non-canceled) lines of the order are requested, transitions the order to Status #3 (Requested)
+     *   or returns `ready_todo` when an actionable Todo owns the transition.
+     */
+    public function requestLine(Request $request, OrderLine $line): JsonResponse
+    {
+        $user = $request->user();
+        $line->load(['requestedOrders', 'approvedOrder', 'product:id,product_name']);
+        $order = Order::with(['lines.requestedOrders', 'lines.approvedOrder', 'todoReferences.todo.status'])
+            ->findOrFail($line->order_id);
+
+        if ($order->is_scheduled || (int) $order->status_id !== 2) {
+            return response()->json([
+                'message' => 'Only active Confirmed (Status #2) order lines can be requested here.',
+            ], 422);
+        }
+
+        if (in_array($line->line_status, ['requested', 'approved', 'ordered', 'arrived', 'closed', 'canceled'], true)) {
+            return response()->json([
+                'message' => 'This order line has already been requested or closed.',
+            ], 422);
+        }
+
+        $lineHasSupplier = $line->approvedOrder !== null || $line->requestedOrders->isNotEmpty();
+        if (!$lineHasSupplier) {
+            return response()->json([
+                'message' => 'Please attach at least one available supplier to this order line before requesting.',
+            ], 422);
+        }
+
+        $hasOpenTodo = $order->todoReferences
+            ->pluck('todo')
+            ->contains(fn ($t) => $t && !$t->isClosed());
+
+        $activeTodo = null;
+        $activeTodoTask = null;
+        if ($hasOpenTodo) {
+            $todoCtx = $this->todoModuleContext->resolveForModel($order, $user);
+            $activeTodo = $todoCtx['activeTodo'] ?? null;
+            $activeTodoTask = $todoCtx['activeTodoTask'] ?? null;
+            $canActViaTodo = (bool) (
+                $activeTodo
+                && empty($activeTodo['is_closed'])
+                && (!empty($activeTodo['is_resolver']) || !empty($activeTodo['can_approve']))
+            );
+
+            if (!$canActViaTodo) {
+                return response()->json([
+                    'message' => 'This order has an active Todo task assigned to another user.',
+                ], 422);
+            }
+        } elseif (!$user || !$user->can('order.request')) {
+            abort(403, "Permission 'order.request' is required to request this order line.");
+        }
+
+        $remark = trim((string) $request->input('remark', ''));
+        $productLabel = $line->product_name_snapshot ?: ($line->product?->product_name ?: "Line #{$line->id}");
+
+        $result = DB::transaction(function () use ($order, $line, $user, $remark, $productLabel, $hasOpenTodo, $activeTodo, $activeTodoTask) {
+            $line->update([
+                'line_status' => 'requested',
+            ]);
+
+            OrderHistory::create([
+                'order_id' => $order->id,
+                'user_id' => $user?->id,
+                'status_id' => 2,
+                'content' => "Order line ({$productLabel}) requested by {$user->name}.",
+                'validator_remark' => $remark !== '' ? $remark : null,
+            ]);
+
+            $order->load('lines');
+            $activeLines = $order->lines->filter(fn (OrderLine $l) => $l->line_status !== 'canceled');
+            $totalActiveLines = $activeLines->count();
+            $requestedLinesCount = $activeLines->filter(
+                fn (OrderLine $l) => in_array($l->line_status, ['requested', 'approved', 'ordered', 'arrived', 'closed'], true)
+            )->count();
+            $allRequested = $totalActiveLines > 0 && $requestedLinesCount === $totalActiveLines;
+
+            $readyTodo = null;
+            $orderTransitioned = false;
+
+            if ($allRequested) {
+                if ($hasOpenTodo && $activeTodo) {
+                    $readyTodo = [
+                        'order_id' => $order->id,
+                        'order_number' => $order->order_number ?: "Order #{$order->id}",
+                        'activeTodo' => $activeTodo,
+                        'activeTodoTask' => $activeTodoTask,
+                    ];
+                } else {
+                    $order->update([
+                        'status_id' => 3,
+                        'validator_remark' => $remark !== '' ? $remark : $order->validator_remark,
+                        'validated_by_user_id' => $user?->id,
+                        'validated_at' => now(),
+                    ]);
+
+                    OrderHistory::create([
+                        'order_id' => $order->id,
+                        'user_id' => $user?->id,
+                        'status_id' => 3,
+                        'content' => "All lines requested. Status changed from #2 to #3 (Requested) by {$user->name}.",
+                        'validator_remark' => $remark !== '' ? $remark : null,
+                    ]);
+
+                    $this->ruleEngine->triggerForModel(
+                        $order->fresh(),
+                        'state_change',
+                        [
+                            'from_status_id' => 2,
+                            'to_status_id' => 3,
+                            'status_id' => 3,
+                        ],
+                        $user
+                    );
+                    $orderTransitioned = true;
+                }
+            }
+
+            return [
+                'all_requested' => $allRequested,
+                'order_transitioned' => $orderTransitioned,
+                'is_partial_request' => !$allRequested && $requestedLinesCount > 0,
+                'requested_lines_count' => $requestedLinesCount,
+                'total_active_lines' => $totalActiveLines,
+                'ready_todo' => $readyTodo,
+            ];
+        });
+
+        $orderNumber = $order->order_number ?: "Order #{$order->id}";
+        $msg = $result['order_transitioned']
+            ? "All lines requested. {$orderNumber} moved to Requested."
+            : ($result['ready_todo']
+                ? 'All lines requested. Complete the assigned Todo to submit this order to Requested.'
+                : "Line requested. {$orderNumber} is now Partial Request ({$result['requested_lines_count']}/{$result['total_active_lines']}).");
+
+        $payload = [
+            'message' => $msg,
+            'order_transitioned' => $result['order_transitioned'],
+            'is_partial_request' => $result['is_partial_request'],
+            'requested_lines_count' => $result['requested_lines_count'],
+            'total_active_lines' => $result['total_active_lines'],
+            'new_status_id' => $result['order_transitioned'] ? 3 : 2,
+        ];
+
+        if ($result['ready_todo']) {
+            $payload['ready_todo'] = $result['ready_todo'];
+        }
+
+        return response()->json($payload);
     }
 
     /**

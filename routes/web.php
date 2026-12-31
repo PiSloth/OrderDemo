@@ -223,6 +223,7 @@ Route::middleware(['auth'])->prefix('order')->group(function () {
     Route::post('/approvals/bulk-assign-supplier', [\App\Http\Controllers\Order\OrderApprovalController::class, 'bulkAssignSupplier'])->name('orders.approvals.bulk_assign_supplier');
     Route::get('/purchases', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'index'])->name('orders.purchases.index');
     Route::post('/purchases/orders/{order}/request', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'requestOrder'])->name('orders.purchases.request_order');
+    Route::post('/purchases/lines/{line}/request', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'requestLine'])->name('orders.purchases.request_line');
     Route::get('/purchases/supplier/{supplier}', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'showSupplier'])->name('orders.purchases.supplier');
     Route::post('/purchases/supplier/{supplier}/apply', [\App\Http\Controllers\Order\PurchaseOrderController::class, 'applyOrder'])->name('orders.purchases.apply');
     Route::get('/purchases/spo/{spo}', [\App\Http\Controllers\Order\OrderArrivalController::class, 'showSpoSlip'])->name('orders.purchases.spo.show');

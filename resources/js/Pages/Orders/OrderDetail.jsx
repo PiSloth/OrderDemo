@@ -765,9 +765,28 @@ export default function OrderDetail({
                             <h1 className="text-base sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
                                 {order.order_number || `Order #${order.id}`}
                             </h1>
-                            <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 shrink-0">
-                                {order.status?.name || `Status #${order.status_id}`}
-                            </span>
+                            {(() => {
+                                const activeL = (order.lines || []).filter((l) => l.line_status !== 'canceled');
+                                const requestedL = activeL.filter((l) =>
+                                    ['requested', 'approved', 'ordered', 'arrived', 'closed'].includes(l.line_status)
+                                ).length;
+                                const isPartialReq =
+                                    Number(order.status_id) === 2 &&
+                                    requestedL > 0 &&
+                                    requestedL < activeL.length;
+                                if (isPartialReq) {
+                                    return (
+                                        <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 shrink-0">
+                                            Partial Request ({requestedL}/{activeL.length})
+                                        </span>
+                                    );
+                                }
+                                return (
+                                    <span className="hidden sm:inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 dark:bg-indigo-900/60 text-indigo-800 dark:text-indigo-200 shrink-0">
+                                        {order.status?.name || `Status #${order.status_id}`}
+                                    </span>
+                                );
+                            })()}
                             {order.is_scheduled && (
                                 <span className="hidden md:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 shrink-0">
                                     <CalendarClock className="w-3.5 h-3.5" />
@@ -1062,15 +1081,27 @@ export default function OrderDetail({
                             <Package className="w-4 h-4 text-indigo-500" />
                             <span>Order Lines ({order.lines?.length || 0})</span>
                             {(() => {
-                                const totalL = order.lines?.length || 0;
-                                const approvedL = (order.lines || []).filter(
+                                const allLines = order.lines || [];
+                                const activeLines = allLines.filter((l) => l.line_status !== 'canceled');
+                                const totalL = allLines.length;
+                                const requestedL = activeLines.filter((l) =>
+                                    ['requested', 'approved', 'ordered', 'arrived', 'closed'].includes(l.line_status)
+                                ).length;
+                                const approvedL = allLines.filter(
                                     (l) =>
                                         Boolean(l.approved_order) ||
                                         ['approved', 'ordered', 'arrived', 'closed'].includes(l.line_status)
                                 ).length;
-                                const orderedL = (order.lines || []).filter(
+                                const orderedL = allLines.filter(
                                     (l) => l.line_status === 'ordered' || l.supplier_purchase_order_id
                                 ).length;
+                                if (Number(order.status_id) === 2 && requestedL > 0 && requestedL < activeLines.length) {
+                                    return (
+                                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                            Partial Request ({requestedL}/{activeLines.length} lines)
+                                        </span>
+                                    );
+                                }
                                 if (Number(order.status_id) === 3 && approvedL > 0 && approvedL < totalL) {
                                     return (
                                         <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
@@ -1215,6 +1246,15 @@ export default function OrderDetail({
                                                                                 Canceled
                                                                             </span>
                                                                         )}
+                                                                        {!isLineCanceled &&
+                                                                            Number(order.status_id) === 2 &&
+                                                                            ['requested', 'approved', 'ordered', 'arrived', 'closed'].includes(
+                                                                                line.line_status
+                                                                            ) && (
+                                                                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/60 capitalize">
+                                                                                    {line.line_status}
+                                                                                </span>
+                                                                            )}
                                                                         {canReassignProduct && assigningLineId !== line.id && (
                                                                             <button
                                                                                 type="button"

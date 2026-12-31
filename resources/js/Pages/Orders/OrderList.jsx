@@ -194,15 +194,20 @@ export default function OrderList({
             {
                 accessorKey: 'status_name',
                 header: 'Status',
-                cell: ({ row }) => (
-                    <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                            STATUS_BADGE[row.original.status_id] || STATUS_BADGE[1]
-                        }`}
-                    >
-                        {row.original.status_name}
-                    </span>
-                ),
+                cell: ({ row }) =>
+                    row.original.is_partial_request ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200 whitespace-nowrap">
+                            Partial Request ({row.original.requested_lines_count}/{row.original.active_lines_count})
+                        </span>
+                    ) : (
+                        <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                STATUS_BADGE[row.original.status_id] || STATUS_BADGE[1]
+                            }`}
+                        >
+                            {row.original.status_name}
+                        </span>
+                    ),
             },
             {
                 accessorKey: 'lines_count',

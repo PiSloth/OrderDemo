@@ -423,4 +423,283 @@ class OrderUpgradeFlowTest extends TestCase
         $this->assertNotNull($pm);
         $this->assertEquals(3, $pm['direct_arrived_qty']);
     }
+
+    public function test_independent_line_request_shows_partial_request_until_all_lines_requested(): void
+    {
+        $dept = Department::create(['name' => 'Partial Req Dept ' . Str::random(4)]);
+        $user = $this->makeUser(['department_id' => $dept->id]);
+        $superRole = Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
+        $user->assignRole($superRole);
+
+        $supplier = Supplier::create(['name' => 'Partial Supplier ' . Str::random(4)]);
+        $quality = Quality::first() ?: Quality::create(['name' => '18K']);
+        $design = Design::first() ?: Design::create(['name' => 'Classic']);
+
+        $p1 = $this->makeProduct();
+        $p2 = $this->makeProduct();
+        $p3 = $this->makeProduct();
+
+        $sp1 = SupplierProduct::create([
+            'supplier_id' => $supplier->id,
+            'product_id' => $p1->id,
+            'quality_id' => $quality->id,
+            'design_id' => $design->id,
+            'detail' => 'Quote 1',
+            'color' => 'Yellow',
+            'weight' => 3.0,
+            'weight_in_kpy' => '0',
+            'youktwat' => 0,
+            'youktwat_in_kpy' => '0',
+            'laukkha' => 0,
+            'lead_time_days' => 10,
+            'min_ar_date' => now()->addDays(10)->toDateString(),
+            'max_ar_date' => now()->addDays(14)->toDateString(),
+        ]);
+
+        $order = Order::create([
+            'user_id' => $user->id,
+            'branch_id' => $this->branch->id,
+            'department_id' => $dept->id,
+            'priority_id' => $this->priority->id,
+            'status_id' => 2,
+            'qty' => 3,
+            'is_scheduled' => false,
+        ]);
+
+        $makeLine = fn (Product $p) => OrderLine::create([
+            'order_id' => $order->id,
+            'product_id' => $p->id,
+            'odoo_reference_snapshot' => $p->odoo_reference,
+            'product_name_snapshot' => $p->product_name,
+            'weight_min' => 2.0,
+            'weight_max' => 3.0,
+            'requested_qty' => 1,
+            'confirmed_qty' => 1,
+            'qty' => 1,
+            'line_status' => 'confirmed',
+        ]);
+
+        $line1 = $makeLine($p1);
+        $line2 = $makeLine($p2);
+        $line3 = $makeLine($p3);
+
+        // Attach supplier ONLY to line 1
+        \App\Models\RequestedOrder::create([
+            'order_id' => $order->id,
+            'order_line_id' => $line1->id,
+            'supplier_product_id' => $sp1->id,
+        ]);
+
+        // Line 2 has no supplier -> rejected with 422
+        $this->actingAs($user)
+            ->postJson("/order/purchases/lines/{$line2->id}/request")
+            ->assertStatus(422);
+
+        // Request Line 1 independently -> Partial Request (1/3), order stays status_id = 2
+        $res1 = $this->actingAs($user)
+            ->postJson("/order/purchases/lines/{$line1->id}/request")
+            ->assertOk()
+            ->assertJsonPath('is_partial_request', true)
+            ->assertJsonPath('order_transitioned', false)
+            ->assertJsonPath('requested_lines_count', 1)
+            ->assertJsonPath('total_active_lines', 3)
+            ->assertJsonPath('new_status_id', 2);
+
+        $this->assertEquals('requested', $line1->fresh()->line_status);
+        $this->assertEquals(2, $order->fresh()->status_id);
+
+        // OrderList displays Partial Request
+        $this->actingAs($user)
+            ->get('/order/list?search=' . urlencode($order->order_number))
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('Orders/OrderList')
+                ->where('orders.0.id', $order->id)
+                ->where('orders.0.status_name', 'Partial Request')
+                ->where('orders.0.is_partial_request', true)
+                ->where('orders.0.requested_lines_count', 1)
+                ->where('orders.0.active_lines_count', 3)
+            );
+
+        // PurchaseList hides line 1 and shows lines 2 & 3 with is_partial_request = true
+        $this->actingAs($user)
+            ->get('/order/purchases')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('Orders/PurchaseList')
+                ->where('pendingAttachmentLines', function ($lines) use ($order, $line1, $line2, $line3) {
+                    $forOrder = collect($lines)->where('order_id', $order->id)->values();
+                    if ($forOrder->count() !== 2) return false;
+                    $ids = $forOrder->pluck('id')->all();
+                    if (in_array($line1->id, $ids, true)) return false;
+                    if (!in_array($line2->id, $ids, true) || !in_array($line3->id, $ids, true)) return false;
+                    return $forOrder->every(fn ($l) => $l['is_partial_request'] === true && $l['order_requested_lines'] === 1);
+                })
+            );
+
+        // Approvals page immediately lists line 1 (and not lines 2 & 3)
+        $this->actingAs($user)
+            ->get('/order/approvals')
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('Orders/ApprovalList')
+                ->where('lines', function ($lines) use ($order, $line1, $line2, $line3) {
+                    $forOrder = collect($lines)->where('order_id', $order->id)->pluck('id')->all();
+                    return $forOrder === [$line1->id]
+                        && !in_array($line2->id, $forOrder, true)
+                        && !in_array($line3->id, $forOrder, true);
+                })
+            );
+
+        // Attach suppliers to lines 2 & 3
+        foreach ([$line2, $line3] as $l) {
+            $sp = SupplierProduct::create([
+                'supplier_id' => $supplier->id,
+                'product_id' => $l->product_id,
+                'quality_id' => $quality->id,
+                'design_id' => $design->id,
+                'detail' => 'Quote ' . $l->id,
+                'color' => 'Yellow',
+                'weight' => 3.0,
+                'weight_in_kpy' => '0',
+                'youktwat' => 0,
+                'youktwat_in_kpy' => '0',
+                'laukkha' => 0,
+                'lead_time_days' => 10,
+                'min_ar_date' => now()->addDays(10)->toDateString(),
+                'max_ar_date' => now()->addDays(14)->toDateString(),
+            ]);
+            \App\Models\RequestedOrder::create([
+                'order_id' => $order->id,
+                'order_line_id' => $l->id,
+                'supplier_product_id' => $sp->id,
+            ]);
+        }
+
+        // Request Line 2 -> still status_id = 2 (2/3)
+        $this->actingAs($user)
+            ->postJson("/order/purchases/lines/{$line2->id}/request")
+            ->assertOk()
+            ->assertJsonPath('is_partial_request', true)
+            ->assertJsonPath('order_transitioned', false)
+            ->assertJsonPath('requested_lines_count', 2)
+            ->assertJsonPath('total_active_lines', 3);
+
+        $this->assertEquals(2, $order->fresh()->status_id);
+
+        // Request Line 3 -> all lines requested, whole order transitions to status_id = 3
+        $this->actingAs($user)
+            ->postJson("/order/purchases/lines/{$line3->id}/request")
+            ->assertOk()
+            ->assertJsonPath('is_partial_request', false)
+            ->assertJsonPath('order_transitioned', true)
+            ->assertJsonPath('requested_lines_count', 3)
+            ->assertJsonPath('total_active_lines', 3)
+            ->assertJsonPath('new_status_id', 3);
+
+        $this->assertEquals(3, $order->fresh()->status_id);
+
+        // OrderList no longer shows Partial Request
+        $this->actingAs($user)
+            ->get('/order/list?search=' . urlencode($order->order_number))
+            ->assertOk()
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->component('Orders/OrderList')
+                ->where('orders.0.id', $order->id)
+                ->where('orders.0.status_id', 3)
+                ->where('orders.0.is_partial_request', false)
+            );
+    }
+
+    public function test_canceling_last_unrequested_line_transitions_partial_request_order_to_requested(): void
+    {
+        $dept = Department::create(['name' => 'Cancel Partial Dept ' . Str::random(4)]);
+        $user = $this->makeUser(['department_id' => $dept->id]);
+        $superRole = Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
+        $user->assignRole($superRole);
+
+        $supplier = Supplier::create(['name' => 'Cancel Supplier ' . Str::random(4)]);
+        $quality = Quality::first() ?: Quality::create(['name' => '18K']);
+        $design = Design::first() ?: Design::create(['name' => 'Classic']);
+
+        $p1 = $this->makeProduct();
+        $p2 = $this->makeProduct();
+
+        $sp1 = SupplierProduct::create([
+            'supplier_id' => $supplier->id,
+            'product_id' => $p1->id,
+            'quality_id' => $quality->id,
+            'design_id' => $design->id,
+            'detail' => 'Quote 1',
+            'color' => 'Yellow',
+            'weight' => 3.0,
+            'weight_in_kpy' => '0',
+            'youktwat' => 0,
+            'youktwat_in_kpy' => '0',
+            'laukkha' => 0,
+            'lead_time_days' => 10,
+            'min_ar_date' => now()->addDays(10)->toDateString(),
+            'max_ar_date' => now()->addDays(14)->toDateString(),
+        ]);
+
+        $order = Order::create([
+            'user_id' => $user->id,
+            'branch_id' => $this->branch->id,
+            'department_id' => $dept->id,
+            'priority_id' => $this->priority->id,
+            'status_id' => 2,
+            'qty' => 2,
+            'is_scheduled' => false,
+        ]);
+
+        $line1 = OrderLine::create([
+            'order_id' => $order->id,
+            'product_id' => $p1->id,
+            'odoo_reference_snapshot' => $p1->odoo_reference,
+            'product_name_snapshot' => $p1->product_name,
+            'weight_min' => 2.0,
+            'weight_max' => 3.0,
+            'requested_qty' => 1,
+            'confirmed_qty' => 1,
+            'qty' => 1,
+            'line_status' => 'confirmed',
+        ]);
+        $line2 = OrderLine::create([
+            'order_id' => $order->id,
+            'product_id' => $p2->id,
+            'odoo_reference_snapshot' => $p2->odoo_reference,
+            'product_name_snapshot' => $p2->product_name,
+            'weight_min' => 2.0,
+            'weight_max' => 3.0,
+            'requested_qty' => 1,
+            'confirmed_qty' => 1,
+            'qty' => 1,
+            'line_status' => 'confirmed',
+        ]);
+
+        \App\Models\RequestedOrder::create([
+            'order_id' => $order->id,
+            'order_line_id' => $line1->id,
+            'supplier_product_id' => $sp1->id,
+        ]);
+
+        $this->actingAs($user)
+            ->postJson("/order/purchases/lines/{$line1->id}/request")
+            ->assertOk()
+            ->assertJsonPath('is_partial_request', true);
+
+        $this->assertEquals(2, $order->fresh()->status_id);
+
+        $this->actingAs($user)
+            ->postJson("/order/orders/{$order->id}/lines/{$line2->id}/cancel", [
+                'cancel_reason' => 'No supplier available',
+            ])
+            ->assertOk()
+            ->assertJsonPath('order_canceled', false)
+            ->assertJsonPath('order_transitioned', true)
+            ->assertJsonPath('new_status_id', 3);
+
+        $this->assertEquals('canceled', $line2->fresh()->line_status);
+        $this->assertEquals(3, $order->fresh()->status_id);
+    }
 }

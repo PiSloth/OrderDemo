@@ -35,6 +35,24 @@ class OrderApprovalController extends Controller
     ) {}
 
     /**
+     * Constrain an OrderLine query to lines ready for AGM approval:
+     * - Fully requested orders (Status #3): active lines not yet approved/ordered/arrived/closed/canceled
+     * - Partially requested orders (Status #2): lines individually marked line_status = 'requested'
+     */
+    protected function applyReadyForApprovalScope($query)
+    {
+        return $query->where(function ($q) {
+            $q->where(function ($sub) {
+                $sub->where(fn ($ls) => $ls->whereNull('line_status')->orWhereNotIn('line_status', ['approved', 'ordered', 'arrived', 'closed', 'canceled']))
+                    ->whereHas('order', fn ($oq) => $oq->where('status_id', 3)->where('is_scheduled', false));
+            })->orWhere(function ($sub) {
+                $sub->where('line_status', 'requested')
+                    ->whereHas('order', fn ($oq) => $oq->where('status_id', 2)->where('is_scheduled', false));
+            });
+        });
+    }
+
+    /**
      * Approvals Queue (Status 3 -> Status 4):
      * Shows all pending Requested order lines directly in a detail table with Approve buttons,
      * filterable by Gold Type, Item Name, Branch Name, and Search, and optionally grouped inline
@@ -51,9 +69,7 @@ class OrderApprovalController extends Controller
             $groupBy = 'none';
         }
 
-        $requestedLines = OrderLine::query()
-            ->where(fn ($q) => $q->whereNull('line_status')->orWhereNotIn('line_status', ['approved', 'ordered', 'arrived', 'closed', 'canceled']))
-            ->whereHas('order', fn ($q) => $q->where('status_id', 3)->where('is_scheduled', false))
+        $requestedLines = $this->applyReadyForApprovalScope(OrderLine::query())
             ->with([
                 'order:id,order_number,branch_id,status_id,quality_id,design_id',
                 'order.branch:id,name',
@@ -313,10 +329,7 @@ class OrderApprovalController extends Controller
         $supplier = Supplier::findOrFail((int) $validated['supplier_id']);
         $lineIds = array_values(array_unique(array_map('intval', $validated['order_line_ids'])));
 
-        $lines = OrderLine::query()
-            ->whereIn('id', $lineIds)
-            ->where(fn ($q) => $q->whereNull('line_status')->orWhereNotIn('line_status', ['approved', 'ordered', 'arrived', 'closed', 'canceled']))
-            ->whereHas('order', fn ($q) => $q->where('status_id', 3)->where('is_scheduled', false))
+        $lines = $this->applyReadyForApprovalScope(OrderLine::query()->whereIn('id', $lineIds))
             ->with(['product', 'order', 'approvedOrder'])
             ->get();
 
@@ -439,10 +452,11 @@ class OrderApprovalController extends Controller
         $lineInputs = collect($validated['lines'])->keyBy('order_line_id');
         $lineIds = $lineInputs->keys()->map(fn ($id) => (int) $id)->all();
 
-        $lines = OrderLine::query()
-            ->when($productId !== null, fn ($q) => $q->where('product_id', $productId))
-            ->whereIn('id', $lineIds)
-            ->whereHas('order', fn ($q) => $q->where('status_id', 3))
+        $lines = $this->applyReadyForApprovalScope(
+            OrderLine::query()
+                ->when($productId !== null, fn ($q) => $q->where('product_id', $productId))
+                ->whereIn('id', $lineIds)
+        )
             ->with(['order.todoReferences.todo.status'])
             ->get();
 
@@ -556,6 +570,7 @@ class OrderApprovalController extends Controller
                         'activeTodoTask' => $todoCtx['activeTodoTask'],
                     ];
                 } else {
+                    $oldStatusId = (int) $order->status_id;
                     $order->update([
                         'status_id' => 4,
                         'validator_remark' => $approveNote !== '' ? $approveNote : $order->validator_remark,
@@ -572,7 +587,7 @@ class OrderApprovalController extends Controller
                     $this->ruleEngine->triggerForModel(
                         $order->fresh(),
                         'state_change',
-                        ['from_status_id' => 3, 'to_status_id' => 4, 'status_id' => 4],
+                        ['from_status_id' => $oldStatusId, 'to_status_id' => 4, 'status_id' => 4],
                         $user
                     );
                     $autoTransitionedOrderIds[] = $order->id;

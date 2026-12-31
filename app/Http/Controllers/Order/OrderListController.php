@@ -33,7 +33,7 @@ class OrderListController extends Controller
                 'department:id,name',
                 'status:id,name',
                 'priority:id,name,color',
-                'lines:id,order_id,product_id,odoo_reference_snapshot,product_name_snapshot,weight_min,weight_max,requested_qty,confirmed_qty,approved_qty,qty,arrived_qty,return_qty,closed_qty',
+                'lines:id,order_id,product_id,line_status,odoo_reference_snapshot,product_name_snapshot,weight_min,weight_max,requested_qty,confirmed_qty,approved_qty,qty,arrived_qty,return_qty,closed_qty',
             ])
             ->withCount('lines');
 
@@ -85,6 +85,13 @@ class OrderListController extends Controller
                 $productLabel .= ' +' . ($order->lines->count() - 1) . ' more';
             }
 
+            $activeLines = $order->lines->filter(fn ($l) => $l->line_status !== 'canceled');
+            $activeCount = $activeLines->count();
+            $requestedCount = $activeLines->filter(
+                fn ($l) => in_array($l->line_status, ['requested', 'approved', 'ordered', 'arrived', 'closed'], true)
+            )->count();
+            $isPartialRequest = (int) $order->status_id === 2 && $requestedCount > 0 && $requestedCount < $activeCount;
+
             return [
                 'id' => $order->id,
                 'order_number' => $order->order_number,
@@ -94,7 +101,10 @@ class OrderListController extends Controller
                 'department_name' => $order->department?->name ?? '-',
                 'requester_name' => $order->user?->name ?? '-',
                 'status_id' => (int) $order->status_id,
-                'status_name' => $order->status?->name ?? "Status #{$order->status_id}",
+                'status_name' => $isPartialRequest ? 'Partial Request' : ($order->status?->name ?? "Status #{$order->status_id}"),
+                'is_partial_request' => $isPartialRequest,
+                'requested_lines_count' => $requestedCount,
+                'active_lines_count' => $activeCount,
                 'priority_name' => $order->priority?->name ?? '-',
                 'total_qty' => $order->lines->isNotEmpty()
                     ? (int) $order->lines->sum(fn ($l) => $l->effectiveQty())
