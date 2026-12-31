@@ -20,6 +20,14 @@ class SoftwareAccountEvidenceService
         'application/pdf',
     ];
 
+    protected const INLINE_PREVIEW_MIMES = [
+        'image/png',
+        'image/jpeg',
+        'image/webp',
+        'image/gif',
+        'application/pdf',
+    ];
+
     protected const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
 
     /**
@@ -117,6 +125,44 @@ class SoftwareAccountEvidenceService
 
             return $evidence;
         });
+    }
+
+    /**
+     * Serve authorized private evidence inline for safe previewable MIME types (images, PDF),
+     * falling back to download for everything else.
+     */
+    public function previewEvidence(SoftwareAccountEvidence $evidence, int $actorUserId): StreamedResponse
+    {
+        if (!Storage::disk($evidence->storage_disk)->exists($evidence->file_path)) {
+            abort(404, "Evidence file not found in private storage.");
+        }
+
+        $mime = strtolower((string) ($evidence->mime_type ?: Storage::disk($evidence->storage_disk)->mimeType($evidence->file_path)));
+        if (!in_array($mime, self::INLINE_PREVIEW_MIMES, true)) {
+            return $this->downloadEvidence($evidence, $actorUserId);
+        }
+
+        SoftwareAccountAuditService::log(
+            action: 'evidence.previewed',
+            entityType: 'SoftwareAccountEvidence',
+            entityId: $evidence->id,
+            softwareAccountId: $evidence->software_account_id,
+            outcome: 'success',
+            metadata: ['filename' => $evidence->original_filename],
+            actorUserId: $actorUserId
+        );
+
+        $safeFilename = str_replace(['"', "\r", "\n"], ['\\"', '', ''], $evidence->original_filename);
+
+        return Storage::disk($evidence->storage_disk)->response(
+            $evidence->file_path,
+            $evidence->original_filename,
+            [
+                'Content-Type' => $mime,
+                'Content-Disposition' => "inline; filename=\"{$safeFilename}\"",
+                'Cache-Control' => 'private, max-age=300',
+            ]
+        );
     }
 
     /**

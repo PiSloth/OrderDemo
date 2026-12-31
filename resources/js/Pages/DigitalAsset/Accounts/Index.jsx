@@ -61,7 +61,8 @@ import {
     FactCheck as FactCheckIcon,
     Download as DownloadIcon,
     Cancel as CancelIcon,
-    OpenInNew as OpenInNewIcon
+    OpenInNew as OpenInNewIcon,
+    ZoomIn as ZoomInIcon
 } from '@mui/icons-material';
 import UserSelectModal from '@/components/IT/UserSelectModal';
 import {
@@ -118,6 +119,7 @@ export default function AccountsIndex({
     const [selectedAccountIdForEvidence, setSelectedAccountIdForEvidence] = useState(null);
     const [reviewNotesMap, setReviewNotesMap] = useState({});
     const [verifyingEvidenceId, setVerifyingEvidenceId] = useState(null);
+    const [zoomedEvidence, setZoomedEvidence] = useState(null);
 
     const selectedAccountForEvidence = useMemo(() => {
         if (!selectedAccountIdForEvidence) return null;
@@ -325,6 +327,20 @@ export default function AccountsIndex({
         if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
         if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
         return `${n} B`;
+    };
+
+    const isImageEvidence = (ev) => {
+        if (!ev) return false;
+        const mime = String(ev.mime_type || '').toLowerCase();
+        if (mime.startsWith('image/') && !mime.includes('svg')) return true;
+        return /\.(png|jpe?g|webp|gif)$/i.test(String(ev.original_filename || ''));
+    };
+
+    const isPdfEvidence = (ev) => {
+        if (!ev) return false;
+        const mime = String(ev.mime_type || '').toLowerCase();
+        if (mime === 'application/pdf') return true;
+        return /\.pdf$/i.test(String(ev.original_filename || ''));
     };
 
     const handleVerifyEvidenceInline = (evidenceId, status) => {
@@ -2228,9 +2244,14 @@ export default function AccountsIndex({
                     <Stack spacing={2}>
                         {(selectedAccountForEvidence?.pending_evidence || []).map((ev) => {
                             const isBusy = verifyingEvidenceId === ev.id;
+                            const isImg = isImageEvidence(ev);
+                            const isPdf = isPdfEvidence(ev);
+                            const previewUrl = `/digital-assets/evidence/${ev.id}/preview`;
+                            const downloadUrl = `/digital-assets/evidence/${ev.id}/download`;
+
                             return (
                                 <Paper key={ev.id} variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
-                                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 1.5, mb: canVerifyEvidence ? 1.5 : 0 }}>
+                                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 1.5, mb: 1.5 }}>
                                         <Box sx={{ minWidth: 0, flex: 1 }}>
                                             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ mb: 0.5 }}>
                                                 <Chip
@@ -2251,18 +2272,82 @@ export default function AccountsIndex({
                                                 {ev.created_at ? ` • ${new Date(ev.created_at).toLocaleString()}` : ''}
                                             </Typography>
                                         </Box>
-                                        <Button
-                                            size="small"
-                                            variant="outlined"
-                                            startIcon={<DownloadIcon />}
-                                            href={`/digital-assets/evidence/${ev.id}/download`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            sx={{ textTransform: 'none', borderRadius: 1.5 }}
-                                        >
-                                            Download / View
-                                        </Button>
+                                        <Stack direction="row" spacing={1} alignItems="center">
+                                            {isImg && (
+                                                <Button
+                                                    size="small"
+                                                    variant="outlined"
+                                                    startIcon={<ZoomInIcon />}
+                                                    onClick={() => setZoomedEvidence(ev)}
+                                                    sx={{ textTransform: 'none', borderRadius: 1.5 }}
+                                                >
+                                                    Zoom
+                                                </Button>
+                                            )}
+                                            <Button
+                                                size="small"
+                                                variant="outlined"
+                                                color="inherit"
+                                                startIcon={<DownloadIcon />}
+                                                href={downloadUrl}
+                                                sx={{ textTransform: 'none', borderRadius: 1.5 }}
+                                            >
+                                                Download
+                                            </Button>
+                                        </Stack>
                                     </Box>
+
+                                    {isImg && (
+                                        <Box
+                                            sx={{
+                                                mb: canVerifyEvidence ? 1.5 : 0,
+                                                p: 1,
+                                                bgcolor: 'grey.100',
+                                                borderRadius: 1.5,
+                                                border: 1,
+                                                borderColor: 'divider',
+                                                textAlign: 'center',
+                                            }}
+                                        >
+                                            <Box
+                                                component="img"
+                                                src={previewUrl}
+                                                alt={ev.original_filename}
+                                                onClick={() => setZoomedEvidence(ev)}
+                                                sx={{
+                                                    maxWidth: '100%',
+                                                    maxHeight: 360,
+                                                    objectFit: 'contain',
+                                                    borderRadius: 1,
+                                                    cursor: 'zoom-in',
+                                                    display: 'block',
+                                                    mx: 'auto',
+                                                }}
+                                            />
+                                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>
+                                                Click image to zoom
+                                            </Typography>
+                                        </Box>
+                                    )}
+
+                                    {!isImg && isPdf && (
+                                        <Box sx={{ mb: canVerifyEvidence ? 1.5 : 0 }}>
+                                            <Box
+                                                component="iframe"
+                                                src={previewUrl}
+                                                title={ev.original_filename}
+                                                sx={{
+                                                    width: '100%',
+                                                    height: 360,
+                                                    border: 1,
+                                                    borderColor: 'divider',
+                                                    borderRadius: 1.5,
+                                                    display: 'block',
+                                                    bgcolor: 'grey.50',
+                                                }}
+                                            />
+                                        </Box>
+                                    )}
 
                                     {canVerifyEvidence && (
                                         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, pt: 1.25, borderTop: 1, borderColor: 'divider' }}>
@@ -2323,6 +2408,57 @@ export default function AccountsIndex({
                         color="inherit"
                         onClick={() => setSelectedAccountIdForEvidence(null)}
                         disabled={verifyingEvidenceId !== null}
+                        sx={{ textTransform: 'none', borderRadius: 2 }}
+                    >
+                        Close
+                    </Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* ── MODAL: Full-size Image Preview Zoom ───────────────────────── */}
+            <Dialog
+                open={Boolean(zoomedEvidence)}
+                onClose={() => setZoomedEvidence(null)}
+                maxWidth="lg"
+                fullWidth
+            >
+                <DialogTitle sx={{ fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 700, wordBreak: 'break-all' }}>
+                        {zoomedEvidence?.original_filename || 'Evidence Preview'}
+                    </Typography>
+                    <IconButton size="small" onClick={() => setZoomedEvidence(null)}>
+                        <CloseIcon fontSize="small" />
+                    </IconButton>
+                </DialogTitle>
+                <DialogContent dividers sx={{ bgcolor: 'grey.100', p: 2, textAlign: 'center' }}>
+                    {zoomedEvidence && (
+                        <Box
+                            component="img"
+                            src={`/digital-assets/evidence/${zoomedEvidence.id}/preview`}
+                            alt={zoomedEvidence.original_filename}
+                            sx={{
+                                maxWidth: '100%',
+                                maxHeight: '75vh',
+                                objectFit: 'contain',
+                                borderRadius: 1,
+                                display: 'block',
+                                mx: 'auto',
+                            }}
+                        />
+                    )}
+                </DialogContent>
+                <DialogActions sx={{ px: 3, py: 1.5, justifyContent: 'space-between' }}>
+                    <Button
+                        variant="outlined"
+                        startIcon={<DownloadIcon />}
+                        href={zoomedEvidence ? `/digital-assets/evidence/${zoomedEvidence.id}/download` : '#'}
+                        sx={{ textTransform: 'none', borderRadius: 2 }}
+                    >
+                        Download
+                    </Button>
+                    <Button
+                        variant="contained"
+                        onClick={() => setZoomedEvidence(null)}
                         sx={{ textTransform: 'none', borderRadius: 2 }}
                     >
                         Close

@@ -203,4 +203,30 @@ class SoftwareAccountEvidenceAndPrivacyTest extends TestCase
             ->where('accounts.data', fn ($rows) => collect($rows)->firstWhere('id', $this->account->id) === null)
         );
     }
+
+    public function test_evidence_preview_serves_image_inline_and_requires_authorization(): void
+    {
+        $role = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
+        $this->user->assignRole($role);
+
+        $evidence = $this->evidenceService->uploadEvidence(
+            account: $this->account,
+            definition: $this->propertyDef,
+            file: UploadedFile::fake()->create('inline_proof.png', 150, 'image/png'),
+            uploadedByUserId: $this->user->id
+        );
+
+        $response = $this->actingAs($this->user)
+            ->get("/digital-assets/evidence/{$evidence->id}/preview");
+
+        $response->assertOk();
+        $this->assertStringContainsString('inline', (string) $response->headers->get('content-disposition'));
+        $this->assertStringStartsWith('image/png', (string) $response->headers->get('content-type'));
+
+        // Unauthorized non-PIC user gets 403
+        $unauthorized = User::factory()->create(['role' => 'user', 'suspended' => false]);
+        $this->actingAs($unauthorized)
+            ->get("/digital-assets/evidence/{$evidence->id}/preview")
+            ->assertForbidden();
+    }
 }

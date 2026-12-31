@@ -69,4 +69,11 @@ class SoftwareAccountEvidenceController extends Controller
 
         return $this->evidenceService->downloadEvidence($evidence, auth()->id());
     }
+
+    public function preview(SoftwareAccountEvidence $evidence)
+    {
+        $this->authorize('view', $evidence->account);
+
+        return $this->evidenceService->previewEvidence($evidence, auth()->id());
+    }
 }

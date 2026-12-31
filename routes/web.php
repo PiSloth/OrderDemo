@@ -813,6 +813,7 @@ Route::middleware(['auth'])->prefix('digital-assets')->name('digital-assets.')->
     Route::post('/accounts/{account}/evidence', [\App\Http\Controllers\DigitalAsset\SoftwareAccountEvidenceController::class, 'upload'])->name('evidence.upload');
     Route::post('/evidence/{evidence}/verify', [\App\Http\Controllers\DigitalAsset\SoftwareAccountEvidenceController::class, 'verify'])->name('evidence.verify');
     Route::get('/evidence/{evidence}/download', [\App\Http\Controllers\DigitalAsset\SoftwareAccountEvidenceController::class, 'download'])->name('evidence.download');
+    Route::get('/evidence/{evidence}/preview', [\App\Http\Controllers\DigitalAsset\SoftwareAccountEvidenceController::class, 'preview'])->name('evidence.preview');
 
     // Reviews
     Route::get('/reviews', [\App\Http\Controllers\DigitalAsset\SoftwareAccountReviewController::class, 'index'])->name('reviews.index');
