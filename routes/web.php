@@ -507,6 +507,7 @@ Route::middleware(['auth'])->prefix('operations')->name('operation.')->group(fun
 
         // IT Issue Root Cause Analysis & Management
         Route::get('/issues/root-causes', [IssueRootCauseAnalysisController::class, 'index'])->name('issues.root-causes.index');
+        Route::get('/issues/root-causes/export', [IssueRootCauseAnalysisController::class, 'export'])->name('issues.root-causes.export');
         Route::post('/issues/{issue}/root-cause', [IssueRootCauseAnalysisController::class, 'updateIssueRootCause'])->name('issues.root-cause.update');
         Route::post('/issues/root-causes', [IssueRootCauseAnalysisController::class, 'storeRootCause'])->name('issues.root-causes.store');
 

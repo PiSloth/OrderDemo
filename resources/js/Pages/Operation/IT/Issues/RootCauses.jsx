@@ -61,6 +61,7 @@ import {
     ListAlt as ListAltIcon,
     PieChart as PieChartIcon,
     Business as BusinessIcon,
+    FileDownload as FileDownloadIcon,
 } from '@mui/icons-material';
 import toast from 'react-hot-toast';
 import axios from 'axios';
@@ -161,6 +162,25 @@ export default function RootCauses({
                 preserveScroll: true,
             }
         );
+    };
+
+    // Handle Excel export with active filters
+    const handleExportExcel = () => {
+        const params = {};
+        if (filterDate) params.root_cause_date = filterDate;
+        if (filters.start_date) params.start_date = filters.start_date;
+        if (filters.end_date) params.end_date = filters.end_date;
+        const trimmedSearch = searchQuery.trim();
+        if (trimmedSearch) params.search = trimmedSearch;
+
+        const url = route('operation.it.issues.root-causes.export', params);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `it_issue_root_causes_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        toast.success('Downloading Excel file...');
     };
 
     // Handle Tab change
@@ -329,8 +349,8 @@ export default function RootCauses({
                         </Typography>
                     </Box>
 
-                    {/* Quick Stats Badges */}
-                    <Stack direction="row" spacing={1.5} alignItems="center">
+                    {/* Quick Stats Badges & Export */}
+                    <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
                         <Chip
                             icon={<BugReportIcon fontSize="small" />}
                             label={`Total Issues: ${totalIssuesCount}`}
@@ -343,6 +363,16 @@ export default function RootCauses({
                             color="primary"
                             sx={{ fontWeight: 600 }}
                         />
+                        <Button
+                            variant="contained"
+                            color="success"
+                            size="small"
+                            startIcon={<FileDownloadIcon />}
+                            onClick={handleExportExcel}
+                            sx={{ textTransform: 'none', borderRadius: 2, fontWeight: 600 }}
+                        >
+                            Export Excel
+                        </Button>
                     </Stack>
                 </Box>
 

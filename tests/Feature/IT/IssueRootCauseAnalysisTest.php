@@ -13,6 +13,7 @@ use App\Models\Position;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Inertia\Testing\AssertableInertia as Assert;
+use Spatie\SimpleExcel\SimpleExcelReader;
 use Tests\TestCase;
 
 class IssueRootCauseAnalysisTest extends TestCase
@@ -230,5 +231,144 @@ class IssueRootCauseAnalysisTest extends TestCase
             'id' => $rootCause->id,
             'name' => 'USER က လွဲမှားခြင်း',
         ]);
+    }
+
+    public function test_can_export_root_causes_to_excel_with_expected_columns_and_values(): void
+    {
+        $token = uniqid('exp_');
+        $rootCauseName = 'USER က လွဲမှားခြင်း ' . $token;
+        $rootCause = IssueRootCause::create([
+            'name' => $rootCauseName,
+            'category' => 'Human Factor',
+        ]);
+
+        // Issue 1: root cause + pivot remark + Myanmar Unicode text
+        $issue1 = $this->createSampleIssue("Export Issue One {$token}");
+        $issue1->update(['description' => "ပြဿနာ ဖော်ပြချက် {$token}"]);
+        $issue1->rootCauses()->attach($rootCause->id, [
+            'remark' => "Pivot remark {$token}",
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // Issue 2: root cause with fallback remark stored in issue_messages log note
+        $issue2 = $this->createSampleIssue("Export Issue Two {$token}");
+        $issue2->rootCauses()->attach($rootCause->id, [
+            'remark' => null,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        \App\IssueTracking\Models\IssueMessage::create([
+            'issue_id' => $issue2->id,
+            'created_by' => $this->user->id,
+            'message' => "Root Cause: {$rootCauseName}. Reason / Remark: Log note fallback {$token}",
+            'is_log_note' => true,
+        ]);
+
+        // Issue 3: no root cause assigned
+        $issue3 = $this->createSampleIssue("Export Issue Three {$token}");
+
+        $response = $this->get(route('operation.it.issues.root-causes.export', ['search' => $token]));
+
+        $response->assertStatus(200);
+        $disposition = (string) $response->headers->get('content-disposition');
+        $this->assertStringContainsString('.xlsx', $disposition);
+
+        $tempFile = $response->getFile()->getPathname();
+        try {
+            $reader = SimpleExcelReader::create($tempFile);
+            $headers = $reader->getHeaders();
+            $this->assertSame(
+                ['Issue Title', 'Issue Description', 'Root Cause', 'Root Cause Remark'],
+                $headers
+            );
+
+            $rows = $reader->getRows()->all();
+            $reader->close();
+            unset($reader);
+
+            $this->assertCount(3, $rows);
+
+            $rowsByTitle = collect($rows)->keyBy('Issue Title');
+
+            $row1 = $rowsByTitle->get("Export Issue One {$token}");
+            $this->assertNotNull($row1);
+            $this->assertSame("ပြဿနာ ဖော်ပြချက် {$token}", $row1['Issue Description']);
+            $this->assertSame($rootCauseName, $row1['Root Cause']);
+            $this->assertSame("Pivot remark {$token}", $row1['Root Cause Remark']);
+
+            $row2 = $rowsByTitle->get("Export Issue Two {$token}");
+            $this->assertNotNull($row2);
+            $this->assertSame($rootCauseName, $row2['Root Cause']);
+            $this->assertSame("Log note fallback {$token}", $row2['Root Cause Remark']);
+
+            $row3 = $rowsByTitle->get("Export Issue Three {$token}");
+            $this->assertNotNull($row3);
+            $this->assertSame('', $row3['Root Cause']);
+            $this->assertSame('', $row3['Root Cause Remark']);
+        } finally {
+            unset($reader);
+            gc_collect_cycles();
+            if (is_file($tempFile)) {
+                @unlink($tempFile);
+            }
+        }
+    }
+
+    public function test_export_root_causes_respects_date_and_search_filters(): void
+    {
+        $token = uniqid('flt_');
+        $rootCause = IssueRootCause::create([
+            'name' => 'Filter Root Cause ' . $token,
+            'category' => 'Software',
+        ]);
+
+        $todayStr = now()->format('Y-m-d');
+
+        // Create 6 matching issues today (exceeds the 5-per-page UI pagination limit)
+        for ($i = 1; $i <= 6; $i++) {
+            $issue = $this->createSampleIssue("Filtered Today {$i} {$token}");
+            $issue->rootCauses()->attach($rootCause->id, [
+                'remark' => "Today remark {$i}",
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        // Create 1 issue yesterday (same search token, should be excluded by date filter)
+        $oldIssue = $this->createSampleIssue("Filtered Yesterday {$token}");
+        $oldIssue->rootCauses()->attach($rootCause->id, [
+            'remark' => 'Yesterday remark',
+            'created_at' => now()->subDays(2),
+            'updated_at' => now()->subDays(2),
+        ]);
+
+        $response = $this->get(route('operation.it.issues.root-causes.export', [
+            'root_cause_date' => $todayStr,
+            'search' => $token,
+        ]));
+
+        $response->assertStatus(200);
+        $tempFile = $response->getFile()->getPathname();
+
+        try {
+            $reader = SimpleExcelReader::create($tempFile);
+            $rows = $reader->getRows()->all();
+            $reader->close();
+            unset($reader);
+
+            $this->assertCount(6, $rows);
+            $titles = collect($rows)->pluck('Issue Title')->all();
+            $this->assertNotContains("Filtered Yesterday {$token}", $titles);
+            for ($i = 1; $i <= 6; $i++) {
+                $this->assertContains("Filtered Today {$i} {$token}", $titles);
+            }
+        } finally {
+            unset($reader);
+            gc_collect_cycles();
+            if (is_file($tempFile)) {
+                @unlink($tempFile);
+            }
+        }
     }
 }

@@ -7,9 +7,11 @@ use App\IssueTracking\Models\Issue;
 use App\IssueTracking\Models\IssueCategory;
 use App\IssueTracking\Models\IssueRootCause;
 use App\IssueTracking\Models\IssueRootCauseLog;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
+use Spatie\SimpleExcel\SimpleExcelWriter;
 
 class IssueRootCauseAnalysisController extends Controller
 {
@@ -27,7 +29,7 @@ class IssueRootCauseAnalysisController extends Controller
         $activeTab = $request->input('tab', 'list'); // 'list' | 'summary'
 
         // 1. Query issues for Tab 1
-        $query = Issue::with([
+        $query = $this->buildIssuesQuery($request, [
             'category',
             'status',
             'assignedUser',
@@ -35,47 +37,6 @@ class IssueRootCauseAnalysisController extends Controller
             'rootCauses',
             'messages' => fn($q) => $q->where('is_log_note', true)->latest(),
         ]);
-
-        // Filter by root cause created date
-        if ($rootCauseDate) {
-            $query->whereHas('rootCauses', function ($q) use ($rootCauseDate) {
-                $q->whereDate('issue_root_cause_logs.created_at', $rootCauseDate);
-            });
-        } elseif ($startDate && $endDate) {
-            $query->whereHas('rootCauses', function ($q) use ($startDate, $endDate) {
-                $q->whereBetween('issue_root_cause_logs.created_at', [$startDate . ' 00:00:00', $endDate . ' 23:59:59']);
-            });
-        } elseif ($startDate) {
-            $query->whereHas('rootCauses', function ($q) use ($startDate) {
-                $q->whereDate('issue_root_cause_logs.created_at', '>=', $startDate);
-            });
-        } elseif ($endDate) {
-            $query->whereHas('rootCauses', function ($q) use ($endDate) {
-                $q->whereDate('issue_root_cause_logs.created_at', '<=', $endDate);
-            });
-        }
-
-        // Search query
-        if ($search) {
-            $hasRcCatCol = \Illuminate\Support\Facades\Schema::hasColumn('issue_root_causes', 'category');
-            $query->where(function ($sub) use ($search, $hasRcCatCol) {
-                $sub->where('title', 'like', "%{$search}%")
-                    ->orWhere('description', 'like', "%{$search}%")
-                    ->orWhereHas('rootCauses', function ($rcQ) use ($search, $hasRcCatCol) {
-                        $rcQ->where('name', 'like', "%{$search}%");
-                        if ($hasRcCatCol) {
-                            $rcQ->orWhere('category', 'like', "%{$search}%");
-                        }
-                    })
-                    ->orWhereHas('messages', function ($mQ) use ($search) {
-                        $mQ->where('is_log_note', true)
-                            ->where('message', 'like', "%{$search}%");
-                    });
-            });
-        }
-
-        // Order by latest
-        $query->orderByDesc('id');
 
         // Paginate 5 items per page as requested
         $issues = $query->paginate(5)->withQueryString();
@@ -243,6 +204,98 @@ class IssueRootCauseAnalysisController extends Controller
             'totalIssuesCount' => Issue::count(),
             'totalLoggedCount' => DB::table('issue_root_cause_logs')->count(),
         ]);
+    }
+
+    /**
+     * Build the filtered issues query shared between index and export.
+     */
+    private function buildIssuesQuery(Request $request, array $relations): Builder
+    {
+        $rootCauseDate = $request->input('root_cause_date');
+        $startDate = $request->input('start_date');
+        $endDate = $request->input('end_date');
+        $search = $request->input('search');
+
+        $query = Issue::with($relations);
+
+        // Filter by root cause created date
+        if ($rootCauseDate) {
+            $query->whereHas('rootCauses', function ($q) use ($rootCauseDate) {
+                $q->whereDate('issue_root_cause_logs.created_at', $rootCauseDate);
+            });
+        } elseif ($startDate && $endDate) {
+            $query->whereHas('rootCauses', function ($q) use ($startDate, $endDate) {
+                $q->whereBetween('issue_root_cause_logs.created_at', [$startDate . ' 00:00:00', $endDate . ' 23:59:59']);
+            });
+        } elseif ($startDate) {
+            $query->whereHas('rootCauses', function ($q) use ($startDate) {
+                $q->whereDate('issue_root_cause_logs.created_at', '>=', $startDate);
+            });
+        } elseif ($endDate) {
+            $query->whereHas('rootCauses', function ($q) use ($endDate) {
+                $q->whereDate('issue_root_cause_logs.created_at', '<=', $endDate);
+            });
+        }
+
+        // Search query
+        if ($search) {
+            $hasRcCatCol = \Illuminate\Support\Facades\Schema::hasColumn('issue_root_causes', 'category');
+            $query->where(function ($sub) use ($search, $hasRcCatCol) {
+                $sub->where('title', 'like', "%{$search}%")
+                    ->orWhere('description', 'like', "%{$search}%")
+                    ->orWhereHas('rootCauses', function ($rcQ) use ($search, $hasRcCatCol) {
+                        $rcQ->where('name', 'like', "%{$search}%");
+                        if ($hasRcCatCol) {
+                            $rcQ->orWhere('category', 'like', "%{$search}%");
+                        }
+                    })
+                    ->orWhereHas('messages', function ($mQ) use ($search) {
+                        $mQ->where('is_log_note', true)
+                            ->where('message', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        return $query->orderByDesc('id');
+    }
+
+    /**
+     * Export filtered issues with root cause and remark to Excel (.xlsx).
+     */
+    public function export(Request $request)
+    {
+        $query = $this->buildIssuesQuery($request, [
+            'rootCauses',
+            'messages' => fn($q) => $q->where('is_log_note', true)->latest(),
+        ]);
+
+        $tempPath = storage_path('app/it_issue_root_causes_' . now()->format('Ymd_His') . '_' . uniqid() . '.xlsx');
+        $downloadName = 'it_issue_root_causes_' . now()->format('Y-m-d') . '.xlsx';
+
+        $writer = SimpleExcelWriter::create($tempPath);
+        $writer->addHeader([
+            'Issue Title',
+            'Issue Description',
+            'Root Cause',
+            'Root Cause Remark',
+        ]);
+
+        $query->chunk(500, function ($issues) use ($writer) {
+            foreach ($issues as $issue) {
+                $writer->addRow([
+                    'Issue Title' => $issue->title ?? '',
+                    'Issue Description' => $issue->description ?? '',
+                    'Root Cause' => $issue->rootCauses->pluck('name')->filter()->implode(', '),
+                    'Root Cause Remark' => $issue->root_cause_remark ?? '',
+                ]);
+            }
+        });
+
+        $writer->close();
+
+        return response()->download($tempPath, $downloadName, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ])->deleteFileAfterSend(true);
     }
 
     /**
