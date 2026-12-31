@@ -10,6 +10,7 @@ use App\Services\DigitalAsset\SoftwareAccountEvidenceService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
 use InvalidArgumentException;
 use Tests\TestCase;
 
@@ -109,6 +110,97 @@ class SoftwareAccountEvidenceAndPrivacyTest extends TestCase
             definition: $this->propertyDef,
             file: $file,
             uploadedByUserId: $this->user->id
+        );
+    }
+
+    public function test_accounts_index_exposes_pending_evidence_stats_and_filters_pending_accounts(): void
+    {
+        $role = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
+        $this->user->assignRole($role);
+
+        $acceptedOnlyAccount = SoftwareAccount::create([
+            'software_platform_id' => $this->platform->id,
+            'account_name' => 'Accepted Only Account ' . uniqid(),
+            'username' => 'accepted@company.test',
+            'properties' => [],
+            'created_by' => $this->user->id,
+        ]);
+
+        // Account 1: 1 pending + 1 accepted evidence
+        $this->evidenceService->uploadEvidence(
+            account: $this->account,
+            definition: $this->propertyDef,
+            file: UploadedFile::fake()->create('pending_proof.png', 200, 'image/png'),
+            uploadedByUserId: $this->user->id
+        );
+        $acceptedOnAcc1 = $this->evidenceService->uploadEvidence(
+            account: $this->account,
+            definition: $this->propertyDef,
+            file: UploadedFile::fake()->create('accepted_proof.png', 200, 'image/png'),
+            uploadedByUserId: $this->user->id
+        );
+        $this->evidenceService->verifyEvidence($acceptedOnAcc1, 'accepted', $this->user->id);
+
+        // Account 2: only accepted evidence
+        $acceptedOnAcc2 = $this->evidenceService->uploadEvidence(
+            account: $acceptedOnlyAccount,
+            definition: $this->propertyDef,
+            file: UploadedFile::fake()->create('accepted_only.pdf', 200, 'application/pdf'),
+            uploadedByUserId: $this->user->id
+        );
+        $this->evidenceService->verifyEvidence($acceptedOnAcc2, 'accepted', $this->user->id);
+
+        $response = $this->actingAs($this->user)->get('/digital-assets/accounts?evidence_status=pending');
+
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('DigitalAsset/Accounts/Index')
+            ->where('permissions.canVerifyEvidence', true)
+            ->where('filters.evidence_status', 'pending')
+            ->where('stats.pending_evidence_accounts', fn ($count) => $count >= 1)
+            ->where('stats.pending_evidence_count', fn ($count) => $count >= 1)
+            ->where('accounts.data', function ($rows) use ($acceptedOnlyAccount) {
+                $collection = collect($rows);
+                $hasPendingAcc = $collection->firstWhere('id', $this->account->id);
+                if (!$hasPendingAcc) {
+                    return false;
+                }
+                if ($collection->firstWhere('id', $acceptedOnlyAccount->id)) {
+                    return false;
+                }
+                return ($hasPendingAcc['pending_evidence_count'] ?? 0) === 1
+                    && count($hasPendingAcc['pending_evidence'] ?? []) === 1
+                    && ($hasPendingAcc['pending_evidence'][0]['original_filename'] ?? '') === 'pending_proof.png';
+            })
+        );
+    }
+
+    public function test_approving_evidence_removes_account_from_pending_evidence_filter(): void
+    {
+        $role = \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
+        $this->user->assignRole($role);
+
+        $evidence = $this->evidenceService->uploadEvidence(
+            account: $this->account,
+            definition: $this->propertyDef,
+            file: UploadedFile::fake()->create('verify_me.png', 150, 'image/png'),
+            uploadedByUserId: $this->user->id
+        );
+
+        $this->actingAs($this->user)
+            ->post("/digital-assets/evidence/{$evidence->id}/verify", [
+                'status' => 'accepted',
+                'review_notes' => 'Approved from accounts catalog',
+            ])
+            ->assertRedirect();
+
+        $this->assertEquals('accepted', $evidence->fresh()->status);
+
+        $response = $this->actingAs($this->user)->get('/digital-assets/accounts?evidence_status=pending');
+        $response->assertOk();
+        $response->assertInertia(fn (Assert $page) => $page
+            ->component('DigitalAsset/Accounts/Index')
+            ->where('accounts.data', fn ($rows) => collect($rows)->firstWhere('id', $this->account->id) === null)
         );
     }
 }

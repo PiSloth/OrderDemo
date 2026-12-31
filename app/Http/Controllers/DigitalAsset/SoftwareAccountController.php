@@ -5,6 +5,7 @@ namespace App\Http\Controllers\DigitalAsset;
 use App\Http\Controllers\Controller;
 use App\Models\DigitalAsset\SoftwareAccount;
 use App\Models\DigitalAsset\SoftwareAccountEmail;
+use App\Models\DigitalAsset\SoftwareAccountEvidence;
 use App\Models\DigitalAsset\SoftwareAccountPic;
 use App\Models\DigitalAsset\SoftwareAccountPropertyHistory;
 use App\Models\DigitalAsset\SoftwarePlatform;
@@ -39,8 +40,11 @@ class SoftwareAccountController extends Controller
             'activePics.user.branch',
             'activePics.user.position',
             'activePics.user.officePosition',
-            'emails.emailRecord'
-        ]);
+            'emails.emailRecord',
+            'pendingEvidence' => fn ($q) => $q
+                ->with(['propertyDefinition:id,label,code', 'uploadedByUser:id,name'])
+                ->latest(),
+        ])->withCount('pendingEvidence');
 
         if ($request->filled('search')) {
             $search = $request->input('search');
@@ -62,6 +66,10 @@ class SoftwareAccountController extends Controller
             $query->where('security_status', $request->input('security_status'));
         }
 
+        if ($request->input('evidence_status') === 'pending') {
+            $query->whereHas('pendingEvidence');
+        }
+
         $accounts = $query->orderBy('account_name')->paginate(15)->withQueryString();
 
         $platforms = SoftwarePlatform::where('status', 'active')->orderBy('name')->get(['id', 'name', 'code']);
@@ -75,6 +83,8 @@ class SoftwareAccountController extends Controller
                 $q->where('security_status', 'needs_review')
                   ->orWhere('next_review_at', '<=', now());
             })->count(),
+            'pending_evidence_accounts' => SoftwareAccount::whereHas('pendingEvidence')->count(),
+            'pending_evidence_count' => SoftwareAccountEvidence::where('status', 'pending')->count(),
         ];
 
         $users = User::with(['department', 'branch', 'position', 'officePosition'])
@@ -88,7 +98,7 @@ class SoftwareAccountController extends Controller
         return Inertia::render('DigitalAsset/Accounts/Index', [
             'accounts' => $accounts,
             'platforms' => $platforms,
-            'filters' => $request->only(['search', 'platform_id', 'lifecycle_status', 'security_status']),
+            'filters' => $request->only(['search', 'platform_id', 'lifecycle_status', 'security_status', 'evidence_status']),
             'stats' => $stats,
             'users' => $users,
             'departments' => $departments,
@@ -99,6 +109,7 @@ class SoftwareAccountController extends Controller
                 'canView' => auth()->user()?->can('viewAny', SoftwareAccount::class) ?? false,
                 'canEdit' => auth()->user() ? (auth()->user()->isSuperUser() || auth()->user()->isFromItDepartment() || auth()->user()->isAdmin() || auth()->user()->can('account.edit') || auth()->user()->can('account.update') || auth()->user()->can('digital_asset.account.update')) : false,
                 'canDelete' => auth()->user() ? (auth()->user()->isSuperUser() || auth()->user()->isFromItDepartment() || auth()->user()->isAdmin() || auth()->user()->can('account.delete') || auth()->user()->can('digital_asset.account.delete') || auth()->user()->can('digital_asset.account.retire')) : false,
+                'canVerifyEvidence' => auth()->user() ? (auth()->user()->isSuperUser() || auth()->user()->isFromItDepartment() || auth()->user()->isAdmin() || auth()->user()->can('digital_asset.evidence.verify')) : false,
             ],
         ]);
     }

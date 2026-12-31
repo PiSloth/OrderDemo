@@ -70,6 +70,12 @@ class SoftwareAccount extends Model
         return $this->hasMany(SoftwareAccountEvidence::class, 'software_account_id');
     }
 
+    public function pendingEvidence(): HasMany
+    {
+        return $this->hasMany(SoftwareAccountEvidence::class, 'software_account_id')
+            ->where('status', 'pending');
+    }
+
     public function reviews(): HasMany
     {
         return $this->hasMany(SoftwareAccountReview::class, 'software_account_id');

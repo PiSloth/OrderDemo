@@ -57,7 +57,11 @@ import {
     Badge as BadgeIcon,
     Star as StarIcon,
     Edit as EditIcon,
-    Delete as DeleteIcon
+    Delete as DeleteIcon,
+    FactCheck as FactCheckIcon,
+    Download as DownloadIcon,
+    Cancel as CancelIcon,
+    OpenInNew as OpenInNewIcon
 } from '@mui/icons-material';
 import UserSelectModal from '@/components/IT/UserSelectModal';
 import {
@@ -98,6 +102,7 @@ export default function AccountsIndex({
     const canCreate = permissions?.canCreate ?? authCan?.accountCreate ?? true;
     const canEdit = permissions?.canEdit ?? authCan?.accountEdit ?? true;
     const canDelete = permissions?.canDelete ?? authCan?.accountDelete ?? true;
+    const canVerifyEvidence = permissions?.canVerifyEvidence ?? false;
 
     // ── Tab Navigation State ────────────────────────────────────────────────
     const [currentTab, setCurrentTab] = useState(0);
@@ -107,6 +112,25 @@ export default function AccountsIndex({
     const [platformId, setPlatformId] = useState(filters.platform_id || '');
     const [lifecycleStatus, setLifecycleStatus] = useState(filters.lifecycle_status || '');
     const [securityStatus, setSecurityStatus] = useState(filters.security_status || '');
+    const [evidenceStatus, setEvidenceStatus] = useState(filters.evidence_status || '');
+
+    // ── Inline Pending Evidence Review & Approve Modal State ────────────────
+    const [selectedAccountIdForEvidence, setSelectedAccountIdForEvidence] = useState(null);
+    const [reviewNotesMap, setReviewNotesMap] = useState({});
+    const [verifyingEvidenceId, setVerifyingEvidenceId] = useState(null);
+
+    const selectedAccountForEvidence = useMemo(() => {
+        if (!selectedAccountIdForEvidence) return null;
+        return (accounts?.data || []).find((a) => a.id === selectedAccountIdForEvidence) || null;
+    }, [accounts?.data, selectedAccountIdForEvidence]);
+
+    useEffect(() => {
+        if (selectedAccountIdForEvidence === null) return;
+        const pendingList = selectedAccountForEvidence?.pending_evidence || [];
+        if (!selectedAccountForEvidence || pendingList.length === 0) {
+            setSelectedAccountIdForEvidence(null);
+        }
+    }, [selectedAccountIdForEvidence, selectedAccountForEvidence]);
 
     // ── Tab 1: PIC Access Report (By Person) State ──────────────────────────
     const [selectedPicUserId, setSelectedPicUserId] = useState('');
@@ -251,13 +275,24 @@ export default function AccountsIndex({
         const nextPlatform = overrides.platform_id !== undefined ? overrides.platform_id : platformId;
         const nextLifecycle = overrides.lifecycle_status !== undefined ? overrides.lifecycle_status : lifecycleStatus;
         const nextSecurity = overrides.security_status !== undefined ? overrides.security_status : securityStatus;
+        const nextEvidence = overrides.evidence_status !== undefined ? overrides.evidence_status : evidenceStatus;
 
         router.get('/digital-assets/accounts', {
             search: nextSearch?.trim() || undefined,
             platform_id: nextPlatform || undefined,
             lifecycle_status: nextLifecycle || undefined,
             security_status: nextSecurity || undefined,
+            evidence_status: nextEvidence || undefined,
         }, { preserveState: true, replace: true, preserveScroll: true });
+    };
+
+    const handleTogglePendingEvidenceFilter = () => {
+        const nextVal = evidenceStatus === 'pending' ? '' : 'pending';
+        setEvidenceStatus(nextVal);
+        if (currentTab !== 0) {
+            setCurrentTab(0);
+        }
+        triggerAutoFilter({ evidence_status: nextVal });
     };
 
     const handleFilter = () => {
@@ -269,6 +304,7 @@ export default function AccountsIndex({
         setPlatformId('');
         setLifecycleStatus('');
         setSecurityStatus('');
+        setEvidenceStatus('');
         router.get('/digital-assets/accounts', {}, { preserveState: true, replace: true });
     };
 
@@ -278,8 +314,50 @@ export default function AccountsIndex({
             platform_id: platformId || undefined,
             lifecycle_status: lifecycleStatus || undefined,
             security_status: securityStatus || undefined,
+            evidence_status: evidenceStatus || undefined,
             page,
         }, { preserveState: true, replace: true });
+    };
+
+    // ── Inline Evidence Verification Handlers ───────────────────────────────
+    const formatFileSize = (bytes) => {
+        const n = Number(bytes || 0);
+        if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+        if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+        return `${n} B`;
+    };
+
+    const handleVerifyEvidenceInline = (evidenceId, status) => {
+        if (verifyingEvidenceId !== null) return;
+        setVerifyingEvidenceId(evidenceId);
+        router.post(`/digital-assets/evidence/${evidenceId}/verify`, {
+            status,
+            review_notes: reviewNotesMap[evidenceId] || null,
+        }, {
+            preserveState: true,
+            preserveScroll: true,
+            onSuccess: () => {
+                setReviewNotesMap((prev) => {
+                    const next = { ...prev };
+                    delete next[evidenceId];
+                    return next;
+                });
+                setSnackbar({
+                    open: true,
+                    message: status === 'accepted'
+                        ? 'Evidence approved and verified.'
+                        : 'Evidence rejected.',
+                    severity: 'success',
+                });
+            },
+            onError: (errors) => {
+                const msg = Object.values(errors)[0] || 'Failed to update evidence status.';
+                setSnackbar({ open: true, message: msg, severity: 'error' });
+            },
+            onFinish: () => {
+                setVerifyingEvidenceId(null);
+            },
+        });
     };
 
     // ── Create Account Handler ──────────────────────────────────────────────
@@ -488,56 +566,111 @@ export default function AccountsIndex({
             </Box>
 
             {/* Metrics Overview Cards */}
-            <Grid container spacing={2} sx={{ mb: 3 }}>
-                <Grid item xs={12} sm={6} md={3}>
-                    <Card sx={{ borderRadius: 2, boxShadow: 1 }}>
-                        <CardContent>
-                            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
-                                TOTAL ACCOUNTS
+            <Box
+                sx={{
+                    mb: 3,
+                    display: 'grid',
+                    gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(5, 1fr)' },
+                    gap: 2,
+                }}
+            >
+                <Card sx={{ borderRadius: 2, boxShadow: 1 }}>
+                    <CardContent>
+                        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
+                            TOTAL ACCOUNTS
+                        </Typography>
+                        <Typography variant="h4" sx={{ fontWeight: 700, mt: 0.5 }}>
+                            {stats.total_accounts || 0}
+                        </Typography>
+                    </CardContent>
+                </Card>
+                <Card sx={{ borderRadius: 2, boxShadow: 1 }}>
+                    <CardContent>
+                        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
+                            ACTIVE INVENTORY
+                        </Typography>
+                        <Typography variant="h4" sx={{ fontWeight: 700, mt: 0.5, color: 'primary.main' }}>
+                            {stats.active_accounts || 0}
+                        </Typography>
+                    </CardContent>
+                </Card>
+                <Card sx={{ borderRadius: 2, boxShadow: 1 }}>
+                    <CardContent>
+                        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
+                            COMPLIANT ACCOUNTS
+                        </Typography>
+                        <Typography variant="h4" sx={{ fontWeight: 700, mt: 0.5, color: 'success.main' }}>
+                            {stats.compliant_accounts || 0}
+                        </Typography>
+                    </CardContent>
+                </Card>
+                <Card sx={{ borderRadius: 2, boxShadow: 1 }}>
+                    <CardContent>
+                        <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
+                            NEEDS REVIEW / AT RISK
+                        </Typography>
+                        <Typography variant="h4" sx={{ fontWeight: 700, mt: 0.5, color: 'error.main' }}>
+                            {(stats.needs_review_accounts || 0) + (stats.at_risk_accounts || 0)}
+                        </Typography>
+                    </CardContent>
+                </Card>
+                <Card
+                    role="button"
+                    tabIndex={0}
+                    onClick={handleTogglePendingEvidenceFilter}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleTogglePendingEvidenceFilter();
+                        }
+                    }}
+                    sx={{
+                        borderRadius: 2,
+                        cursor: 'pointer',
+                        border: 2,
+                        borderColor: evidenceStatus === 'pending'
+                            ? 'warning.main'
+                            : (stats.pending_evidence_accounts || 0) > 0
+                                ? 'warning.light'
+                                : 'transparent',
+                        bgcolor: evidenceStatus === 'pending'
+                            ? 'rgba(245, 158, 11, 0.12)'
+                            : (stats.pending_evidence_accounts || 0) > 0
+                                ? 'rgba(245, 158, 11, 0.05)'
+                                : 'background.paper',
+                        boxShadow: evidenceStatus === 'pending' ? 3 : 1,
+                        transition: 'all 0.2s ease',
+                        '&:hover': {
+                            boxShadow: 4,
+                            borderColor: 'warning.main',
+                            transform: 'translateY(-1px)',
+                        },
+                    }}
+                >
+                    <CardContent>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                            <Typography variant="caption" color="warning.dark" sx={{ fontWeight: 700 }}>
+                                EVIDENCE PENDING
                             </Typography>
-                            <Typography variant="h4" sx={{ fontWeight: 700, mt: 0.5 }}>
-                                {stats.total_accounts || 0}
+                            <Chip
+                                size="small"
+                                label={evidenceStatus === 'pending' ? 'Filtered' : 'Click to filter'}
+                                color={evidenceStatus === 'pending' ? 'warning' : 'default'}
+                                variant={evidenceStatus === 'pending' ? 'filled' : 'outlined'}
+                                sx={{ height: 20, fontSize: '0.68rem', fontWeight: 700 }}
+                            />
+                        </Box>
+                        <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mt: 0.5 }}>
+                            <Typography variant="h4" sx={{ fontWeight: 700, color: 'warning.main' }}>
+                                {stats.pending_evidence_accounts || 0}
                             </Typography>
-                        </CardContent>
-                    </Card>
-                </Grid>
-                <Grid item xs={12} sm={6} md={3}>
-                    <Card sx={{ borderRadius: 2, boxShadow: 1 }}>
-                        <CardContent>
-                            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
-                                ACTIVE INVENTORY
+                            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                                {stats.pending_evidence_count || 0} pending file(s)
                             </Typography>
-                            <Typography variant="h4" sx={{ fontWeight: 700, mt: 0.5, color: 'primary.main' }}>
-                                {stats.active_accounts || 0}
-                            </Typography>
-                        </CardContent>
-                    </Card>
-                </Grid>
-                <Grid item xs={12} sm={6} md={3}>
-                    <Card sx={{ borderRadius: 2, boxShadow: 1 }}>
-                        <CardContent>
-                            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
-                                COMPLIANT ACCOUNTS
-                            </Typography>
-                            <Typography variant="h4" sx={{ fontWeight: 700, mt: 0.5, color: 'success.main' }}>
-                                {stats.compliant_accounts || 0}
-                            </Typography>
-                        </CardContent>
-                    </Card>
-                </Grid>
-                <Grid item xs={12} sm={6} md={3}>
-                    <Card sx={{ borderRadius: 2, boxShadow: 1 }}>
-                        <CardContent>
-                            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>
-                                NEEDS REVIEW / AT RISK
-                            </Typography>
-                            <Typography variant="h4" sx={{ fontWeight: 700, mt: 0.5, color: 'error.main' }}>
-                                {(stats.needs_review_accounts || 0) + (stats.at_risk_accounts || 0)}
-                            </Typography>
-                        </CardContent>
-                    </Card>
-                </Grid>
-            </Grid>
+                        </Box>
+                    </CardContent>
+                </Card>
+            </Box>
 
             {/* Tab Navigation */}
             <Card sx={{ mb: 3, borderRadius: 2, boxShadow: 1 }}>
@@ -680,7 +813,27 @@ export default function AccountsIndex({
                                     <MenuItem value="unknown">Unknown</MenuItem>
                                 </TextField>
 
-                                {(search || platformId || lifecycleStatus || securityStatus) && (
+                                <TextField
+                                    select
+                                    size="small"
+                                    label="Evidence"
+                                    value={evidenceStatus}
+                                    onChange={(e) => {
+                                        const next = e.target.value;
+                                        setEvidenceStatus(next);
+                                        triggerAutoFilter({ evidence_status: next });
+                                    }}
+                                    SelectProps={{ MenuProps: selectMenuProps }}
+                                    sx={{
+                                        flex: '0 1 180px',
+                                        minWidth: 160,
+                                    }}
+                                >
+                                    <MenuItem value="">All Evidence</MenuItem>
+                                    <MenuItem value="pending">Pending Evidence</MenuItem>
+                                </TextField>
+
+                                {(search || platformId || lifecycleStatus || securityStatus || evidenceStatus) && (
                                     <Button
                                         variant="outlined"
                                         color="inherit"
@@ -706,6 +859,7 @@ export default function AccountsIndex({
                                     <TableCell sx={{ fontWeight: 700 }}>Active PIC(s)</TableCell>
                                     <TableCell sx={{ fontWeight: 700 }}>Lifecycle</TableCell>
                                     <TableCell sx={{ fontWeight: 700 }}>Security Status</TableCell>
+                                    <TableCell sx={{ fontWeight: 700 }}>Evidence</TableCell>
                                     <TableCell sx={{ fontWeight: 700 }}>Next Review</TableCell>
                                     <TableCell align="right" sx={{ fontWeight: 700 }}>Action</TableCell>
                                 </TableRow>
@@ -767,12 +921,48 @@ export default function AccountsIndex({
                                             <TableCell>{getLifecycleBadge(account.lifecycle_status)}</TableCell>
                                             <TableCell>{getSecurityBadge(account.security_status)}</TableCell>
                                             <TableCell>
+                                                {(() => {
+                                                    const pendingCount = account.pending_evidence_count ?? account.pending_evidence?.length ?? 0;
+                                                    if (pendingCount > 0) {
+                                                        return (
+                                                            <Tooltip title="Click to review & approve pending evidence">
+                                                                <Chip
+                                                                    size="small"
+                                                                    icon={<FactCheckIcon sx={{ fontSize: '15px !important' }} />}
+                                                                    label={`${pendingCount} Pending`}
+                                                                    color="warning"
+                                                                    clickable
+                                                                    onClick={() => setSelectedAccountIdForEvidence(account.id)}
+                                                                    sx={{ fontWeight: 700, cursor: 'pointer' }}
+                                                                />
+                                                            </Tooltip>
+                                                        );
+                                                    }
+                                                    return (
+                                                        <Typography variant="caption" color="text.secondary">
+                                                            —
+                                                        </Typography>
+                                                    );
+                                                })()}
+                                            </TableCell>
+                                            <TableCell>
                                                 {account.next_review_at
                                                     ? new Date(account.next_review_at).toLocaleDateString()
                                                     : <Typography variant="caption" color="text.secondary">Not Scheduled</Typography>}
                                             </TableCell>
                                             <TableCell align="right">
                                                 <Stack direction="row" spacing={0.5} justifyContent="flex-end">
+                                                    {canVerifyEvidence && (account.pending_evidence_count ?? account.pending_evidence?.length ?? 0) > 0 && (
+                                                        <Tooltip title="Review & Approve Pending Evidence">
+                                                            <IconButton
+                                                                size="small"
+                                                                color="warning"
+                                                                onClick={() => setSelectedAccountIdForEvidence(account.id)}
+                                                            >
+                                                                <FactCheckIcon fontSize="small" />
+                                                            </IconButton>
+                                                        </Tooltip>
+                                                    )}
                                                     <Tooltip title="View Security Details">
                                                         <IconButton
                                                             size="small"
@@ -811,7 +1001,7 @@ export default function AccountsIndex({
                                     ))
                                 ) : (
                                     <TableRow>
-                                        <TableCell colSpan={8} align="center" sx={{ py: 4 }}>
+                                        <TableCell colSpan={9} align="center" sx={{ py: 4 }}>
                                             <Typography color="text.secondary">No software accounts found matching criteria.</Typography>
                                         </TableCell>
                                     </TableRow>
@@ -2001,6 +2191,141 @@ export default function AccountsIndex({
                         disabled={deletingAccount}
                     >
                         {deletingAccount ? 'Deleting...' : 'Delete Account'}
+                    </Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* ── MODAL: Pending Evidence Review & Approve ──────────────────── */}
+            <Dialog
+                open={Boolean(selectedAccountForEvidence)}
+                onClose={() => verifyingEvidenceId === null && setSelectedAccountIdForEvidence(null)}
+                maxWidth="md"
+                fullWidth
+            >
+                <DialogTitle sx={{ fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <FactCheckIcon color="warning" />
+                        <Box>
+                            <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
+                                Pending Evidence Review
+                            </Typography>
+                            <Typography variant="caption" color="text.secondary">
+                                {selectedAccountForEvidence?.account_name}
+                                {selectedAccountForEvidence?.platform?.name ? ` • ${selectedAccountForEvidence.platform.name}` : ''}
+                                {selectedAccountForEvidence?.username ? ` (${selectedAccountForEvidence.username})` : ''}
+                            </Typography>
+                        </Box>
+                    </Box>
+                    <IconButton
+                        size="small"
+                        onClick={() => setSelectedAccountIdForEvidence(null)}
+                        disabled={verifyingEvidenceId !== null}
+                    >
+                        <CloseIcon fontSize="small" />
+                    </IconButton>
+                </DialogTitle>
+                <DialogContent dividers>
+                    <Stack spacing={2}>
+                        {(selectedAccountForEvidence?.pending_evidence || []).map((ev) => {
+                            const isBusy = verifyingEvidenceId === ev.id;
+                            return (
+                                <Paper key={ev.id} variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+                                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 1.5, mb: canVerifyEvidence ? 1.5 : 0 }}>
+                                        <Box sx={{ minWidth: 0, flex: 1 }}>
+                                            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ mb: 0.5 }}>
+                                                <Chip
+                                                    size="small"
+                                                    color="primary"
+                                                    variant="outlined"
+                                                    label={ev.property_definition?.label || 'General'}
+                                                    sx={{ fontWeight: 600 }}
+                                                />
+                                                <Chip size="small" color="warning" label="Pending" sx={{ fontWeight: 600 }} />
+                                            </Stack>
+                                            <Typography variant="subtitle2" sx={{ fontWeight: 700, wordBreak: 'break-all' }}>
+                                                {ev.original_filename}
+                                            </Typography>
+                                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>
+                                                Size: {formatFileSize(ev.file_size_bytes)}
+                                                {' • '}Uploaded by: {ev.uploaded_by_user?.name || 'Unknown'}
+                                                {ev.created_at ? ` • ${new Date(ev.created_at).toLocaleString()}` : ''}
+                                            </Typography>
+                                        </Box>
+                                        <Button
+                                            size="small"
+                                            variant="outlined"
+                                            startIcon={<DownloadIcon />}
+                                            href={`/digital-assets/evidence/${ev.id}/download`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            sx={{ textTransform: 'none', borderRadius: 1.5 }}
+                                        >
+                                            Download / View
+                                        </Button>
+                                    </Box>
+
+                                    {canVerifyEvidence && (
+                                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, pt: 1.25, borderTop: 1, borderColor: 'divider' }}>
+                                            <TextField
+                                                size="small"
+                                                fullWidth
+                                                label="Reviewer Notes (optional)"
+                                                placeholder="Add assessment or rejection reason..."
+                                                value={reviewNotesMap[ev.id] || ''}
+                                                onChange={(e) => setReviewNotesMap((prev) => ({
+                                                    ...prev,
+                                                    [ev.id]: e.target.value,
+                                                }))}
+                                                disabled={isBusy}
+                                            />
+                                            <Stack direction="row" spacing={1} justifyContent="flex-end">
+                                                <Button
+                                                    size="small"
+                                                    variant="outlined"
+                                                    color="error"
+                                                    startIcon={<CancelIcon />}
+                                                    disabled={verifyingEvidenceId !== null}
+                                                    onClick={() => handleVerifyEvidenceInline(ev.id, 'rejected')}
+                                                    sx={{ textTransform: 'none', borderRadius: 1.5, fontWeight: 600 }}
+                                                >
+                                                    {isBusy ? 'Processing...' : 'Reject'}
+                                                </Button>
+                                                <Button
+                                                    size="small"
+                                                    variant="contained"
+                                                    color="success"
+                                                    startIcon={<CheckCircleIcon />}
+                                                    disabled={verifyingEvidenceId !== null}
+                                                    onClick={() => handleVerifyEvidenceInline(ev.id, 'accepted')}
+                                                    sx={{ textTransform: 'none', borderRadius: 1.5, fontWeight: 600 }}
+                                                >
+                                                    {isBusy ? 'Processing...' : 'Approve'}
+                                                </Button>
+                                            </Stack>
+                                        </Box>
+                                    )}
+                                </Paper>
+                            );
+                        })}
+                    </Stack>
+                </DialogContent>
+                <DialogActions sx={{ px: 3, py: 2, justifyContent: 'space-between' }}>
+                    <Button
+                        component="a"
+                        href={selectedAccountForEvidence ? `/digital-assets/accounts/${selectedAccountForEvidence.id}` : '#'}
+                        startIcon={<OpenInNewIcon />}
+                        sx={{ textTransform: 'none', fontWeight: 600 }}
+                    >
+                        Open Account Details
+                    </Button>
+                    <Button
+                        variant="outlined"
+                        color="inherit"
+                        onClick={() => setSelectedAccountIdForEvidence(null)}
+                        disabled={verifyingEvidenceId !== null}
+                        sx={{ textTransform: 'none', borderRadius: 2 }}
+                    >
+                        Close
                     </Button>
                 </DialogActions>
             </Dialog>
