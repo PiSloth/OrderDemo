@@ -647,3 +647,162 @@ export interface MySkillPerformanceResponse {
   need_to_take: NeedToTakeTaskItem[];
   action_queue: ActionQueueItem[];
 }
+
+export type TrainingQuestionType =
+  | 'MULTIPLE_CHOICE'
+  | 'MULTI_SELECT'
+  | 'TRUE_FALSE'
+  | 'SHORT_ANSWER'
+  | 'FILL_IN_BLANKS'
+  | 'LONG_ANSWER';
+
+export interface TrainingTestEvidencePhoto {
+  path: string;
+  url?: string | null;
+  original_name?: string | null;
+  mime_type?: string | null;
+  size?: number | null;
+}
+
+export interface TrainingBlankConfig {
+  key: string;
+  label?: string | null;
+  input_type?: 'text' | 'number' | string;
+  unit?: string | null;
+  is_required?: boolean;
+  min_length?: number;
+}
+
+export interface TrainingAnswerConfig {
+  is_required?: boolean;
+  min_length?: number;
+  input_type?: 'text' | 'number' | string;
+  unit?: string | null;
+  placeholder?: string | null;
+  allow_photo_upload?: boolean;
+  require_photo_upload?: boolean;
+  max_photos?: number;
+  blanks?: TrainingBlankConfig[];
+  require_working?: boolean;
+  working_required?: boolean;
+  working_min_length?: number;
+}
+
+export interface TrainingTestOption {
+  id: number;
+  test_question_id?: number;
+  answer: string;
+  sort_order?: number;
+  is_correct?: boolean;
+}
+
+export interface TrainingTestSection {
+  id: number;
+  title: string;
+  description?: string | null;
+  sort_order?: number;
+}
+
+export interface TrainingTestQuestion {
+  id: number;
+  question: string;
+  question_type: TrainingQuestionType;
+  marks: number;
+  answer_config?: TrainingAnswerConfig | null;
+  options?: TrainingTestOption[];
+  pivot?: {
+    test_section_id?: number | null;
+    sort_order?: number;
+  };
+}
+
+export interface TrainingTestDetail {
+  id: number;
+  title: string;
+  passing_score: number;
+  attempt_limit: number;
+  time_limit_minutes?: number | null;
+  sections?: TrainingTestSection[];
+  questions?: TrainingTestQuestion[];
+}
+
+export interface TrainingTestAnswerLog {
+  id: number;
+  test_question_id?: number;
+  selected_option_id?: number | null;
+  selected_option?: TrainingTestOption | null;
+  selected_options?: TrainingTestOption[] | null;
+  answer_text?: string | null;
+  answer_json?: {
+    values?: Record<string, string>;
+    working?: string;
+    [key: string]: unknown;
+  } | null;
+  attachments?: TrainingTestEvidencePhoto[] | null;
+  is_correct: boolean;
+  marks_obtained?: number | null;
+  grading_status?: string | null;
+  grader_feedback?: string | null;
+  question?: TrainingTestQuestion | null;
+}
+
+export interface TrainingTestAttempt {
+  id: number;
+  attempt_number?: number;
+  score?: number | null;
+  max_score?: number | null;
+  percentage?: number | null;
+  result: 'PASSED' | 'FAILED' | 'PENDING_GRADING' | string;
+  submitted_at?: string | null;
+  grader?: { id: number; name: string } | null;
+  answers?: TrainingTestAnswerLog[];
+}
+
+export interface TrainingTestAssignmentDetail {
+  id: number;
+  assignment_type: string;
+  status: string;
+  training?: {
+    id: number;
+    code: string;
+    title: string;
+    category?: { id: number; name: string } | null;
+  } | null;
+  session_participants?: {
+    training_session_id?: number | null;
+    attendance_status?: string | null;
+    session?: {
+      id: number;
+      status?: string;
+      approved_at?: string | null;
+    } | null;
+  }[];
+}
+
+export interface TakeTestPayload {
+  assignment: TrainingTestAssignmentDetail;
+  test: TrainingTestDetail;
+  previous_attempts: TrainingTestAttempt[];
+  can_view_attempts: boolean;
+  self_result_expires_at?: string | null;
+}
+
+export interface SubmitTestResponse {
+  message: string;
+  result: {
+    passed?: boolean;
+    pending_grading?: boolean;
+    requirement_completed?: boolean;
+    limit_reached?: boolean;
+    [key: string]: unknown;
+  };
+  assignment: TrainingTestAssignmentDetail;
+  previous_attempts: TrainingTestAttempt[];
+  self_result_expires_at?: string | null;
+}
+
+export interface SelectedTestTarget {
+  assignmentId: number;
+  testId: number;
+  initialTab?: 'test' | 'history';
+}

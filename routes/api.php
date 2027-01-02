@@ -89,6 +89,10 @@ Route::prefix('v1/mobile')->group(function () {
         Route::get('/training/my-trainings', [\App\Http\Controllers\Api\Mobile\MobileTrainingController::class, 'myTrainings']);
         Route::get('/training/invitations/{token}', [\App\Http\Controllers\Api\Mobile\MobileTrainingController::class, 'showInvitation'])
             ->where('token', '[A-Za-z0-9]+');
+        Route::get('/training/assignments/{assignment}/tests/{test}', [\App\Http\Controllers\Api\Mobile\MobileTrainingController::class, 'showTest']);
+        Route::post('/training/assignments/{assignment}/tests/{test}/submit', [\App\Http\Controllers\Api\Mobile\MobileTrainingController::class, 'submitTest']);
+        Route::post('/training/assignments/{assignment}/tests/{test}/upload-evidence', [\App\Http\Controllers\Api\Mobile\MobileTrainingController::class, 'uploadEvidence']);
+        Route::delete('/training/assignments/{assignment}/tests/{test}/upload-evidence', [\App\Http\Controllers\Api\Mobile\MobileTrainingController::class, 'deleteEvidence']);
     });
 });
 

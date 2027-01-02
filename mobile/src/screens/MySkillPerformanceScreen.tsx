@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -38,6 +38,7 @@ import { resolveWebUrl } from '../services/api';
 import { lightColors } from '../theme';
 import {
   ActionQueueItem,
+  SelectedTestTarget,
   SkillLevelDistributionItem,
   SkillLevelTone,
 } from '../types';
@@ -324,8 +325,22 @@ const SkillLevelPieChart: React.FC<SkillLevelPieChartProps> = ({
   );
 };
 
-export const MySkillPerformanceScreen: React.FC = () => {
+interface MySkillPerformanceScreenProps {
+  refreshKey?: number;
+  onOpenTest?: (target: SelectedTestTarget) => void;
+}
+
+export const MySkillPerformanceScreen: React.FC<MySkillPerformanceScreenProps> = ({
+  refreshKey = 0,
+  onOpenTest,
+}) => {
   const { data, loading, refreshing, error, refresh } = useMySkillPerformance();
+
+  useEffect(() => {
+    if (refreshKey > 0) {
+      refresh();
+    }
+  }, [refreshKey, refresh]);
   const [selectedLevelKey, setSelectedLevelKey] = useState<string | null>(null);
   const [competencyTab, setCompetencyTab] = useState<
     'all' | 'certified' | 'attention'
@@ -1006,13 +1021,21 @@ export const MySkillPerformanceScreen: React.FC = () => {
                         <TouchableOpacity
                           style={styles.takeTestBtn}
                           activeOpacity={0.8}
-                          onPress={() =>
+                          onPress={() => {
+                            if (onOpenTest && task.test_id) {
+                              onOpenTest({
+                                assignmentId: task.id,
+                                testId: task.test_id,
+                                initialTab: 'test',
+                              });
+                              return;
+                            }
                             openExternalLink(
                               task.take_test_path ||
                                 `/training/assignments/${task.id}/tests/${task.test_id}/take`,
                               'assessment'
-                            )
-                          }
+                            );
+                          }}
                         >
                           <PlayCircle size={14} color="#FFFFFF" />
                           <Text fontSize={12} fontWeight="700" color="#FFFFFF">
@@ -1231,12 +1254,20 @@ export const MySkillPerformanceScreen: React.FC = () => {
                           <TouchableOpacity
                             style={styles.secondaryActionBtn}
                             activeOpacity={0.75}
-                            onPress={() =>
+                            onPress={() => {
+                              if (onOpenTest && comp.test_id) {
+                                onOpenTest({
+                                  assignmentId: comp.assignment_id,
+                                  testId: comp.test_id,
+                                  initialTab: 'history',
+                                });
+                                return;
+                              }
                               openExternalLink(
                                 `/training/assignments/${comp.assignment_id}/tests/${comp.test_id}/take`,
                                 'review'
-                              )
-                            }
+                              );
+                            }}
                           >
                             <Eye size={13} color="#6D28D9" />
                             <Text

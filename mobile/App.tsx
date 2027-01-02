@@ -20,6 +20,7 @@ import { TaskSubmitScreen } from './src/screens/TaskSubmitScreen';
 import { KpiApprovalReviewScreen } from './src/screens/KpiApprovalReviewScreen';
 import { NotificationScreen } from './src/screens/NotificationScreen';
 import { MySkillPerformanceScreen } from './src/screens/MySkillPerformanceScreen';
+import { TakeTestScreen } from './src/screens/TakeTestScreen';
 import { TopAppBar } from './src/components/TopAppBar';
 import { LeftDrawerMenu } from './src/components/LeftDrawerMenu';
 import { UserProfileModal } from './src/components/UserProfileModal';
@@ -34,9 +35,17 @@ import { todoDashboardService } from './src/services/todoDashboardService';
 import { trainingService } from './src/services/trainingService';
 import { localNotificationService } from './src/services/localNotificationService';
 import { lightColors } from './src/theme';
-import { KpiApprovalItem, TaskInstance } from './src/types';
+import {
+  KpiApprovalItem,
+  SelectedTestTarget,
+  TaskInstance,
+} from './src/types';
 
-type ScreenName = ActiveNavTab | 'taskSubmit' | 'kpiApprovalReview';
+type ScreenName =
+  | ActiveNavTab
+  | 'taskSubmit'
+  | 'kpiApprovalReview'
+  | 'takeTest';
 
 const AppNavigator: React.FC = () => {
   const { user, loading, logout, updateUser, refreshProfile } = useAuth();
@@ -46,6 +55,9 @@ const AppNavigator: React.FC = () => {
   const [selectedTask, setSelectedTask] = useState<TaskInstance | null>(null);
   const [selectedApproval, setSelectedApproval] =
     useState<KpiApprovalItem | null>(null);
+  const [selectedTest, setSelectedTest] =
+    useState<SelectedTestTarget | null>(null);
+  const [skillRefreshKey, setSkillRefreshKey] = useState(0);
   const [approvalQueue, setApprovalQueue] = useState<KpiApprovalItem[]>([]);
   const [homeDueCount, setHomeDueCount] = useState(0);
   const [kpiDueCount, setKpiDueCount] = useState(0);
@@ -76,6 +88,7 @@ const AppNavigator: React.FC = () => {
       setCurrentScreen('home');
       setSelectedTask(null);
       setSelectedApproval(null);
+      setSelectedTest(null);
       setHomeDueCount(0);
       setKpiDueCount(0);
       setUnreadCount(0);
@@ -151,6 +164,11 @@ const AppNavigator: React.FC = () => {
           setSelectedApproval(null);
           return true;
         }
+        if (currentScreen === 'takeTest') {
+          setCurrentScreen('mySkillPerformance');
+          setSelectedTest(null);
+          return true;
+        }
         if (currentScreen !== 'home') {
           setCurrentScreen('home');
           return true;
@@ -175,7 +193,9 @@ const AppNavigator: React.FC = () => {
   }
 
   const showFooterBar =
-    currentScreen !== 'taskSubmit' && currentScreen !== 'kpiApprovalReview';
+    currentScreen !== 'taskSubmit' &&
+    currentScreen !== 'kpiApprovalReview' &&
+    currentScreen !== 'takeTest';
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
@@ -260,7 +280,27 @@ const AppNavigator: React.FC = () => {
         )}
 
         {currentScreen === 'mySkillPerformance' && (
-          <MySkillPerformanceScreen />
+          <MySkillPerformanceScreen
+            refreshKey={skillRefreshKey}
+            onOpenTest={(target) => {
+              setSelectedTest(target);
+              setCurrentScreen('takeTest');
+            }}
+          />
+        )}
+
+        {currentScreen === 'takeTest' && selectedTest && (
+          <TakeTestScreen
+            target={selectedTest}
+            userId={user.id}
+            onBack={() => {
+              setSelectedTest(null);
+              setCurrentScreen('mySkillPerformance');
+            }}
+            onSubmitted={() => {
+              setSkillRefreshKey((k) => k + 1);
+            }}
+          />
         )}
       </View>
 
@@ -273,11 +313,13 @@ const AppNavigator: React.FC = () => {
           onOpenMenu={() => setDrawerOpen(true)}
           onSelectTab={(tab) => {
             setSelectedTask(null);
+            setSelectedTest(null);
             setQuickAddSignal(0);
             setCurrentScreen(tab);
           }}
           onQuickAdd={() => {
             setSelectedTask(null);
+            setSelectedTest(null);
             setCurrentScreen('home');
             setQuickAddSignal((n) => n + 1);
           }}
@@ -291,6 +333,7 @@ const AppNavigator: React.FC = () => {
         onSelectScreen={(screen) => {
           setSelectedTask(null);
           setSelectedApproval(null);
+          setSelectedTest(null);
           setQuickAddSignal(0);
           setCurrentScreen(screen);
         }}

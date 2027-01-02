@@ -4,9 +4,9 @@ namespace App\Http\Controllers\Training;
 
 use App\Http\Controllers\Controller;
 use App\Models\Training\Test;
-use App\Models\Training\TestAttempt;
 use App\Models\Training\TrainingAssignment;
 use App\Services\Training\EmployeeSkillDashboardService;
+use App\Services\Training\EmployeeTestTakingService;
 use App\Services\Training\TestEvaluationService;
 use App\Services\Training\TestEvidenceImageService;
 use Illuminate\Http\JsonResponse;
@@ -32,151 +32,25 @@ class TrainingEmployeeController extends Controller
         ]);
     }
 
-    public function takeTest(Request $request, TrainingAssignment $assignment, Test $test): Response
-    {
-        $canViewAnyAttempt = $request->user()->can('training.attempt.view') || $request->user()->can('training.catalog.view');
-        abort_if($assignment->user_id !== $request->user()->id && !$canViewAnyAttempt, 403, 'Unauthorized');
+    public function takeTest(
+        Request $request,
+        TrainingAssignment $assignment,
+        Test $test,
+        EmployeeTestTakingService $testService
+    ): Response {
+        $payload = $testService->buildTakeTestPayload($request->user(), $assignment, $test);
 
-        // Check if session is approved before unlocking test for FULL_TRAINING
-        if ($assignment->assignment_type === 'FULL_TRAINING' && !$canViewAnyAttempt) {
-            $latestParticipant = $assignment->sessionParticipants()->latest('id')->with('session')->first();
-            if ($latestParticipant) {
-                if ($latestParticipant->attendance_status === 'ABSENT') {
-                    abort(403, 'You were marked absent for this training session. Please attend the rescheduled session before taking the assessment.');
-                }
-                $session = $latestParticipant->session;
-                $isApproved = ($session && ($session->approved_at !== null || in_array($session->status, ['APPROVED', 'COMPLETED'])));
-                if (!$isApproved) {
-                    abort(403, 'This assessment is locked until the trainer finishes and approves the training session.');
-                }
-            }
-        }
-
-        $assignment->load(['training.category', 'sessionParticipants.session', 'user.department', 'user.officePosition']);
-
-        // Load test sections, questions and options (without secret answer keys)
-        $test->load([
-            'sections',
-            'questions' => function ($q) {
-                $q->orderBy('test_has_questions.sort_order')->with(['options' => function ($opt) {
-                    $opt->select(['id', 'test_question_id', 'answer', 'sort_order'])->orderBy('sort_order');
-                }]);
-            },
-        ]);
-
-        $sanitizeQuestionForEmployee = function ($question) {
-            $question->reference_answer = null;
-            if (is_array($question->answer_config)) {
-                $config = $question->answer_config;
-                unset($config['accepted_answers']);
-                if (isset($config['blanks']) && is_array($config['blanks'])) {
-                    $config['blanks'] = array_map(function ($blank) {
-                        if (is_array($blank)) {
-                            unset($blank['expected_answer']);
-                        }
-                        return $blank;
-                    }, $config['blanks']);
-                }
-                $question->answer_config = $config;
-            }
-            return $question;
-        };
-
-        // Preserve section order while shuffling questions within each section;
-        // unsectioned tests shuffle all questions together (preserving random card order).
-        if ($test->sections->isNotEmpty()) {
-            $orderedQuestions = collect();
-            foreach ($test->sections as $section) {
-                $sectionQuestions = $test->questions
-                    ->filter(fn($q) => (int) ($q->pivot->test_section_id ?? 0) === (int) $section->id)
-                    ->shuffle()
-                    ->values();
-                $orderedQuestions = $orderedQuestions->concat($sectionQuestions);
-            }
-            $unsectioned = $test->questions
-                ->filter(fn($q) => empty($q->pivot->test_section_id))
-                ->shuffle()
-                ->values();
-            $shuffledQuestions = $orderedQuestions->concat($unsectioned)->values();
-        } else {
-            $shuffledQuestions = $test->questions->shuffle()->values();
-        }
-
-        foreach ($shuffledQuestions as $question) {
-            $sanitizeQuestionForEmployee($question);
-            if (in_array($question->question_type, ['MULTIPLE_CHOICE', 'MULTI_SELECT'], true)) {
-                $question->setRelation('options', $question->options->shuffle()->values());
-            }
-        }
-
-        $test->setRelation('questions', $shuffledQuestions);
-
-        // Load evaluated attempts with questions and their answers (strip rubric/expected keys for employees)
-        $previousAttempts = TestAttempt::query()
-            ->where('training_assignment_id', $assignment->id)
-            ->where('test_id', $test->id)
-            ->with([
-                'user.department',
-                'user.officePosition',
-                'grader:id,name',
-                'session.trainer',
-                'answers.selectedOption',
-                'answers.question.options',
-            ])
-            ->latest()
-            ->get();
-
-        foreach ($previousAttempts as $att) {
-            foreach ($att->answers as $ans) {
-                if ($ans->question) {
-                    $sanitizeQuestionForEmployee($ans->question);
-                }
-            }
-        }
-
-        $isSelfView = ($assignment->user_id === $request->user()->id);
-        $passedAttempt = $previousAttempts->firstWhere('result', 'PASSED');
-        if ($isSelfView && $passedAttempt && $passedAttempt->isSelfResultExpired()) {
-            abort(403, 'Result viewing period has expired. Passed assessment results can only be viewed within 2 days after grading is finalized.');
-        }
-
-        return Inertia::render('Training/Employee/TakeTest', [
-            'assignment' => $assignment,
-            'test' => $test,
-            'previousAttempts' => $previousAttempts,
-            'canViewAttempts' => $canViewAnyAttempt,
-            'selfResultExpiresAt' => ($isSelfView && $passedAttempt)
-                ? $passedAttempt->selfResultExpiresAt()?->toIso8601String()
-                : null,
-        ]);
-    }
-
-    protected function assertCanSubmitAssignment(Request $request, TrainingAssignment $assignment): void
-    {
-        abort_if($assignment->user_id !== $request->user()->id, 403, 'Unauthorized');
-
-        if ($assignment->assignment_type === 'FULL_TRAINING') {
-            $latestParticipant = $assignment->sessionParticipants()->latest('id')->with('session')->first();
-            if ($latestParticipant) {
-                if ($latestParticipant->attendance_status === 'ABSENT') {
-                    abort(403, 'You were marked absent for this training session. Please attend the rescheduled session before taking the assessment.');
-                }
-                $session = $latestParticipant->session;
-                $isApproved = ($session && ($session->approved_at !== null || in_array($session->status, ['APPROVED', 'COMPLETED'])));
-                if (!$isApproved) {
-                    abort(403, 'This assessment is locked until the trainer finishes and approves the training session.');
-                }
-            }
-        }
+        return Inertia::render('Training/Employee/TakeTest', $payload);
     }
 
     public function uploadEvidence(
         Request $request,
         TrainingAssignment $assignment,
         Test $test,
+        EmployeeTestTakingService $testService,
         TestEvidenceImageService $imageService
     ): JsonResponse {
-        $this->assertCanSubmitAssignment($request, $assignment);
+        $testService->assertCanSubmitAssignment($request->user(), $assignment);
 
         $request->validate([
             'photo' => ['required', 'file', 'image', 'mimes:jpeg,jpg,png,webp,gif', 'max:20480'],
@@ -197,9 +71,10 @@ class TrainingEmployeeController extends Controller
         Request $request,
         TrainingAssignment $assignment,
         Test $test,
+        EmployeeTestTakingService $testService,
         TestEvidenceImageService $imageService
     ): JsonResponse {
-        $this->assertCanSubmitAssignment($request, $assignment);
+        $testService->assertCanSubmitAssignment($request->user(), $assignment);
 
         $validated = $request->validate([
             'path' => ['required', 'string', 'max:500'],
@@ -216,175 +91,23 @@ class TrainingEmployeeController extends Controller
         return response()->json(['deleted' => true]);
     }
 
-    protected function meaningfulTextLength(string $value): int
-    {
-        $trimmed = trim($value);
-        if ($trimmed === '') {
-            return 0;
-        }
-        $cleaned = preg_replace('/[-_.\s,;:!?\'"()\[\]{}\/\\\\]/u', '', $trimmed);
-        if ($cleaned === null || $cleaned === '') {
-            return 0;
-        }
-        return mb_strlen($cleaned, 'UTF-8');
-    }
-
-    protected function validateSubmittedAnswerRules(Test $test, array $submittedAnswers, TrainingAssignment $assignment, int $userId): ?string
-    {
-        $test->loadMissing(['questions' => fn($q) => $q->orderBy('test_has_questions.sort_order')]);
-
-        foreach ($test->questions as $idx => $question) {
-            $qNum = $idx + 1;
-            $qType = $question->question_type;
-            $cfg = is_array($question->answer_config) ? $question->answer_config : [];
-            $rawAnswer = $submittedAnswers[$question->id] ?? null;
-
-            if (!in_array($qType, ['SHORT_ANSWER', 'FILL_IN_BLANKS', 'LONG_ANSWER'], true)) {
-                continue;
-            }
-
-            $allowPhoto = !empty($cfg['allow_photo_upload']);
-            $requirePhoto = $allowPhoto && !empty($cfg['require_photo_upload']);
-            $verifiedPhotoCount = 0;
-
-            if ($allowPhoto && is_array($rawAnswer) && is_array($rawAnswer['attachments'] ?? null)) {
-                foreach ($rawAnswer['attachments'] as $item) {
-                    if (!is_array($item)) {
-                        continue;
-                    }
-                    $path = isset($item['path']) ? (string) $item['path'] : '';
-                    if (TestEvidenceImageService::isValidPathForUser($path, $assignment->id, $userId)) {
-                        $verifiedPhotoCount++;
-                    }
-                }
-            }
-            $hasPhoto = $verifiedPhotoCount > 0;
-
-            if ($requirePhoto && !$hasPhoto) {
-                return "Question #{$qNum}: Please upload at least one photo evidence.";
-            }
-
-            if ($qType === 'SHORT_ANSWER' || $qType === 'LONG_ANSWER') {
-                $isRequired = !empty($cfg['is_required']);
-                $minLength = max(0, (int) ($cfg['min_length'] ?? 0));
-                $rawText = is_array($rawAnswer) ? (string) ($rawAnswer['text'] ?? '') : (string) ($rawAnswer ?? '');
-                $trimmed = trim($rawText);
-                $meaningful = $this->meaningfulTextLength($rawText);
-                $satisfiedByPhoto = $allowPhoto && $hasPhoto && $minLength === 0;
-
-                if ($isRequired && !$satisfiedByPhoto && $meaningful === 0) {
-                    return $trimmed !== ''
-                        ? "Question #{$qNum}: Please enter a valid answer (placeholders like \"-\" or \"...\" are not accepted)."
-                        : "Question #{$qNum}: This answer is required.";
-                }
-
-                if ($minLength > 0) {
-                    if ($isRequired && $meaningful < $minLength) {
-                        return ($trimmed !== '' && $meaningful === 0)
-                            ? "Question #{$qNum}: Please enter at least {$minLength} characters (placeholders like \"-\" are not accepted)."
-                            : "Question #{$qNum}: Please enter at least {$minLength} characters (currently {$meaningful}).";
-                    }
-                    if (!$isRequired && $trimmed !== '' && $meaningful < $minLength) {
-                        return $meaningful === 0
-                            ? "Question #{$qNum}: Please enter at least {$minLength} characters (placeholders like \"-\" are not accepted)."
-                            : "Question #{$qNum}: Please enter at least {$minLength} characters (currently {$meaningful}).";
-                    }
-                }
-            } elseif ($qType === 'FILL_IN_BLANKS') {
-                $blanks = is_array($cfg['blanks'] ?? null) ? $cfg['blanks'] : [];
-                $submittedValues = [];
-                $working = '';
-
-                if (is_array($rawAnswer)) {
-                    if (array_key_exists('values', $rawAnswer) || array_key_exists('working', $rawAnswer) || array_key_exists('attachments', $rawAnswer)) {
-                        $rawValues = is_array($rawAnswer['values'] ?? null) ? $rawAnswer['values'] : [];
-                        $working = (string) ($rawAnswer['working'] ?? '');
-                    } else {
-                        $rawValues = $rawAnswer;
-                    }
-                    foreach ($rawValues as $k => $v) {
-                        $submittedValues[(string) $k] = (string) $v;
-                    }
-                }
-
-                foreach ($blanks as $bIdx => $blank) {
-                    $bKey = (string) ($blank['key'] ?? '');
-                    $label = !empty($blank['label']) ? '"' . trim((string) $blank['label']) . '"' : 'Blank #' . ($bIdx + 1);
-                    $bRequired = !empty($blank['is_required']);
-                    $bMin = max(0, (int) ($blank['min_length'] ?? 0));
-                    $rawVal = (string) ($submittedValues[$bKey] ?? '');
-                    $trimmedVal = trim($rawVal);
-                    $meaningful = $this->meaningfulTextLength($rawVal);
-                    $satisfiedByPhoto = $allowPhoto && $hasPhoto && $bMin === 0;
-
-                    if ($bRequired && !$satisfiedByPhoto && $meaningful === 0) {
-                        return $trimmedVal !== ''
-                            ? "Question #{$qNum} ({$label}): Please enter a valid answer (placeholders like \"-\" are not accepted)."
-                            : "Question #{$qNum} ({$label}): This field is required.";
-                    }
-
-                    if ($bMin > 0) {
-                        if ($bRequired && $meaningful < $bMin) {
-                            return ($trimmedVal !== '' && $meaningful === 0)
-                                ? "Question #{$qNum} ({$label}): Requires at least {$bMin} characters (placeholders like \"-\" are not accepted)."
-                                : "Question #{$qNum} ({$label}): Requires at least {$bMin} characters (currently {$meaningful}).";
-                        }
-                        if (!$bRequired && $trimmedVal !== '' && $meaningful < $bMin) {
-                            return $meaningful === 0
-                                ? "Question #{$qNum} ({$label}): Requires at least {$bMin} characters (placeholders like \"-\" are not accepted)."
-                                : "Question #{$qNum} ({$label}): Requires at least {$bMin} characters (currently {$meaningful}).";
-                        }
-                    }
-                }
-
-                if (!empty($cfg['require_working'])) {
-                    $workingRequired = !empty($cfg['working_required']);
-                    $workingMin = max(0, (int) ($cfg['working_min_length'] ?? 0));
-                    $trimmedWorking = trim($working);
-                    $meaningfulWorking = $this->meaningfulTextLength($working);
-                    $satisfiedWorkingByPhoto = $allowPhoto && $hasPhoto && $workingMin === 0;
-
-                    if ($workingRequired && !$satisfiedWorkingByPhoto && $meaningfulWorking === 0) {
-                        return $trimmedWorking !== ''
-                            ? "Question #{$qNum}: Please show your working / steps (placeholders like \"-\" are not accepted)."
-                            : "Question #{$qNum}: Step-by-step working is required.";
-                    }
-
-                    if ($workingMin > 0) {
-                        if ($workingRequired && $meaningfulWorking < $workingMin) {
-                            return ($trimmedWorking !== '' && $meaningfulWorking === 0)
-                                ? "Question #{$qNum}: Step-by-step working requires at least {$workingMin} characters (placeholders like \"-\" are not accepted)."
-                                : "Question #{$qNum}: Step-by-step working requires at least {$workingMin} characters (currently {$meaningfulWorking}).";
-                        }
-                        if (!$workingRequired && $trimmedWorking !== '' && $meaningfulWorking < $workingMin) {
-                            return $meaningfulWorking === 0
-                                ? "Question #{$qNum}: Step-by-step working requires at least {$workingMin} characters (placeholders like \"-\" are not accepted)."
-                                : "Question #{$qNum}: Step-by-step working requires at least {$workingMin} characters (currently {$meaningfulWorking}).";
-                        }
-                    }
-                }
-            }
-        }
-
-        return null;
-    }
-
     public function submitTest(
         Request $request,
         TrainingAssignment $assignment,
         Test $test,
+        EmployeeTestTakingService $testService,
         TestEvaluationService $evaluationService
     ): RedirectResponse {
-        $this->assertCanSubmitAssignment($request, $assignment);
+        $testService->assertCanSubmitAssignment($request->user(), $assignment);
 
         $validated = $request->validate([
-            'answers' => ['required', 'array'],
+            'answers' => [$request->boolean('auto_submitted') ? 'present' : 'required', 'array'],
             'training_session_id' => ['nullable', 'integer', 'exists:training_sessions,id'],
             'auto_submitted' => ['nullable', 'boolean'],
         ]);
 
         if (!$request->boolean('auto_submitted')) {
-            $ruleError = $this->validateSubmittedAnswerRules(
+            $ruleError = $testService->validateSubmittedAnswerRules(
                 $test,
                 $validated['answers'],
                 $assignment,
@@ -403,18 +126,7 @@ class TrainingEmployeeController extends Controller
         );
 
         $result = $evaluationService->submitAttempt($attempt, $validated['answers']);
-
-        if (!empty($result['pending_grading'])) {
-            $message = 'Test submitted! Your auto-graded answers are recorded and written answers are awaiting review by an assigned grader.';
-        } else {
-            $message = $result['passed']
-                ? ($result['requirement_completed']
-                    ? 'Congratulations! You passed the test and completed the training requirement.'
-                    : 'You passed the test! Training requirement will be completed upon attendance verification.')
-                : (!empty($result['limit_reached'])
-                    ? 'Test submitted. You did not achieve the required passing score and have reached the maximum attempt limit.'
-                    : 'Test submitted. Unfortunately, you did not achieve the required passing score. You may retake the test.');
-        }
+        $message = $testService->buildSubmitMessage($result);
 
         return redirect()
             ->route('training.employee.take-test', ['assignment' => $assignment->id, 'test' => $test->id])
