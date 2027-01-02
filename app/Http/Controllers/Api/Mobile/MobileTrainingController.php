@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Mobile;
 
 use App\Http\Controllers\Controller;
+use App\Models\Training\TrainingSession;
 use App\Services\Training\EmployeeSkillDashboardService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,6 +21,21 @@ class MobileTrainingController extends Controller
             'skill_dashboard' => $data['skillDashboard'],
             'upcoming_sessions' => $data['upcomingSessions'],
             'need_to_take' => $data['needToTakeTasks'],
+            'action_queue' => $data['actionQueue'],
+        ]);
+    }
+
+    public function showInvitation(
+        Request $request,
+        string $token,
+        EmployeeSkillDashboardService $dashboardService
+    ): JsonResponse {
+        $session = TrainingSession::query()
+            ->where('invite_token', $token)
+            ->firstOrFail();
+
+        return response()->json([
+            'invitation' => $dashboardService->buildInvitationPayload($session),
         ]);
     }
 }

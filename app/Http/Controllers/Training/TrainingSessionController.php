@@ -476,78 +476,10 @@ class TrainingSessionController extends Controller
     {
         $session = TrainingSession::query()
             ->where('invite_token', $token)
-            ->with([
-                'training:id,code,title,description,duration_days,passing_score,training_category_id',
-                'training.category:id,name',
-                'training.companyDocuments:id,title',
-                'trainer:id,name',
-                'place:id,name,branch_id,location_id',
-                'place.branch:id,name',
-                'place.location:id,name',
-                'parentSession:id,session_code,title',
-            ])
             ->firstOrFail();
 
-        $scheduleSlots = collect(is_array($session->schedule_slots) ? $session->schedule_slots : [])
-            ->filter(fn($slot) => is_array($slot))
-            ->values()
-            ->map(function ($slot, $idx) {
-                return [
-                    'id' => $slot['id'] ?? 'slot_' . ($idx + 1),
-                    'date' => $slot['date'] ?? null,
-                    'time' => $slot['time'] ?? null,
-                    'trainer_name' => $slot['trainer_name'] ?? null,
-                    'status' => $slot['status'] ?? 'PENDING',
-                    'notes' => $slot['notes'] ?? null,
-                ];
-            })
-            ->all();
-
-        $invitation = [
-            'session_code' => $session->session_code,
-            'title' => $session->title,
-            'status' => $session->status,
-            'schedule_state' => $session->schedule_state,
-            'channel' => $session->channel,
-            'start_date' => $session->start_date ? $session->start_date->format('Y-m-d') : null,
-            'end_date' => $session->end_date ? $session->end_date->format('Y-m-d') : null,
-            'scheduled_at' => $session->scheduled_at ? $session->scheduled_at->toIso8601String() : null,
-            'duration_days' => $session->duration_days,
-            'session_dates' => $session->session_dates,
-            'meeting_link' => $session->channel === 'online' ? $session->meeting_link : null,
-            'venue' => $session->channel === 'ground' ? $session->venue : null,
-            'place' => ($session->channel === 'ground' && $session->place) ? [
-                'id' => $session->place->id,
-                'name' => $session->place->name,
-                'full_label' => $session->place->full_label,
-                'branch_name' => $session->place->branch?->name,
-                'location_name' => $session->place->location?->name,
-            ] : null,
-            'trainer' => $session->trainer ? [
-                'name' => $session->trainer->name,
-            ] : null,
-            'parent_session' => $session->parentSession ? [
-                'session_code' => $session->parentSession->session_code,
-                'title' => $session->parentSession->title,
-            ] : null,
-            'schedule_slots' => $scheduleSlots,
-            'training' => $session->training ? [
-                'code' => $session->training->code,
-                'title' => $session->training->title,
-                'description' => $session->training->description,
-                'category_name' => $session->training->category?->name,
-                'duration_days' => $session->training->duration_days,
-                'passing_score' => $session->training->passing_score,
-                'documents' => $session->training->companyDocuments
-                    ->map(fn($d) => [
-                        'id' => $d->id,
-                        'title' => $d->title,
-                    ])
-                    ->values()
-                    ->all(),
-            ] : null,
-            'is_approved' => $session->approved_at !== null,
-        ];
+        $invitation = app(\App\Services\Training\EmployeeSkillDashboardService::class)
+            ->buildInvitationPayload($session);
 
         return Inertia::render('Training/Sessions/Invitation', [
             'invitation' => $invitation,
@@ -839,6 +771,9 @@ class TrainingSessionController extends Controller
             'status' => in_array($session->status, ['PENDING', 'OPEN']) ? 'OPEN' : $session->status,
         ]);
 
+        app(\App\Services\Training\TrainingSessionNotificationService::class)
+            ->notifySessionApproved($session->fresh());
+
         return back()->with('message', 'Training session approved! Test template is now unlocked for participating employees.');
     }
 
@@ -881,6 +816,11 @@ class TrainingSessionController extends Controller
             'user_id' => $user->id,
             'attendance_status' => 'REGISTERED',
         ]);
+
+        if ($session->approved_at !== null || $session->status === 'APPROVED') {
+            app(\App\Services\Training\TrainingSessionNotificationService::class)
+                ->notifyParticipantAddedToApprovedSession($session, $user);
+        }
 
         return back()->with('message', "Added {$user->name} to session participants.");
     }

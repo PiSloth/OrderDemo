@@ -28,6 +28,7 @@ class TrainingEmployeeController extends Controller
             'employeeProfile' => $data['employeeProfile'],
             'skillDashboard' => $data['skillDashboard'],
             'upcomingSessions' => $data['upcomingSessions'],
+            'actionQueue' => $data['actionQueue'],
         ]);
     }
 

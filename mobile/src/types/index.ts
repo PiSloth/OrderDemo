@@ -553,6 +553,7 @@ export interface UpcomingTrainingSessionItem {
 
 export interface NeedToTakeTaskItem {
   id: number;
+  session_id?: number | null;
   training_code: string;
   training_title: string;
   category_name?: string | null;
@@ -566,6 +567,9 @@ export interface NeedToTakeTaskItem {
   session_date?: string | null;
   session_invite_token?: string | null;
   session_invitation_path?: string | null;
+  session_summary?: Partial<UpcomingTrainingSessionItem> & {
+    is_approved?: boolean;
+  } | null;
   has_test: boolean;
   test_id?: number | null;
   is_pending_grading: boolean;
@@ -574,6 +578,61 @@ export interface NeedToTakeTaskItem {
   is_test_unlocked: boolean;
   has_previous_attempt: boolean;
   take_test_path?: string | null;
+}
+
+export interface ActionQueueItem {
+  key: string;
+  item_kind: 'session_and_test' | 'test_only' | 'session_only';
+  has_upcoming_session: boolean;
+  has_test_task: boolean;
+  session?: (Partial<UpcomingTrainingSessionItem> & {
+    is_approved?: boolean;
+  }) | null;
+  task?: NeedToTakeTaskItem | null;
+}
+
+export interface TrainingInvitationDetail {
+  session_code?: string | null;
+  title?: string | null;
+  status: string;
+  schedule_state?: string | null;
+  channel?: 'online' | 'ground' | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  scheduled_at?: string | null;
+  duration_days: number;
+  session_dates?: string[];
+  meeting_link?: string | null;
+  venue?: string | null;
+  place?: {
+    id: number;
+    name: string;
+    full_label?: string | null;
+    branch_name?: string | null;
+    location_name?: string | null;
+  } | null;
+  trainer?: {
+    name: string;
+  } | null;
+  parent_session?: {
+    session_code: string;
+    title?: string | null;
+  } | null;
+  schedule_slots: SkillSessionSlot[];
+  training?: {
+    code: string;
+    title: string;
+    description?: string | null;
+    category_name?: string | null;
+    duration_days?: number | null;
+    passing_score?: number | null;
+    documents?: { id: number; title: string }[];
+  } | null;
+  is_approved: boolean;
+}
+
+export interface TrainingInvitationResponse {
+  invitation: TrainingInvitationDetail;
 }
 
 export interface MySkillPerformanceResponse {
@@ -586,4 +645,5 @@ export interface MySkillPerformanceResponse {
   };
   upcoming_sessions: UpcomingTrainingSessionItem[];
   need_to_take: NeedToTakeTaskItem[];
+  action_queue: ActionQueueItem[];
 }

@@ -27,6 +27,10 @@ class Kernel extends ConsoleKernel
             ->dailyAt('08:30')
             ->timezone(config('app.timezone', 'Asia/Yangon'));
         $schedule->command('training:check-due')->daily();
+        $schedule->command('training:send-session-reminders')
+            ->everyFiveMinutes()
+            ->timezone(config('app.timezone', 'Asia/Yangon'))
+            ->withoutOverlapping();
         $schedule->command('orders:process-scheduled')->hourly();
         $schedule->command('meetings:cleanup-temp-chunks')->daily();
         $schedule->command('report-feedback:prune')->daily();

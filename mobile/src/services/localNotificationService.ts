@@ -2,7 +2,12 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import api from './api';
-import { TaskInstance, TodoDashboardPayload, TodoTaskItem } from '../types';
+import {
+  TaskInstance,
+  TodoDashboardPayload,
+  TodoTaskItem,
+  UpcomingTrainingSessionItem,
+} from '../types';
 
 const KNOWN_TASK_IDS_KEY = '@todo_known_task_ids_v1';
 const MORNING_ALARM_HOUR = 8;
@@ -14,6 +19,7 @@ const EAS_PROJECT_ID = 'a38e33f0-8a0f-4f3b-a009-39fba69459e8';
 
 let handlerConfigured = false;
 let permissionGrantedCache: boolean | null = null;
+let hasRemotePushToken = false;
 
 function ensureForegroundHandler() {
   if (handlerConfigured) return;
@@ -58,6 +64,13 @@ async function setupAndroidChannels() {
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 250, 150, 250],
     lightColor: '#E5941A',
+  });
+
+  await Notifications.setNotificationChannelAsync('training-reminders', {
+    name: 'Training Reminders',
+    importance: Notifications.AndroidImportance.HIGH,
+    vibrationPattern: [0, 250, 150, 250],
+    lightColor: '#6D28D9',
   });
 }
 
@@ -107,6 +120,7 @@ export const localNotificationService = {
         });
         if (tokenRes?.data) {
           await api.post('/push-token', { expo_push_token: tokenRes.data });
+          hasRemotePushToken = true;
         }
       } catch {
         // Safe fallback: local scheduled notifications still work 100% without FCM
@@ -483,6 +497,146 @@ export const localNotificationService = {
       }
     } catch {
       // Ignore storage/notification errors gracefully
+    }
+  },
+
+  /**
+   * Offline-safe local Burmese reminder fallback for approved upcoming training sessions:
+   * 1) 1 day before training day at 09:00 AM.
+   * 2) 30 minutes before training start time.
+   * Skipped when remote Expo Push is active to avoid duplicate banners.
+   */
+  async syncTrainingSessionReminders(
+    sessions: UpcomingTrainingSessionItem[]
+  ): Promise<void> {
+    try {
+      if (hasRemotePushToken) return;
+      if (permissionGrantedCache === false) return;
+      if (permissionGrantedCache === null) {
+        const ok = await this.initializeAndRegisterPush();
+        if (!ok) return;
+      }
+
+      const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+      await Promise.all(
+        scheduled
+          .filter((item) => {
+            const type = item.content.data?.type;
+            return type === 'training_1d' || type === 'training_30m';
+          })
+          .map((item) =>
+            Notifications.cancelScheduledNotificationAsync(item.identifier)
+          )
+      );
+
+      const nowMs = Date.now();
+
+      for (const session of sessions || []) {
+        const titleText =
+          session.title || session.training?.title || 'သင်တန်း';
+        const locationText =
+          session.channel === 'online'
+            ? 'အွန်လိုင်း (Online)'
+            : [session.place_label, session.venue].filter(Boolean).join(' · ') ||
+              'သင်တန်းခန်းမ (သတ်မှတ်ရန်)';
+
+        const slots =
+          Array.isArray(session.schedule_slots) &&
+          session.schedule_slots.length > 0
+            ? session.schedule_slots.filter(
+                (s) => s.date && s.status !== 'COMPLETED'
+              )
+            : (session.session_dates || []).map((d) => ({
+                id: d,
+                date: d,
+                time: session.scheduled_at
+                  ? session.scheduled_at.substring(11, 16)
+                  : '09:00',
+                trainer_name: session.trainer_name || null,
+                status: 'PENDING',
+                notes: null,
+              }));
+
+        for (const slot of slots) {
+          if (!slot.date) continue;
+          const parts = String(slot.date).substring(0, 10).split('-').map(Number);
+          if (parts.length !== 3 || parts.some(Number.isNaN)) continue;
+
+          const timeMatch = String(slot.time || '09:00').match(
+            /^(\d{1,2}):(\d{2})/
+          );
+          const hour = timeMatch ? Number(timeMatch[1]) : 9;
+          const minute = timeMatch ? Number(timeMatch[2]) : 0;
+
+          const slotStart = new Date(
+            parts[0],
+            parts[1] - 1,
+            parts[2],
+            hour,
+            minute,
+            0,
+            0
+          );
+          const timeLabel = slotStart.toLocaleTimeString('en-US', {
+            hour: 'numeric',
+            minute: '2-digit',
+          });
+
+          // 1 day before at 09:00 AM
+          const dayBefore = new Date(
+            parts[0],
+            parts[1] - 1,
+            parts[2] - 1,
+            9,
+            0,
+            0,
+            0
+          );
+          if (dayBefore.getTime() > nowMs + 5000) {
+            await Notifications.scheduleNotificationAsync({
+              content: {
+                title: 'မနက်ဖြန် သင်တန်းတက်ရောက်ရန် သတိပေးချက်',
+                body: `မနက်ဖြန် (${slot.date}) တွင် "${titleText}" သင်တန်း ရှိပါသည်။ အချိန် - ${timeLabel}၊ နေရာ - ${locationText}။ ကြိုတင်ပြင်ဆင်ထားပါရန် သတိပေးအပ်ပါသည်။`,
+                sound: true,
+                data: {
+                  type: 'training_1d',
+                  session_id: session.id,
+                  invite_token: session.invite_token || null,
+                },
+              },
+              trigger: {
+                type: Notifications.SchedulableTriggerInputTypes.DATE,
+                date: dayBefore,
+                channelId: 'training-reminders',
+              },
+            });
+          }
+
+          // 30 minutes before start
+          const thirtyMinBeforeMs = slotStart.getTime() - DUE_REMINDER_LEAD_MS;
+          if (thirtyMinBeforeMs > nowMs + 5000) {
+            await Notifications.scheduleNotificationAsync({
+              content: {
+                title: 'သင်တန်းစတင်ရန် မိနစ် ၃၀ သာလိုတော့သည်',
+                body: `"${titleText}" သင်တန်းသည် ${timeLabel} တွင် စတင်တော့မည်ဖြစ်ပါသည်။ နေရာ - ${locationText}။ အချိန်မီ (၁၀ မိနစ်ကြိုတင်၍) တက်ရောက်ပေးပါရန် သတိပေးအပ်ပါသည်။`,
+                sound: true,
+                data: {
+                  type: 'training_30m',
+                  session_id: session.id,
+                  invite_token: session.invite_token || null,
+                },
+              },
+              trigger: {
+                type: Notifications.SchedulableTriggerInputTypes.DATE,
+                date: new Date(thirtyMinBeforeMs),
+                channelId: 'training-reminders',
+              },
+            });
+          }
+        }
+      }
+    } catch {
+      // Never break app UX if training reminder scheduling fails
     }
   },
 

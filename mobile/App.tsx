@@ -31,6 +31,7 @@ import { notificationService } from './src/services/notificationService';
 import { alertReadStorage } from './src/services/alertReadStorage';
 import { taskService } from './src/services/taskService';
 import { todoDashboardService } from './src/services/todoDashboardService';
+import { trainingService } from './src/services/trainingService';
 import { localNotificationService } from './src/services/localNotificationService';
 import { lightColors } from './src/theme';
 import { KpiApprovalItem, TaskInstance } from './src/types';
@@ -83,9 +84,10 @@ const AppNavigator: React.FC = () => {
 
   const syncBadgeCounts = useCallback(async () => {
     try {
-      const [payload, kpiRes] = await Promise.all([
+      const [payload, kpiRes, trainingRes] = await Promise.all([
         todoDashboardService.fetchDashboard().catch(() => null),
         taskService.list().catch(() => null),
+        trainingService.fetchMySkillPerformance().catch(() => null),
       ]);
       if (payload) {
         setHomeDueCount(payload.overview?.due_today || 0);
@@ -97,6 +99,11 @@ const AppNavigator: React.FC = () => {
         if (kpiRes.data) {
           await localNotificationService.syncKpiReminders(kpiRes.data);
         }
+      }
+      if (trainingRes?.upcoming_sessions) {
+        await localNotificationService.syncTrainingSessionReminders(
+          trainingRes.upcoming_sessions
+        );
       }
       fetchUnreadCount();
     } catch {

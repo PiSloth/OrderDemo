@@ -33,9 +33,11 @@ import { TrendingUp } from '@tamagui/lucide-icons-2/icons/TrendingUp';
 import { User } from '@tamagui/lucide-icons-2/icons/User';
 import { Video } from '@tamagui/lucide-icons-2/icons/Video';
 import { useMySkillPerformance } from '../hooks/useMySkillPerformance';
+import { TrainingInvitationModal } from '../components/training/TrainingInvitationModal';
 import { resolveWebUrl } from '../services/api';
 import { lightColors } from '../theme';
 import {
+  ActionQueueItem,
   SkillLevelDistributionItem,
   SkillLevelTone,
 } from '../types';
@@ -328,6 +330,10 @@ export const MySkillPerformanceScreen: React.FC = () => {
   const [competencyTab, setCompetencyTab] = useState<
     'all' | 'certified' | 'attention'
   >('all');
+  const [queueFilter, setQueueFilter] = useState<
+    'all' | 'sessions' | 'assessments'
+  >('all');
+  const [invitationToken, setInvitationToken] = useState<string | null>(null);
 
   const summary = data?.skill_dashboard?.summary || {
     total_skills: 0,
@@ -342,9 +348,26 @@ export const MySkillPerformanceScreen: React.FC = () => {
   const levelDistribution = data?.skill_dashboard?.level_distribution || [];
   const categoryBreakdown = data?.skill_dashboard?.category_breakdown || [];
   const competencies = data?.skill_dashboard?.competencies || [];
-  const upcomingSessions = data?.upcoming_sessions || [];
-  const needToTake = data?.need_to_take || [];
+  const actionQueue: ActionQueueItem[] = data?.action_queue || [];
   const employeeProfile = data?.employee_profile || null;
+
+  const queueSessionCount = useMemo(
+    () => actionQueue.filter((item) => item.has_upcoming_session).length,
+    [actionQueue]
+  );
+  const queueAssessmentCount = useMemo(
+    () => actionQueue.filter((item) => item.has_test_task).length,
+    [actionQueue]
+  );
+  const filteredQueue = useMemo(() => {
+    if (queueFilter === 'sessions') {
+      return actionQueue.filter((item) => item.has_upcoming_session);
+    }
+    if (queueFilter === 'assessments') {
+      return actionQueue.filter((item) => item.has_test_task);
+    }
+    return actionQueue;
+  }, [actionQueue, queueFilter]);
 
   const filteredCompetencies = useMemo(() => {
     return competencies.filter((comp) => {
@@ -596,60 +619,122 @@ export const MySkillPerformanceScreen: React.FC = () => {
         )}
       </View>
 
-      {/* Section 4: Upcoming & Current Training Sessions (Approved) */}
+      {/* Section 4 (Bundled): Upcoming Sessions & Need to Take */}
       <View style={styles.card}>
         <View style={styles.sectionHeader}>
           <XStack items="center" gap={7}>
-            <CalendarClock size={16} color="#0284C7" />
+            <CalendarClock size={16} color="#7C3AED" />
             <Text fontSize={15} fontWeight="800" color="#0F172A" shrink={1}>
-              Upcoming &amp; Current Sessions
+              Upcoming Sessions &amp; Need to Take
             </Text>
-            <View style={[styles.countBadge, { backgroundColor: '#E0F2FE' }]}>
-              <Text fontSize={11} fontWeight="800" color="#0369A1">
-                {upcomingSessions.length}
+            <View style={[styles.countBadge, { backgroundColor: '#EDE9FE' }]}>
+              <Text fontSize={11} fontWeight="800" color="#6D28D9">
+                {actionQueue.length}
               </Text>
             </View>
           </XStack>
           <Text fontSize={11.5} color="#78716C" mt={3}>
-            Approved training sessions you are enrolled in that are currently running or coming up.
+            Your approved training sessions and pending assessments together in one place.
           </Text>
+
+          {actionQueue.length > 0 ? (
+            <XStack flexWrap="wrap" gap={6} mt={10}>
+              {(
+                [
+                  { id: 'all', label: `All (${actionQueue.length})` },
+                  { id: 'sessions', label: `Sessions (${queueSessionCount})` },
+                  {
+                    id: 'assessments',
+                    label: `Assessments (${queueAssessmentCount})`,
+                  },
+                ] as const
+              ).map((tab) => {
+                const active = queueFilter === tab.id;
+                return (
+                  <TouchableOpacity
+                    key={tab.id}
+                    activeOpacity={0.75}
+                    onPress={() => setQueueFilter(tab.id)}
+                    style={[
+                      styles.filterPill,
+                      active && styles.filterPillActive,
+                    ]}
+                  >
+                    <Text
+                      fontSize={11.5}
+                      fontWeight="700"
+                      color={active ? '#FFFFFF' : '#475569'}
+                    >
+                      {tab.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </XStack>
+          ) : null}
         </View>
 
-        {upcomingSessions.length === 0 ? (
-          <View style={styles.emptyDashedBox}>
-            <CalendarClock size={20} color="#A8A29E" />
-            <Text fontSize={12} color="#78716C" text="center" mt={6}>
-              No upcoming or current approved training sessions scheduled for you right now.
-            </Text>
+        {filteredQueue.length === 0 ? (
+          <View style={styles.allCaughtUpBox}>
+            <CheckCircle2 size={20} color="#059669" />
+            <YStack flex={1}>
+              <Text fontSize={12.5} fontWeight="800" color="#065F46">
+                All caught up!
+              </Text>
+              <Text fontSize={11.5} color="#047857" mt={2}>
+                {queueFilter === 'all'
+                  ? 'You have no upcoming approved sessions or pending assessments right now.'
+                  : 'No items match the selected filter.'}
+              </Text>
+            </YStack>
           </View>
         ) : (
           <YStack gap={12}>
-            {upcomingSessions.map((session) => {
-              const isOngoing = session.schedule_state === 'ongoing';
-              const isOnline = session.channel === 'online';
-              const isGround = session.channel === 'ground';
-              const startLabel = formatDateShort(session.start_date);
-              const endLabel = formatDateShort(session.end_date);
+            {filteredQueue.map((item) => {
+              const session = item.session || null;
+              const task = item.task || null;
+              const isUpcomingApproved = Boolean(
+                item.has_upcoming_session && session
+              );
+              const isOngoing =
+                isUpcomingApproved && session?.schedule_state === 'ongoing';
+              const isOnline = session?.channel === 'online';
+              const isGround = session?.channel === 'ground';
+              const startLabel = formatDateShort(session?.start_date);
+              const endLabel = formatDateShort(session?.end_date);
               const dateRange = startLabel
-                ? endLabel && session.end_date !== session.start_date
+                ? endLabel && session?.end_date !== session?.start_date
                   ? `${startLabel} – ${endLabel}`
                   : startLabel
                 : 'To Be Announced';
-              const days = Number(session.duration_days) || 1;
-              const slots = Array.isArray(session.schedule_slots)
+              const days = Number(session?.duration_days) || 1;
+              const slots = Array.isArray(session?.schedule_slots)
                 ? session.schedule_slots
                 : [];
               const displayTitle =
-                session.title || session.training?.title || 'Training Session';
+                session?.title ||
+                task?.training_title ||
+                session?.training?.title ||
+                'Training';
+              const trainingSubtitle =
+                task?.training_title || session?.training?.title || '';
               const showTrainingSubtitle = Boolean(
-                session.title &&
-                  session.training?.title &&
-                  session.title !== session.training.title
+                session?.title &&
+                  trainingSubtitle &&
+                  session.title !== trainingSubtitle
               );
+              const codeBadge =
+                task?.training_code || session?.training?.code || null;
+              const categoryBadge =
+                task?.category_name || session?.training?.category_name || null;
+              const statusStyle = task
+                ? TASK_STATUS_STYLES[task.display_status_key] ||
+                  TASK_STATUS_STYLES.PENDING
+                : null;
 
               return (
                 <View
-                  key={session.id}
+                  key={item.key}
                   style={[
                     styles.sessionCard,
                     isOngoing && styles.sessionCardOngoing,
@@ -657,44 +742,48 @@ export const MySkillPerformanceScreen: React.FC = () => {
                 >
                   {/* Badges Row */}
                   <XStack items="center" flexWrap="wrap" gap={6}>
-                    {isOngoing ? (
-                      <View style={styles.ongoingBadge}>
-                        <View style={styles.liveDot} />
-                        <Text fontSize={10} fontWeight="800" color="#065F46">
-                          ONGOING
+                    {isUpcomingApproved ? (
+                      isOngoing ? (
+                        <View style={styles.ongoingBadge}>
+                          <View style={styles.liveDot} />
+                          <Text fontSize={10} fontWeight="800" color="#065F46">
+                            ONGOING
+                          </Text>
+                        </View>
+                      ) : (
+                        <View style={styles.upcomingBadge}>
+                          <Text fontSize={10} fontWeight="800" color="#0369A1">
+                            UPCOMING
+                          </Text>
+                        </View>
+                      )
+                    ) : null}
+
+                    {isUpcomingApproved || session?.is_approved ? (
+                      <View style={styles.approvedBadge}>
+                        <Text fontSize={10} fontWeight="800" color="#6D28D9">
+                          APPROVED
                         </Text>
                       </View>
-                    ) : (
-                      <View style={styles.upcomingBadge}>
-                        <Text fontSize={10} fontWeight="800" color="#0369A1">
-                          UPCOMING
-                        </Text>
-                      </View>
-                    )}
+                    ) : null}
 
-                    <View style={styles.approvedBadge}>
-                      <Text fontSize={10} fontWeight="800" color="#6D28D9">
-                        APPROVED
-                      </Text>
-                    </View>
-
-                    {session.training?.code ? (
+                    {codeBadge ? (
                       <View style={styles.codeBadge}>
                         <Text fontSize={10} fontWeight="800" color="#0369A1">
-                          {session.training.code}
+                          {codeBadge}
                         </Text>
                       </View>
                     ) : null}
 
-                    {session.training?.category_name ? (
+                    {categoryBadge ? (
                       <View style={styles.categoryPill}>
                         <Text fontSize={10} fontWeight="600" color="#57534E">
-                          {session.training.category_name}
+                          {categoryBadge}
                         </Text>
                       </View>
                     ) : null}
 
-                    {session.session_code ? (
+                    {session?.session_code ? (
                       <View style={styles.sessionCodePill}>
                         <Text fontSize={10} fontWeight="600" color="#57534E">
                           {session.session_code}
@@ -719,6 +808,34 @@ export const MySkillPerformanceScreen: React.FC = () => {
                         </Text>
                       </View>
                     ) : null}
+
+                    {task?.is_test_only ? (
+                      <View style={styles.testOnlyPill}>
+                        <Text fontSize={9.5} fontWeight="800" color="#6D28D9">
+                          TEST ONLY
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    {task && statusStyle ? (
+                      <View
+                        style={[
+                          styles.statusPill,
+                          {
+                            backgroundColor: statusStyle.bg,
+                            borderColor: statusStyle.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          fontSize={9.5}
+                          fontWeight="800"
+                          color={statusStyle.text as `#${string}`}
+                        >
+                          {task.display_status_label}
+                        </Text>
+                      </View>
+                    ) : null}
                   </XStack>
 
                   {/* Title */}
@@ -728,56 +845,66 @@ export const MySkillPerformanceScreen: React.FC = () => {
                     </Text>
                     {showTrainingSubtitle ? (
                       <Text fontSize={12} color="#78716C">
-                        {session.training?.title}
+                        {trainingSubtitle}
                       </Text>
                     ) : null}
                   </YStack>
 
-                  {/* Logistics */}
-                  <YStack mt={8} gap={5}>
-                    <XStack items="center" gap={6}>
-                      <Calendar size={13} color="#78716C" />
-                      <Text fontSize={12} color="#57534E">
-                        <Text fontWeight="700" color="#1E293B">
-                          {dateRange}
-                        </Text>{' '}
-                        ({days} day{days > 1 ? 's' : ''})
-                      </Text>
-                    </XStack>
-
-                    {session.trainer_name ? (
+                  {/* Session Logistics */}
+                  {session ? (
+                    <YStack mt={8} gap={5}>
                       <XStack items="center" gap={6}>
-                        <User size={13} color="#78716C" />
+                        <Calendar size={13} color="#78716C" />
                         <Text fontSize={12} color="#57534E">
-                          Trainer:{' '}
                           <Text fontWeight="700" color="#1E293B">
-                            {session.trainer_name}
+                            {dateRange}
                           </Text>
+                          {startLabel ? ` (${days} day${days > 1 ? 's' : ''})` : ''}
                         </Text>
                       </XStack>
-                    ) : null}
 
-                    {isGround && (session.place_label || session.venue) ? (
-                      <XStack items="center" gap={6}>
-                        <MapPin size={13} color="#78716C" />
-                        <Text fontSize={12} color="#1E293B" fontWeight="700" flex={1}>
-                          {[session.place_label, session.venue]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </Text>
-                      </XStack>
-                    ) : null}
-
-                    {session.my_attendance_status ? (
-                      <XStack mt={2}>
-                        <View style={styles.attendancePill}>
-                          <Text fontSize={10} fontWeight="800" color="#334155">
-                            {String(session.my_attendance_status).replace(/_/g, ' ')}
+                      {session.trainer_name ? (
+                        <XStack items="center" gap={6}>
+                          <User size={13} color="#78716C" />
+                          <Text fontSize={12} color="#57534E">
+                            Trainer:{' '}
+                            <Text fontWeight="700" color="#1E293B">
+                              {session.trainer_name}
+                            </Text>
                           </Text>
-                        </View>
-                      </XStack>
-                    ) : null}
-                  </YStack>
+                        </XStack>
+                      ) : null}
+
+                      {isGround && (session.place_label || session.venue) ? (
+                        <XStack items="center" gap={6}>
+                          <MapPin size={13} color="#78716C" />
+                          <Text
+                            fontSize={12}
+                            color="#1E293B"
+                            fontWeight="700"
+                            flex={1}
+                          >
+                            {[session.place_label, session.venue]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </Text>
+                        </XStack>
+                      ) : null}
+
+                      {session.my_attendance_status ? (
+                        <XStack mt={2}>
+                          <View style={styles.attendancePill}>
+                            <Text fontSize={10} fontWeight="800" color="#334155">
+                              {String(session.my_attendance_status).replace(
+                                /_/g,
+                                ' '
+                              )}
+                            </Text>
+                          </View>
+                        </XStack>
+                      ) : null}
+                    </YStack>
+                  ) : null}
 
                   {/* Schedule Slots */}
                   {slots.length > 0 ? (
@@ -802,253 +929,114 @@ export const MySkillPerformanceScreen: React.FC = () => {
                     </XStack>
                   ) : null}
 
-                  {/* Actions */}
-                  {(isOnline && session.meeting_link) || session.invite_token ? (
-                    <XStack flexWrap="wrap" gap={8} mt={12}>
-                      {isOnline && session.meeting_link ? (
+                  {/* Assessment Meta */}
+                  {task ? (
+                    <XStack flexWrap="wrap" items="center" gap={12} mt={8}>
+                      <XStack items="center" gap={4}>
+                        <Clock size={12} color="#A8A29E" />
+                        <Text fontSize={11.5} color="#78716C">
+                          Due:{' '}
+                          <Text fontWeight="700" color="#334155">
+                            {formatDateShort(task.due_date) || 'N/A'}
+                          </Text>
+                        </Text>
+                      </XStack>
+                      <Text fontSize={11.5} color="#78716C">
+                        Pass:{' '}
+                        <Text fontWeight="700" color="#334155">
+                          {task.passing_score ?? 80}%
+                        </Text>
+                      </Text>
+                    </XStack>
+                  ) : null}
+
+                  {/* Unified Action Buttons */}
+                  <XStack flexWrap="wrap" gap={8} mt={12}>
+                    {isOnline && session?.meeting_link && isUpcomingApproved ? (
+                      <TouchableOpacity
+                        style={styles.joinMeetingBtn}
+                        activeOpacity={0.8}
+                        onPress={() =>
+                          openExternalLink(session.meeting_link, 'meeting')
+                        }
+                      >
+                        <Video size={13} color="#FFFFFF" />
+                        <Text fontSize={12} fontWeight="700" color="#FFFFFF">
+                          Join Meeting
+                        </Text>
+                        <ExternalLink size={12} color="#FFFFFF" />
+                      </TouchableOpacity>
+                    ) : null}
+
+                    {session?.invite_token ? (
+                      <TouchableOpacity
+                        style={styles.secondaryActionBtn}
+                        activeOpacity={0.75}
+                        onPress={() =>
+                          setInvitationToken(session.invite_token || null)
+                        }
+                      >
+                        <Text fontSize={12} fontWeight="700" color="#334155">
+                          Invitation
+                        </Text>
+                        <ArrowUpRight size={13} color="#6D28D9" />
+                      </TouchableOpacity>
+                    ) : null}
+
+                    {task ? (
+                      !task.has_test ? (
+                        <Text fontSize={11.5} color="#A8A29E" fontWeight="600">
+                          No test attached
+                        </Text>
+                      ) : task.is_pending_grading ? (
+                        <View style={styles.awaitingGradingBadge}>
+                          <Hourglass size={13} color="#4338CA" />
+                          <Text fontSize={11.5} fontWeight="700" color="#4338CA">
+                            Awaiting Grading
+                          </Text>
+                        </View>
+                      ) : task.is_failed_final ? (
+                        <View style={styles.remedialBadge}>
+                          <AlertCircle size={13} color="#BE123C" />
+                          <Text fontSize={11.5} fontWeight="700" color="#BE123C">
+                            Remedial Scheduled
+                          </Text>
+                        </View>
+                      ) : task.is_test_unlocked ? (
                         <TouchableOpacity
-                          style={styles.joinMeetingBtn}
+                          style={styles.takeTestBtn}
                           activeOpacity={0.8}
                           onPress={() =>
-                            openExternalLink(session.meeting_link, 'meeting')
-                          }
-                        >
-                          <Video size={13} color="#FFFFFF" />
-                          <Text fontSize={12} fontWeight="700" color="#FFFFFF">
-                            Join Meeting
-                          </Text>
-                          <ExternalLink size={12} color="#FFFFFF" />
-                        </TouchableOpacity>
-                      ) : null}
-
-                      {session.invite_token ? (
-                        <TouchableOpacity
-                          style={styles.secondaryActionBtn}
-                          activeOpacity={0.75}
-                          onPress={() =>
                             openExternalLink(
-                              session.invitation_path ||
-                                `/training/invitations/${session.invite_token}`,
-                              'invitation'
+                              task.take_test_path ||
+                                `/training/assignments/${task.id}/tests/${task.test_id}/take`,
+                              'assessment'
                             )
                           }
                         >
-                          <Text fontSize={12} fontWeight="700" color="#334155">
-                            Invitation
+                          <PlayCircle size={14} color="#FFFFFF" />
+                          <Text fontSize={12} fontWeight="700" color="#FFFFFF">
+                            {task.has_previous_attempt
+                              ? 'Retake Test'
+                              : 'Take Test'}
                           </Text>
-                          <ArrowUpRight size={13} color="#6D28D9" />
                         </TouchableOpacity>
-                      ) : null}
-                    </XStack>
-                  ) : null}
+                      ) : (
+                        <View style={styles.lockedBadge}>
+                          <Lock size={12} color="#78716C" />
+                          <Text fontSize={11.5} fontWeight="600" color="#78716C">
+                            {task.is_absent
+                              ? 'Locked (Absent)'
+                              : 'Awaiting Approval'}
+                          </Text>
+                        </View>
+                      )
+                    ) : null}
+                  </XStack>
                 </View>
               );
             })}
           </YStack>
-        )}
-      </View>
-
-      {/* Section 5: Need to Take */}
-      <View style={styles.card}>
-        <View style={styles.sectionHeader}>
-          <XStack items="center" gap={7}>
-            <ClipboardList size={16} color="#7C3AED" />
-            <Text fontSize={15} fontWeight="800" color="#0F172A">
-              Need to Take
-            </Text>
-            <View style={[styles.countBadge, { backgroundColor: '#EDE9FE' }]}>
-              <Text fontSize={11} fontWeight="800" color="#6D28D9">
-                {needToTake.length}
-              </Text>
-            </View>
-          </XStack>
-          <Text fontSize={11.5} color="#78716C" mt={3}>
-            Actionable assessments waiting to be taken, reviewed, or unlocked.
-          </Text>
-        </View>
-
-        {needToTake.length === 0 ? (
-          <View style={styles.allCaughtUpBox}>
-            <CheckCircle2 size={20} color="#059669" />
-            <YStack flex={1}>
-              <Text fontSize={12.5} fontWeight="800" color="#065F46">
-                All caught up!
-              </Text>
-              <Text fontSize={11.5} color="#047857" mt={2}>
-                You have no pending tests to take right now.
-              </Text>
-            </YStack>
-          </View>
-        ) : (
-          <View style={styles.listContainer}>
-            {needToTake.map((task, idx) => {
-              const statusStyle =
-                TASK_STATUS_STYLES[task.display_status_key] ||
-                TASK_STATUS_STYLES.PENDING;
-              const sessionDateLabel = formatDateShort(task.session_date);
-
-              return (
-                <View
-                  key={task.id}
-                  style={[
-                    styles.listRow,
-                    idx < needToTake.length - 1 && styles.listRowBorder,
-                  ]}
-                >
-                  <XStack items="center" flexWrap="wrap" gap={6}>
-                    {task.training_code ? (
-                      <View style={styles.codeBadge}>
-                        <Text fontSize={10} fontWeight="800" color="#0369A1">
-                          {task.training_code}
-                        </Text>
-                      </View>
-                    ) : null}
-                    {task.category_name ? (
-                      <View style={styles.categoryPill}>
-                        <Text fontSize={10} fontWeight="600" color="#57534E">
-                          {task.category_name}
-                        </Text>
-                      </View>
-                    ) : null}
-                    {task.is_test_only ? (
-                      <View style={styles.testOnlyPill}>
-                        <Text fontSize={9.5} fontWeight="800" color="#6D28D9">
-                          TEST ONLY
-                        </Text>
-                      </View>
-                    ) : null}
-                    <View
-                      style={[
-                        styles.statusPill,
-                        {
-                          backgroundColor: statusStyle.bg,
-                          borderColor: statusStyle.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        fontSize={9.5}
-                        fontWeight="800"
-                        color={statusStyle.text as `#${string}`}
-                      >
-                        {task.display_status_label}
-                      </Text>
-                    </View>
-                  </XStack>
-
-                  <Text
-                    fontSize={13.5}
-                    fontWeight="800"
-                    color="#0F172A"
-                    mt={6}
-                  >
-                    {task.training_title}
-                  </Text>
-
-                  <XStack flexWrap="wrap" items="center" gap={12} mt={5}>
-                    <XStack items="center" gap={4}>
-                      <Clock size={12} color="#A8A29E" />
-                      <Text fontSize={11.5} color="#78716C">
-                        Due:{' '}
-                        <Text fontWeight="700" color="#334155">
-                          {formatDateShort(task.due_date) || 'N/A'}
-                        </Text>
-                      </Text>
-                    </XStack>
-
-                    <Text fontSize={11.5} color="#78716C">
-                      Pass:{' '}
-                      <Text fontWeight="700" color="#334155">
-                        {task.passing_score ?? 80}%
-                      </Text>
-                    </Text>
-
-                    {!task.is_test_only && sessionDateLabel ? (
-                      <XStack items="center" gap={4}>
-                        <Calendar size={12} color="#A8A29E" />
-                        <Text fontSize={11.5} color="#78716C">
-                          Session:{' '}
-                          <Text fontWeight="700" color="#334155">
-                            {sessionDateLabel}
-                          </Text>
-                        </Text>
-                        {task.session_invite_token ? (
-                          <TouchableOpacity
-                            onPress={() =>
-                              openExternalLink(
-                                task.session_invitation_path ||
-                                  `/training/invitations/${task.session_invite_token}`,
-                                'invitation'
-                              )
-                            }
-                            activeOpacity={0.7}
-                          >
-                            <XStack items="center" gap={2} ml={4}>
-                              <Text
-                                fontSize={11.5}
-                                fontWeight="700"
-                                color="#6D28D9"
-                              >
-                                Invitation
-                              </Text>
-                              <ArrowUpRight size={11} color="#6D28D9" />
-                            </XStack>
-                          </TouchableOpacity>
-                        ) : null}
-                      </XStack>
-                    ) : null}
-                  </XStack>
-
-                  {/* Action Row */}
-                  <XStack mt={10}>
-                    {!task.has_test ? (
-                      <Text fontSize={11.5} color="#A8A29E" fontWeight="600">
-                        No test attached
-                      </Text>
-                    ) : task.is_pending_grading ? (
-                      <View style={styles.awaitingGradingBadge}>
-                        <Hourglass size={13} color="#4338CA" />
-                        <Text fontSize={11.5} fontWeight="700" color="#4338CA">
-                          Awaiting Grading
-                        </Text>
-                      </View>
-                    ) : task.is_failed_final ? (
-                      <View style={styles.remedialBadge}>
-                        <AlertCircle size={13} color="#BE123C" />
-                        <Text fontSize={11.5} fontWeight="700" color="#BE123C">
-                          Remedial Scheduled
-                        </Text>
-                      </View>
-                    ) : task.is_test_unlocked ? (
-                      <TouchableOpacity
-                        style={styles.takeTestBtn}
-                        activeOpacity={0.8}
-                        onPress={() =>
-                          openExternalLink(
-                            task.take_test_path ||
-                              `/training/assignments/${task.id}/tests/${task.test_id}/take`,
-                            'assessment'
-                          )
-                        }
-                      >
-                        <PlayCircle size={14} color="#FFFFFF" />
-                        <Text fontSize={12} fontWeight="700" color="#FFFFFF">
-                          {task.has_previous_attempt ? 'Retake Test' : 'Take Test'}
-                        </Text>
-                      </TouchableOpacity>
-                    ) : (
-                      <View style={styles.lockedBadge}>
-                        <Lock size={12} color="#78716C" />
-                        <Text fontSize={11.5} fontWeight="600" color="#78716C">
-                          {task.is_absent ? 'Locked (Absent)' : 'Awaiting Approval'}
-                        </Text>
-                      </View>
-                    )}
-                  </XStack>
-                </View>
-              );
-            })}
-          </View>
         )}
       </View>
 
@@ -1275,6 +1263,12 @@ export const MySkillPerformanceScreen: React.FC = () => {
           </View>
         )}
       </View>
+
+      <TrainingInvitationModal
+        visible={Boolean(invitationToken)}
+        token={invitationToken}
+        onClose={() => setInvitationToken(null)}
+      />
     </ScrollView>
   );
 };

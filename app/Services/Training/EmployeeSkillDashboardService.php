@@ -215,6 +215,8 @@ class EmployeeSkillDashboardService
         }
 
         $upcomingSessions = $this->getUpcomingSessionsForUser($user);
+        $needToTakeTasks = $this->buildNeedToTakeTasks($assignments);
+        $actionQueue = $this->buildActionQueue($upcomingSessions, $needToTakeTasks);
 
         return [
             'assignments' => $assignments,
@@ -239,7 +241,87 @@ class EmployeeSkillDashboardService
                 'competencies' => $competencies,
             ],
             'upcomingSessions' => $upcomingSessions,
-            'needToTakeTasks' => $this->buildNeedToTakeTasks($assignments),
+            'needToTakeTasks' => $needToTakeTasks,
+            'actionQueue' => $actionQueue,
+        ];
+    }
+
+    /**
+     * Build public/mobile-safe invitation payload for a training session.
+     * Strictly excludes participant lists, attendance records, and HR-only notes.
+     */
+    public function buildInvitationPayload(TrainingSession $session): array
+    {
+        $session->loadMissing([
+            'training:id,code,title,description,duration_days,passing_score,training_category_id',
+            'training.category:id,name',
+            'training.companyDocuments:id,title',
+            'trainer:id,name',
+            'place:id,name,branch_id,location_id',
+            'place.branch:id,name',
+            'place.location:id,name',
+            'parentSession:id,session_code,title',
+        ]);
+
+        $scheduleSlots = collect(is_array($session->schedule_slots) ? $session->schedule_slots : [])
+            ->filter(fn ($slot) => is_array($slot))
+            ->values()
+            ->map(function ($slot, $idx) {
+                return [
+                    'id' => $slot['id'] ?? 'slot_' . ($idx + 1),
+                    'date' => $slot['date'] ?? null,
+                    'time' => $slot['time'] ?? null,
+                    'trainer_name' => $slot['trainer_name'] ?? null,
+                    'status' => $slot['status'] ?? 'PENDING',
+                    'notes' => $slot['notes'] ?? null,
+                ];
+            })
+            ->all();
+
+        return [
+            'session_code' => $session->session_code,
+            'title' => $session->title,
+            'status' => $session->status,
+            'schedule_state' => $session->schedule_state,
+            'channel' => $session->channel,
+            'start_date' => $session->start_date ? $session->start_date->format('Y-m-d') : null,
+            'end_date' => $session->end_date ? $session->end_date->format('Y-m-d') : null,
+            'scheduled_at' => $session->scheduled_at ? $session->scheduled_at->toIso8601String() : null,
+            'duration_days' => $session->duration_days,
+            'session_dates' => $session->session_dates,
+            'meeting_link' => $session->channel === 'online' ? $session->meeting_link : null,
+            'venue' => $session->channel === 'ground' ? $session->venue : null,
+            'place' => ($session->channel === 'ground' && $session->place) ? [
+                'id' => $session->place->id,
+                'name' => $session->place->name,
+                'full_label' => $session->place->full_label,
+                'branch_name' => $session->place->branch?->name,
+                'location_name' => $session->place->location?->name,
+            ] : null,
+            'trainer' => $session->trainer ? [
+                'name' => $session->trainer->name,
+            ] : null,
+            'parent_session' => $session->parentSession ? [
+                'session_code' => $session->parentSession->session_code,
+                'title' => $session->parentSession->title,
+            ] : null,
+            'schedule_slots' => $scheduleSlots,
+            'training' => $session->training ? [
+                'code' => $session->training->code,
+                'title' => $session->training->title,
+                'description' => $session->training->description,
+                'category_name' => $session->training->category?->name,
+                'duration_days' => $session->training->duration_days,
+                'passing_score' => $session->training->passing_score,
+                'documents' => $session->training->companyDocuments
+                    ->map(fn ($d) => [
+                        'id' => $d->id,
+                        'title' => $d->title,
+                    ])
+                    ->values()
+                    ->all(),
+            ] : null,
+            'is_approved' => $session->approved_at !== null,
         ];
     }
 
@@ -380,8 +462,51 @@ class EmployeeSkillDashboardService
                     ? $session->start_date->format('Y-m-d')
                     : ($session?->scheduled_at ? $session->scheduled_at->format('Y-m-d') : null);
 
+                $sessionSummary = $session ? [
+                    'id' => $session->id,
+                    'session_code' => $session->session_code,
+                    'title' => $session->title,
+                    'status' => $session->status,
+                    'schedule_state' => $session->schedule_state,
+                    'channel' => $session->channel,
+                    'start_date' => $session->start_date
+                        ? $session->start_date->format('Y-m-d')
+                        : ($session->scheduled_at ? $session->scheduled_at->format('Y-m-d') : null),
+                    'end_date' => $session->end_date ? $session->end_date->format('Y-m-d') : null,
+                    'duration_days' => max(1, (int) ($session->duration_days ?: 1)),
+                    'meeting_link' => $session->channel === 'online' ? $session->meeting_link : null,
+                    'venue' => $session->channel === 'ground' ? $session->venue : null,
+                    'place_label' => ($session->channel === 'ground' && $session->place) ? $session->place->full_label : null,
+                    'trainer_name' => $session->trainer?->name,
+                    'invite_token' => $session->invite_token,
+                    'invitation_path' => $session->invite_token ? '/training/invitations/' . $session->invite_token : null,
+                    'is_approved' => $isSessionApproved,
+                    'schedule_slots' => collect(is_array($session->schedule_slots) ? $session->schedule_slots : [])
+                        ->filter(fn ($s) => is_array($s))
+                        ->values()
+                        ->map(fn ($s, $idx) => [
+                            'id' => $s['id'] ?? 'slot_' . ($idx + 1),
+                            'date' => $s['date'] ?? null,
+                            'time' => $s['time'] ?? null,
+                            'trainer_name' => $s['trainer_name'] ?? null,
+                            'status' => $s['status'] ?? 'PENDING',
+                            'notes' => $s['notes'] ?? null,
+                        ])
+                        ->all(),
+                    'training' => $training ? [
+                        'id' => $training->id,
+                        'code' => $training->code,
+                        'title' => $training->title,
+                        'category_name' => $training->category?->name ?? 'General',
+                        'passing_score' => $training->passing_score,
+                    ] : null,
+                    'my_attendance_status' => $activeParticipant?->attendance_status ?? 'REGISTERED',
+                    'training_assignment_id' => $assignment->id,
+                ] : null;
+
                 return [
                     'id' => $assignment->id,
+                    'session_id' => $session?->id,
                     'training_code' => $training?->code ?? '',
                     'training_title' => $training?->title ?? '',
                     'category_name' => $training?->category?->name ?? null,
@@ -395,6 +520,7 @@ class EmployeeSkillDashboardService
                     'session_date' => $sessionDate,
                     'session_invite_token' => $session?->invite_token,
                     'session_invitation_path' => $session?->invite_token ? '/training/invitations/' . $session->invite_token : null,
+                    'session_summary' => $sessionSummary,
                     'has_test' => $test !== null,
                     'test_id' => $test?->id,
                     'is_pending_grading' => $isPendingGrading,
@@ -407,5 +533,107 @@ class EmployeeSkillDashboardService
             })
             ->values()
             ->all();
+    }
+
+    /**
+     * Bundle approved ongoing/upcoming training sessions and incomplete "Need to Take" assessments
+     * into one deduplicated, priority-sorted queue.
+     */
+    public function buildActionQueue(array $upcomingSessions, array $needToTakeTasks): array
+    {
+        $sessionsById = [];
+        $sessionsByAssignmentId = [];
+        foreach ($upcomingSessions as $session) {
+            $sessionsById[(int) $session['id']] = $session;
+            if (!empty($session['training_assignment_id'])) {
+                $sessionsByAssignmentId[(int) $session['training_assignment_id']] = $session;
+            }
+        }
+
+        $consumedSessionIds = [];
+        $items = [];
+
+        foreach ($needToTakeTasks as $task) {
+            $matchedSession = null;
+
+            if (!empty($task['session_id']) && isset($sessionsById[(int) $task['session_id']])) {
+                $matchedSession = $sessionsById[(int) $task['session_id']];
+            } elseif (isset($sessionsByAssignmentId[(int) $task['id']])) {
+                $matchedSession = $sessionsByAssignmentId[(int) $task['id']];
+            }
+
+            if ($matchedSession !== null) {
+                $consumedSessionIds[(int) $matchedSession['id']] = true;
+                $items[] = [
+                    'key' => "session:{$matchedSession['id']}:task:{$task['id']}",
+                    'item_kind' => 'session_and_test',
+                    'has_upcoming_session' => true,
+                    'has_test_task' => true,
+                    'session' => array_merge($matchedSession, ['is_approved' => true]),
+                    'task' => $task,
+                ];
+            } else {
+                $items[] = [
+                    'key' => "task:{$task['id']}",
+                    'item_kind' => 'test_only',
+                    'has_upcoming_session' => false,
+                    'has_test_task' => true,
+                    'session' => $task['session_summary'] ?? null,
+                    'task' => $task,
+                ];
+            }
+        }
+
+        foreach ($upcomingSessions as $session) {
+            if (isset($consumedSessionIds[(int) $session['id']])) {
+                continue;
+            }
+            $items[] = [
+                'key' => "session:{$session['id']}",
+                'item_kind' => 'session_only',
+                'has_upcoming_session' => true,
+                'has_test_task' => false,
+                'session' => array_merge($session, ['is_approved' => true]),
+                'task' => null,
+            ];
+        }
+
+        usort($items, function (array $a, array $b) {
+            $rankA = $this->actionQueuePriority($a);
+            $rankB = $this->actionQueuePriority($b);
+            if ($rankA !== $rankB) {
+                return $rankA <=> $rankB;
+            }
+
+            $dateA = $a['session']['start_date'] ?? $a['task']['due_date'] ?? '9999-12-31';
+            $dateB = $b['session']['start_date'] ?? $b['task']['due_date'] ?? '9999-12-31';
+            if ($dateA !== $dateB) {
+                return strcmp((string) $dateA, (string) $dateB);
+            }
+
+            return strcmp((string) $a['key'], (string) $b['key']);
+        });
+
+        return $items;
+    }
+
+    protected function actionQueuePriority(array $item): int
+    {
+        if (!empty($item['has_upcoming_session'])) {
+            return ($item['session']['schedule_state'] ?? null) === 'ongoing' ? 0 : 1;
+        }
+
+        $task = $item['task'] ?? null;
+        if (
+            $task &&
+            !empty($task['is_test_unlocked']) &&
+            !empty($task['has_test']) &&
+            empty($task['is_pending_grading']) &&
+            empty($task['is_failed_final'])
+        ) {
+            return 2;
+        }
+
+        return 3;
     }
 }

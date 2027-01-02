@@ -87,6 +87,8 @@ Route::prefix('v1/mobile')->group(function () {
 
         // Employee Skill & Performance (Training Portal)
         Route::get('/training/my-trainings', [\App\Http\Controllers\Api\Mobile\MobileTrainingController::class, 'myTrainings']);
+        Route::get('/training/invitations/{token}', [\App\Http\Controllers\Api\Mobile\MobileTrainingController::class, 'showInvitation'])
+            ->where('token', '[A-Za-z0-9]+');
     });
 });
 

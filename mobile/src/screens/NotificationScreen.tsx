@@ -29,6 +29,7 @@ import { notificationService } from '../services/notificationService';
 import { getApiErrorMessage } from '../services/api';
 import { EmptyState } from '../components/EmptyState';
 import { EvidenceImageStrip } from '../components/todo/EvidenceImageStrip';
+import { TrainingInvitationModal } from '../components/training/TrainingInvitationModal';
 import { lightColors } from '../theme';
 import { AlertCategory, TaskNotificationItem } from '../types';
 
@@ -121,6 +122,7 @@ interface SwipeableAlertRowProps {
   onToggleExpand: () => void;
   onMarkRead: () => void;
   onRespondAction?: (action: 'accept' | 'reject') => void;
+  onOpenInvitation?: (token: string) => void;
 }
 
 const SwipeableAlertRow: React.FC<SwipeableAlertRowProps> = ({
@@ -131,6 +133,7 @@ const SwipeableAlertRow: React.FC<SwipeableAlertRowProps> = ({
   onToggleExpand,
   onMarkRead,
   onRespondAction,
+  onOpenInvitation,
 }) => {
   const translateX = useRef(new Animated.Value(0)).current;
   const canSwipe = !item.read;
@@ -345,27 +348,44 @@ const SwipeableAlertRow: React.FC<SwipeableAlertRowProps> = ({
 
             {/* Inline Expanded Actions */}
             {isExpanded ? (
-              <XStack items="center" justify="space-between" pt={8} gap={8}>
-                <Text color="#9A9389" fontSize={11}>
-                  {new Date(item.created_at).toLocaleString()}
-                </Text>
-                {!item.read ? (
+              <YStack gap={6} pt={8}>
+                {typeof item.data?.invite_token === 'string' &&
+                item.data.invite_token.trim() &&
+                onOpenInvitation ? (
                   <TouchableOpacity
-                    style={styles.inlineReadBtn}
-                    onPress={onMarkRead}
+                    style={styles.inlineInviteBtn}
+                    onPress={() =>
+                      onOpenInvitation(String(item.data?.invite_token))
+                    }
                     activeOpacity={0.8}
                   >
-                    <Check size={13} color="#059669" />
-                    <Text color="#059669" fontSize={12} fontWeight="700">
-                      Mark Read
+                    <Text color="#6D28D9" fontSize={12} fontWeight="700">
+                      View Training Invitation
                     </Text>
                   </TouchableOpacity>
-                ) : (
-                  <Text color="#9A9389" fontSize={11} fontWeight="600">
-                    Read
+                ) : null}
+                <XStack items="center" justify="space-between" gap={8}>
+                  <Text color="#9A9389" fontSize={11}>
+                    {new Date(item.created_at).toLocaleString()}
                   </Text>
-                )}
-              </XStack>
+                  {!item.read ? (
+                    <TouchableOpacity
+                      style={styles.inlineReadBtn}
+                      onPress={onMarkRead}
+                      activeOpacity={0.8}
+                    >
+                      <Check size={13} color="#059669" />
+                      <Text color="#059669" fontSize={12} fontWeight="700">
+                        Mark Read
+                      </Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <Text color="#9A9389" fontSize={11} fontWeight="600">
+                      Read
+                    </Text>
+                  )}
+                </XStack>
+              </YStack>
             ) : null}
           </YStack>
         </TouchableOpacity>
@@ -392,6 +412,7 @@ export const NotificationScreen: React.FC<NotificationScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<FilterKey>('all');
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [invitationToken, setInvitationToken] = useState<string | null>(null);
   const [respondingState, setRespondingState] = useState<{
     key: string;
     action: 'accept' | 'reject';
@@ -589,6 +610,7 @@ export const NotificationScreen: React.FC<NotificationScreenProps> = ({
                   onToggleExpand={() =>
                     setExpandedKey((prev) => (prev === alertKey ? null : alertKey))
                   }
+                  onOpenInvitation={(token) => setInvitationToken(token)}
                   onMarkRead={() => markAsRead(item)}
                   onRespondAction={(action) => handleRespondAction(item, action)}
                 />
@@ -818,6 +840,12 @@ export const NotificationScreen: React.FC<NotificationScreenProps> = ({
           icon: <Bell size={13} color="#C67C16" />,
         })}
       </ScrollView>
+
+      <TrainingInvitationModal
+        visible={Boolean(invitationToken)}
+        token={invitationToken}
+        onClose={() => setInvitationToken(null)}
+      />
     </View>
   );
 };
@@ -948,6 +976,15 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 5,
+  },
+  inlineInviteBtn: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+    borderRadius: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
   },
   requestMessageBox: {
     backgroundColor: '#FFFDF9',
