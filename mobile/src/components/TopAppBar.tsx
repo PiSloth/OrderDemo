@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Image, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Text, XStack } from 'tamagui';
+import { Award } from '@tamagui/lucide-icons-2/icons/Award';
 import { Bell } from '@tamagui/lucide-icons-2/icons/Bell';
 import { ClipboardCheck } from '@tamagui/lucide-icons-2/icons/ClipboardCheck';
 import { Star } from '@tamagui/lucide-icons-2/icons/Star';
 import { resolveMediaUrl } from '../services/api';
 import { lightColors } from '../theme';
 import { UserProfile } from '../types';
-import { FooterTab } from './FooterAppBar';
+import { ActiveNavTab } from './FooterAppBar';
 
 interface TopAppBarProps {
-  activeTab: FooterTab;
+  activeTab: ActiveNavTab;
   user: UserProfile;
   onPressAvatar: () => void;
 }
@@ -47,6 +48,8 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
       ? 'Todo'
       : activeTab === 'taskList'
       ? 'KPI'
+      : activeTab === 'mySkillPerformance'
+      ? 'My Skill & Performance'
       : 'Alerts';
 
   const renderPageIcon = () => {
@@ -55,6 +58,9 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
     }
     if (activeTab === 'taskList') {
       return <ClipboardCheck size={22} color="#E5941A" />;
+    }
+    if (activeTab === 'mySkillPerformance') {
+      return <Award size={22} color="#E5941A" />;
     }
     return <Bell size={22} color="#E5941A" fill="#E5941A" />;
   };
@@ -67,7 +73,7 @@ export const TopAppBar: React.FC<TopAppBarProps> = ({
           {renderPageIcon()}
           <Text
             color={lightColors.textPrimary}
-            fontSize={22}
+            fontSize={activeTab === 'mySkillPerformance' ? 19 : 22}
             fontWeight="800"
             letterSpacing={-0.4}
             numberOfLines={1}

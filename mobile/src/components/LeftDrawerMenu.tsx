@@ -12,20 +12,27 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text, XStack, YStack } from 'tamagui';
-import { Layers } from '@tamagui/lucide-icons-2/icons/Layers';
+import { Award } from '@tamagui/lucide-icons-2/icons/Award';
+import { ChevronRight } from '@tamagui/lucide-icons-2/icons/ChevronRight';
 import { X } from '@tamagui/lucide-icons-2/icons/X';
 import { lightColors } from '../theme';
 import { UserProfile } from '../types';
 
+export type DrawerScreenKey = 'mySkillPerformance';
+
 interface LeftDrawerMenuProps {
   visible: boolean;
   user: UserProfile;
+  activeScreen?: string;
+  onSelectScreen: (screen: DrawerScreenKey) => void;
   onClose: () => void;
 }
 
 export const LeftDrawerMenu: React.FC<LeftDrawerMenuProps> = ({
   visible,
   user,
+  activeScreen,
+  onSelectScreen,
   onClose,
 }) => {
   const insets = useSafeAreaInsets();
@@ -114,17 +121,59 @@ export const LeftDrawerMenu: React.FC<LeftDrawerMenuProps> = ({
           >
             {/* Dedicated Modules Section (no duplicate bottom-bar links) */}
             <Text style={styles.sectionLabel}>MODULES</Text>
-            <View style={styles.futureBox}>
-              <Layers size={18} color={lightColors.accent} />
-              <YStack flex={1} gap={3}>
-                <Text color={lightColors.textPrimary} fontSize={13} fontWeight="700">
-                  Workspace Modules
+            <TouchableOpacity
+              style={[
+                styles.navItem,
+                activeScreen === 'mySkillPerformance' && styles.navItemActive,
+              ]}
+              activeOpacity={0.75}
+              onPress={() => {
+                onSelectScreen('mySkillPerformance');
+                onClose();
+              }}
+            >
+              <View
+                style={[
+                  styles.navIconWrap,
+                  activeScreen === 'mySkillPerformance' &&
+                    styles.navIconWrapActive,
+                ]}
+              >
+                <Award
+                  size={18}
+                  color={
+                    activeScreen === 'mySkillPerformance'
+                      ? '#FFFFFF'
+                      : lightColors.accent
+                  }
+                />
+              </View>
+              <YStack flex={1} gap={1}>
+                <Text
+                  color={
+                    activeScreen === 'mySkillPerformance'
+                      ? '#92400E'
+                      : lightColors.textPrimary
+                  }
+                  fontSize={13.5}
+                  fontWeight="800"
+                  numberOfLines={1}
+                >
+                  My Skill &amp; Performance
                 </Text>
-                <Text color="#8C857B" fontSize={12} lineHeight={17}>
-                  Additional modules will appear here as they are added.
+                <Text color="#8C857B" fontSize={11.5} numberOfLines={1}>
+                  Skills, sessions &amp; assessments
                 </Text>
               </YStack>
-            </View>
+              <ChevronRight
+                size={16}
+                color={
+                  activeScreen === 'mySkillPerformance'
+                    ? lightColors.accent
+                    : '#A8A29E'
+                }
+              />
+            </TouchableOpacity>
           </ScrollView>
         </Animated.View>
       </View>
@@ -188,14 +237,33 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     paddingHorizontal: 6,
   },
-  futureBox: {
+  navItem: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
+    alignItems: 'center',
+    gap: 11,
     backgroundColor: lightColors.inputBg,
     borderWidth: 1,
     borderColor: '#E8E3D8',
     borderRadius: 12,
-    padding: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  navItemActive: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#F59E0B',
+  },
+  navIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#FFFDF7',
+    borderWidth: 1,
+    borderColor: '#EAE3D2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navIconWrapActive: {
+    backgroundColor: lightColors.accent,
+    borderColor: lightColors.accent,
   },
 });

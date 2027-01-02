@@ -16,9 +16,10 @@ import { Bell } from '@tamagui/lucide-icons-2/icons/Bell';
 import { lightColors } from '../theme';
 
 export type FooterTab = 'home' | 'taskList' | 'notifications';
+export type ActiveNavTab = FooterTab | 'mySkillPerformance';
 
 interface FooterAppBarProps {
-  activeTab: FooterTab;
+  activeTab: ActiveNavTab;
   homeDueCount?: number;
   kpiDueCount?: number;
   unreadCount: number;
@@ -128,9 +129,24 @@ export const FooterAppBar: React.FC<FooterAppBarProps> = ({
         >
           <YStack items="center" gap={3}>
             <View style={styles.iconWrap}>
-              <Menu size={22} color={INACTIVE_COLOR} />
+              <Menu
+                size={22}
+                color={
+                  activeTab === 'mySkillPerformance'
+                    ? ACTIVE_COLOR
+                    : INACTIVE_COLOR
+                }
+              />
             </View>
-            <Text fontSize={11} fontWeight="500" color={INACTIVE_COLOR}>
+            <Text
+              fontSize={11}
+              fontWeight={activeTab === 'mySkillPerformance' ? '700' : '500'}
+              color={
+                activeTab === 'mySkillPerformance'
+                  ? ACTIVE_COLOR
+                  : INACTIVE_COLOR
+              }
+            >
               Menu
             </Text>
           </YStack>

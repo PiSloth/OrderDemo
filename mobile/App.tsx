@@ -19,10 +19,14 @@ import { TaskListScreen } from './src/screens/TaskListScreen';
 import { TaskSubmitScreen } from './src/screens/TaskSubmitScreen';
 import { KpiApprovalReviewScreen } from './src/screens/KpiApprovalReviewScreen';
 import { NotificationScreen } from './src/screens/NotificationScreen';
+import { MySkillPerformanceScreen } from './src/screens/MySkillPerformanceScreen';
 import { TopAppBar } from './src/components/TopAppBar';
 import { LeftDrawerMenu } from './src/components/LeftDrawerMenu';
 import { UserProfileModal } from './src/components/UserProfileModal';
-import { FooterAppBar, FooterTab } from './src/components/FooterAppBar';
+import {
+  ActiveNavTab,
+  FooterAppBar,
+} from './src/components/FooterAppBar';
 import { notificationService } from './src/services/notificationService';
 import { alertReadStorage } from './src/services/alertReadStorage';
 import { taskService } from './src/services/taskService';
@@ -31,7 +35,7 @@ import { localNotificationService } from './src/services/localNotificationServic
 import { lightColors } from './src/theme';
 import { KpiApprovalItem, TaskInstance } from './src/types';
 
-type ScreenName = FooterTab | 'taskSubmit' | 'kpiApprovalReview';
+type ScreenName = ActiveNavTab | 'taskSubmit' | 'kpiApprovalReview';
 
 const AppNavigator: React.FC = () => {
   const { user, loading, logout, updateUser, refreshProfile } = useAuth();
@@ -175,7 +179,7 @@ const AppNavigator: React.FC = () => {
 
       {showFooterBar ? (
         <TopAppBar
-          activeTab={currentScreen as FooterTab}
+          activeTab={currentScreen as ActiveNavTab}
           user={user}
           onPressAvatar={() => {
             setProfileModalOpen(true);
@@ -247,11 +251,15 @@ const AppNavigator: React.FC = () => {
             onCountChange={setUnreadCount}
           />
         )}
+
+        {currentScreen === 'mySkillPerformance' && (
+          <MySkillPerformanceScreen />
+        )}
       </View>
 
       {showFooterBar && (
         <FooterAppBar
-          activeTab={currentScreen as FooterTab}
+          activeTab={currentScreen as ActiveNavTab}
           homeDueCount={homeDueCount}
           kpiDueCount={kpiDueCount}
           unreadCount={unreadCount}
@@ -272,6 +280,13 @@ const AppNavigator: React.FC = () => {
       <LeftDrawerMenu
         visible={drawerOpen}
         user={user}
+        activeScreen={currentScreen}
+        onSelectScreen={(screen) => {
+          setSelectedTask(null);
+          setSelectedApproval(null);
+          setQuickAddSignal(0);
+          setCurrentScreen(screen);
+        }}
         onClose={() => setDrawerOpen(false)}
       />
 

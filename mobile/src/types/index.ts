@@ -451,3 +451,139 @@ export interface TodoDashboardPayload {
   upcoming: TodoUpcomingBuckets;
   options: TodoDashboardOptions;
 }
+
+export type SkillLevelTone =
+  | 'amber'
+  | 'emerald'
+  | 'sky'
+  | 'violet'
+  | 'rose'
+  | 'slate';
+
+export interface SkillEmployeeProfile {
+  name: string;
+  department: string;
+  office_position: string;
+}
+
+export interface SkillSummary {
+  total_skills: number;
+  certified_skills: number;
+  mastery_skills: number;
+  pending_tasks: number;
+  completion_rate: number;
+  overall_level: string;
+  overall_description: string;
+  overall_tone: SkillLevelTone;
+}
+
+export interface SkillLevelDistributionItem {
+  key: string;
+  label: string;
+  count: number;
+  color: string;
+}
+
+export interface SkillCategoryBreakdownItem {
+  category: string;
+  total: number;
+  certified: number;
+  pending: number;
+  rate: number;
+}
+
+export interface SkillCompetencyItem {
+  assignment_id: number;
+  training_id: number;
+  test_id?: number | null;
+  code: string;
+  title: string;
+  category: string;
+  level_key: string;
+  level_label: string;
+  level_color: string;
+  is_certified: boolean;
+  assignment_status: string;
+  completed_at?: string | null;
+  due_date?: string | null;
+  self_result_expired: boolean;
+  self_result_expires_at?: string | null;
+  score?: number | null;
+}
+
+export interface SkillSessionSlot {
+  id: string;
+  date?: string | null;
+  time?: string | null;
+  trainer_name?: string | null;
+  status?: string | null;
+  notes?: string | null;
+}
+
+export interface UpcomingTrainingSessionItem {
+  id: number;
+  session_code?: string | null;
+  title?: string | null;
+  status: string;
+  schedule_state: 'ongoing' | 'upcoming';
+  channel?: 'online' | 'ground' | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  scheduled_at?: string | null;
+  duration_days: number;
+  session_dates?: string[];
+  meeting_link?: string | null;
+  venue?: string | null;
+  place_label?: string | null;
+  trainer_name?: string | null;
+  invite_token?: string | null;
+  invitation_path?: string | null;
+  approved_at?: string | null;
+  schedule_slots: SkillSessionSlot[];
+  training?: {
+    id: number;
+    code: string;
+    title: string;
+    category_name?: string | null;
+    passing_score?: number | null;
+  } | null;
+  my_attendance_status?: string | null;
+  training_assignment_id?: number | null;
+}
+
+export interface NeedToTakeTaskItem {
+  id: number;
+  training_code: string;
+  training_title: string;
+  category_name?: string | null;
+  assignment_type: string;
+  is_test_only: boolean;
+  status: string;
+  display_status_key: string;
+  display_status_label: string;
+  due_date?: string | null;
+  passing_score: number;
+  session_date?: string | null;
+  session_invite_token?: string | null;
+  session_invitation_path?: string | null;
+  has_test: boolean;
+  test_id?: number | null;
+  is_pending_grading: boolean;
+  is_failed_final: boolean;
+  is_absent: boolean;
+  is_test_unlocked: boolean;
+  has_previous_attempt: boolean;
+  take_test_path?: string | null;
+}
+
+export interface MySkillPerformanceResponse {
+  employee_profile: SkillEmployeeProfile;
+  skill_dashboard: {
+    summary: SkillSummary;
+    level_distribution: SkillLevelDistributionItem[];
+    category_breakdown: SkillCategoryBreakdownItem[];
+    competencies: SkillCompetencyItem[];
+  };
+  upcoming_sessions: UpcomingTrainingSessionItem[];
+  need_to_take: NeedToTakeTaskItem[];
+}

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Training\Test;
 use App\Models\Training\TestAttempt;
 use App\Models\Training\TrainingAssignment;
+use App\Services\Training\EmployeeSkillDashboardService;
 use App\Services\Training\TestEvaluationService;
 use App\Services\Training\TestEvidenceImageService;
 use Illuminate\Http\JsonResponse;
@@ -16,235 +17,17 @@ use Inertia\Response;
 
 class TrainingEmployeeController extends Controller
 {
-    public function myTrainings(Request $request): Response
-    {
-        $user = $request->user();
-
-        // Auto-heal status for any existing assignments that reached attempt limit and failed
-        $activeAssignments = TrainingAssignment::query()
-            ->where('user_id', $user->id)
-            ->whereIn('status', ['PENDING', 'IN_PROGRESS'])
-            ->with(['training.test', 'testAttempts'])
-            ->get();
-
-        foreach ($activeAssignments as $assign) {
-            $test = $assign->training?->test;
-            if ($test && $test->attempt_limit) {
-                $attempts = $assign->testAttempts->where('test_id', $test->id);
-                $hasPassed = $attempts->contains('result', 'PASSED');
-                $hasPendingGrading = $attempts->contains('result', 'PENDING_GRADING');
-                if (!$hasPassed && !$hasPendingGrading && $attempts->count() >= $test->attempt_limit) {
-                    $assign->update(['status' => 'FAILED']);
-                }
-            }
-        }
-
-        $assignments = TrainingAssignment::query()
-            ->where('user_id', $user->id)
-            ->with([
-                'training.category',
-                'training.test.questions',
-                'trigger',
-                'sessionParticipants.session.trainer',
-                'sessionParticipants.session.approver',
-                'sessionParticipants.session.place.branch:id,name',
-                'sessionParticipants.session.place.location:id,name',
-                'testAttempts' => fn($q) => $q->with('answers')->latest(),
-            ])
-            ->orderByRaw("FIELD(status, 'PENDING', 'IN_PROGRESS', 'OVERDUE', 'FAILED', 'COMPLETED', 'EXPIRED')")
-            ->orderBy('due_date')
-            ->get();
-
-        $user->loadMissing(['department:id,name', 'officePosition:id,name']);
-
-        // Compute Self Skill & Competency Dashboard grouped by unique training catalog
-        // BEFORE sanitizing expired scores on individual assignment attempts.
-        $bucketMeta = [
-            'mastery' => ['label' => 'Mastery (90%+)', 'color' => '#D97706'],
-            'proficient' => ['label' => 'Proficient (80–89%)', 'color' => '#059669'],
-            'competent' => ['label' => 'Competent (Passed)', 'color' => '#0284C7'],
-            'pending' => ['label' => 'In Progress / Pending', 'color' => '#7C3AED'],
-            'needs_retraining' => ['label' => 'Needs Retraining', 'color' => '#E11D48'],
-        ];
-        $levelCounts = array_fill_keys(array_keys($bucketMeta), 0);
-        $categoryMap = [];
-        $competencies = [];
-
-        $groupedByTraining = $assignments->filter(fn ($a) => $a->training !== null)->groupBy('training_id');
-
-        foreach ($groupedByTraining as $trainingId => $group) {
-            // Prefer latest COMPLETED / passed assignment, else latest assignment
-            $primary = $group->first(function ($a) {
-                return $a->status === 'COMPLETED' || $a->testAttempts->contains('result', 'PASSED');
-            }) ?? $group->sortByDesc('id')->first();
-
-            $training = $primary->training;
-            $categoryName = $training->category?->name ?? 'General';
-            $passedAttempt = $primary->testAttempts->firstWhere('result', 'PASSED');
-            $latestAttempt = $primary->testAttempts->first();
-
-            $isExpired = $passedAttempt ? $passedAttempt->isSelfResultExpired() : false;
-            $expiresAt = $passedAttempt ? $passedAttempt->selfResultExpiresAt()?->toIso8601String() : null;
-            $isCertified = $passedAttempt !== null || $primary->status === 'COMPLETED';
-
-            $rawPct = $passedAttempt
-                ? (float) $passedAttempt->percentage
-                : ($latestAttempt && $latestAttempt->result !== 'PENDING_GRADING' && $latestAttempt->percentage !== null
-                    ? (float) $latestAttempt->percentage
-                    : null);
-
-            if ($isCertified) {
-                if ($rawPct !== null && $rawPct >= 90.0) {
-                    $levelKey = 'mastery';
-                } elseif ($rawPct !== null && $rawPct >= 80.0) {
-                    $levelKey = 'proficient';
-                } else {
-                    $levelKey = 'competent';
-                }
-            } elseif (in_array($primary->status, ['FAILED', 'OVERDUE'], true)) {
-                $levelKey = 'needs_retraining';
-            } else {
-                $levelKey = 'pending';
-            }
-
-            $levelCounts[$levelKey]++;
-
-            if (!isset($categoryMap[$categoryName])) {
-                $categoryMap[$categoryName] = [
-                    'category' => $categoryName,
-                    'total' => 0,
-                    'certified' => 0,
-                    'pending' => 0,
-                    'rate' => 0,
-                ];
-            }
-            $categoryMap[$categoryName]['total']++;
-            if ($isCertified) {
-                $categoryMap[$categoryName]['certified']++;
-            } else {
-                $categoryMap[$categoryName]['pending']++;
-            }
-
-            $exposedScore = null;
-            if (!$isExpired && $rawPct !== null && ($isCertified || ($latestAttempt && $latestAttempt->result !== 'PENDING_GRADING'))) {
-                $exposedScore = round($rawPct, 1);
-            }
-
-            $competencies[] = [
-                'assignment_id' => $primary->id,
-                'training_id' => (int) $trainingId,
-                'test_id' => $training->test?->id,
-                'code' => $training->code,
-                'title' => $training->title,
-                'category' => $categoryName,
-                'level_key' => $levelKey,
-                'level_label' => $bucketMeta[$levelKey]['label'],
-                'level_color' => $bucketMeta[$levelKey]['color'],
-                'is_certified' => $isCertified,
-                'assignment_status' => $primary->status,
-                'completed_at' => $primary->completed_at ? $primary->completed_at->toDateString() : null,
-                'due_date' => $primary->due_date ? (string) $primary->due_date : null,
-                'self_result_expired' => $isExpired,
-                'self_result_expires_at' => $expiresAt,
-                'score' => $exposedScore,
-            ];
-        }
-
-        $categoryBreakdown = collect($categoryMap)
-            ->map(function ($row) {
-                $row['rate'] = $row['total'] > 0 ? (int) round(($row['certified'] / $row['total']) * 100) : 0;
-                return $row;
-            })
-            ->sortBy([['total', 'desc'], ['category', 'asc']])
-            ->values()
-            ->all();
-
-        $levelDistribution = collect($bucketMeta)
-            ->map(fn ($meta, $key) => [
-                'key' => $key,
-                'label' => $meta['label'],
-                'count' => $levelCounts[$key],
-                'color' => $meta['color'],
-            ])
-            ->values()
-            ->all();
-
-        $totalSkills = count($competencies);
-        $certifiedSkills = collect($competencies)->where('is_certified', true)->count();
-        $masterySkills = $levelCounts['mastery'];
-        $pendingTasks = $assignments->filter(
-            fn ($a) => !in_array($a->status, ['COMPLETED', 'EXPIRED'], true)
-        )->count();
-        $completionRate = $totalSkills > 0 ? (int) round(($certifiedSkills / $totalSkills) * 100) : 0;
-
-        if ($totalSkills === 0) {
-            $overallLevel = 'No Skills Assigned';
-            $overallDescription = 'You currently have no assigned training competencies.';
-            $overallTone = 'slate';
-        } elseif ($masterySkills === $totalSkills) {
-            $overallLevel = 'Mastery (Star Performer)';
-            $overallDescription = 'All assigned competencies are certified at 90% or above.';
-            $overallTone = 'amber';
-        } elseif ($certifiedSkills === $totalSkills && ($levelCounts['mastery'] + $levelCounts['proficient']) === $totalSkills) {
-            $overallLevel = 'Proficient Practitioner';
-            $overallDescription = 'All assigned competencies are certified with strong proficiency.';
-            $overallTone = 'emerald';
-        } elseif ($certifiedSkills >= ($totalSkills / 2)) {
-            $overallLevel = 'Competent Contributor';
-            $overallDescription = 'Half or more of your competencies are certified. Complete pending tasks to level up.';
-            $overallTone = 'sky';
-        } elseif ($levelCounts['needs_retraining'] > 0) {
-            $overallLevel = 'Needs Retraining';
-            $overallDescription = 'One or more assigned assessments require attention or remedial retraining.';
-            $overallTone = 'rose';
-        } else {
-            $overallLevel = 'Developing';
-            $overallDescription = 'Complete your pending assessments to build your verified skill profile.';
-            $overallTone = 'violet';
-        }
-
-        // Sanitize expired self-result scores/answers on the assignments prop
-        foreach ($assignments as $assign) {
-            $passedAttempt = $assign->testAttempts->firstWhere('result', 'PASSED');
-            $isExpired = $passedAttempt ? $passedAttempt->isSelfResultExpired() : false;
-            $expiresAt = $passedAttempt ? $passedAttempt->selfResultExpiresAt()?->toIso8601String() : null;
-
-            $assign->setAttribute('self_result_expired', $isExpired);
-            $assign->setAttribute('self_result_expires_at', $expiresAt);
-
-            if ($isExpired) {
-                $assign->testAttempts->each(function ($attempt) {
-                    $attempt->setAttribute('score', null);
-                    $attempt->setAttribute('max_score', null);
-                    $attempt->setAttribute('percentage', null);
-                    $attempt->setAttribute('grader_notes', null);
-                    $attempt->setRelation('answers', collect());
-                });
-            }
-        }
+    public function myTrainings(
+        Request $request,
+        EmployeeSkillDashboardService $dashboardService
+    ): Response {
+        $data = $dashboardService->buildForUser($request->user());
 
         return Inertia::render('Training/Employee/MyTrainings', [
-            'assignments' => $assignments,
-            'employeeProfile' => [
-                'name' => $user->name,
-                'department' => $user->department?->name ?? 'Unassigned Department',
-                'office_position' => $user->officePosition?->name ?? 'Staff Member',
-            ],
-            'skillDashboard' => [
-                'summary' => [
-                    'total_skills' => $totalSkills,
-                    'certified_skills' => $certifiedSkills,
-                    'mastery_skills' => $masterySkills,
-                    'pending_tasks' => $pendingTasks,
-                    'completion_rate' => $completionRate,
-                    'overall_level' => $overallLevel,
-                    'overall_description' => $overallDescription,
-                    'overall_tone' => $overallTone,
-                ],
-                'level_distribution' => $levelDistribution,
-                'category_breakdown' => $categoryBreakdown,
-                'competencies' => $competencies,
-            ],
+            'assignments' => $data['assignments'],
+            'employeeProfile' => $data['employeeProfile'],
+            'skillDashboard' => $data['skillDashboard'],
+            'upcomingSessions' => $data['upcomingSessions'],
         ]);
     }
 

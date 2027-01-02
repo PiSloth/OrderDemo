@@ -7,17 +7,22 @@ import {
   Award,
   BookOpen,
   Calendar,
+  CalendarClock,
   CheckCircle2,
   ClipboardList,
   Clock,
+  ExternalLink,
   Eye,
   Hourglass,
   Layers,
   Lock,
+  MapPin,
   PlayCircle,
   Star,
   Target,
   TrendingUp,
+  User,
+  Video,
 } from 'lucide-react';
 
 const OVERALL_TONE_CLASSES = {
@@ -57,6 +62,17 @@ function formatDateShort(value) {
     month: 'short',
     year: 'numeric',
   });
+}
+
+function formatTime12h(timeStr) {
+  if (!timeStr) return null;
+  const match = String(timeStr).match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return String(timeStr);
+  const hour = Number(match[1]);
+  const minute = match[2];
+  const suffix = hour >= 12 ? 'PM' : 'AM';
+  const h12 = hour % 12 || 12;
+  return `${h12}:${minute} ${suffix}`;
 }
 
 /**
@@ -245,6 +261,7 @@ export default function MyTrainings({
   assignments = [],
   employeeProfile = null,
   skillDashboard = null,
+  upcomingSessions = [],
 }) {
   const [selectedLevelKey, setSelectedLevelKey] = useState(null);
   const [competencyTab, setCompetencyTab] = useState('all'); // 'all' | 'certified' | 'attention'
@@ -444,6 +461,233 @@ export default function MyTrainings({
               </div>
             )}
           </div>
+        </section>
+
+        {/* Separate Section: Upcoming & Current Training Sessions (Approved Sessions) */}
+        <section className="rounded-2xl border border-[#E6DFCE] bg-[#FFFDF7] p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-6">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#EAE3D2] pb-3.5 dark:border-slate-800">
+            <div>
+              <h2 className="flex items-center gap-2 text-[15px] font-bold text-slate-900 dark:text-white">
+                <CalendarClock className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                Upcoming &amp; Current Training Sessions
+                <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-bold tabular-nums text-sky-700 dark:bg-sky-950/60 dark:text-sky-300">
+                  {upcomingSessions.length}
+                </span>
+              </h2>
+              <p className="mt-0.5 text-xs text-stone-500 dark:text-slate-400">
+                Approved training sessions you are enrolled in that are currently running or coming up.
+              </p>
+            </div>
+          </div>
+
+          {upcomingSessions.length === 0 ? (
+            <div className="flex items-center gap-3 rounded-xl border border-dashed border-[#DDD5C3] bg-[#FAF7EF]/60 px-4 py-5 text-xs text-stone-500 dark:border-slate-700 dark:bg-slate-800/30 dark:text-slate-400">
+              <CalendarClock className="h-5 w-5 shrink-0 text-stone-400 dark:text-slate-500" />
+              <p>
+                No upcoming or current approved training sessions scheduled for you right now.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {upcomingSessions.map((session) => {
+                const isOngoing = session.schedule_state === 'ongoing';
+                const isOnline = session.channel === 'online';
+                const isGround = session.channel === 'ground';
+                const startLabel = formatDateShort(session.start_date);
+                const endLabel = formatDateShort(session.end_date);
+                const dateRangeLabel = startLabel
+                  ? endLabel && session.end_date !== session.start_date
+                    ? `${startLabel} – ${endLabel}`
+                    : startLabel
+                  : 'To Be Announced';
+                const days = Number(session.duration_days) || 1;
+                const slots = Array.isArray(session.schedule_slots)
+                  ? session.schedule_slots
+                  : [];
+                const displayTitle = session.title || session.training?.title || 'Training Session';
+                const showTrainingSubtitle =
+                  session.title &&
+                  session.training?.title &&
+                  session.title !== session.training.title;
+
+                return (
+                  <div
+                    key={session.id}
+                    className={`rounded-xl border p-4 transition-colors ${
+                      isOngoing
+                        ? 'border-emerald-200 bg-emerald-50/40 dark:border-emerald-800/60 dark:bg-emerald-950/20'
+                        : 'border-[#EAE3D2] bg-[#FAF7EF]/60 dark:border-slate-800 dark:bg-slate-800/25'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                      <div className="min-w-0 flex-1 space-y-2">
+                        {/* Badges Row */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {isOngoing ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
+                              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                              Ongoing
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+                              Upcoming
+                            </span>
+                          )}
+
+                          <span className="inline-flex items-center gap-1 rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-violet-700 dark:border-violet-800 dark:bg-violet-950/60 dark:text-violet-300">
+                            Approved
+                          </span>
+
+                          {session.training?.code && (
+                            <span className="rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-sky-700 ring-1 ring-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-800">
+                              {session.training.code}
+                            </span>
+                          )}
+
+                          {session.training?.category_name && (
+                            <span className="rounded-full bg-[#EFE9DA] px-2 py-0.5 text-[10.5px] font-medium text-stone-700 dark:bg-slate-800 dark:text-slate-300">
+                              {session.training.category_name}
+                            </span>
+                          )}
+
+                          {session.session_code && (
+                            <span className="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-stone-600 dark:bg-slate-800 dark:text-slate-400">
+                              {session.session_code}
+                            </span>
+                          )}
+
+                          {isOnline && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10.5px] font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
+                              <Video className="h-3 w-3" />
+                              Online
+                            </span>
+                          )}
+
+                          {isGround && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                              <MapPin className="h-3 w-3" />
+                              On-Ground
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Title */}
+                        <div>
+                          <div className="text-sm font-bold leading-relaxed text-slate-900 dark:text-white">
+                            {displayTitle}
+                          </div>
+                          {showTrainingSubtitle && (
+                            <p className="text-xs text-stone-500 dark:text-slate-400">
+                              {session.training.title}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Schedule & Logistics Row */}
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-stone-600 dark:text-slate-400">
+                          <span className="inline-flex items-center gap-1">
+                            <Calendar className="h-3.5 w-3.5 text-stone-400" />
+                            <strong className="font-semibold text-slate-800 dark:text-slate-200">
+                              {dateRangeLabel}
+                            </strong>
+                            <span className="text-stone-400">
+                              ({days} day{days > 1 ? 's' : ''})
+                            </span>
+                          </span>
+
+                          {session.trainer_name && (
+                            <span className="inline-flex items-center gap-1">
+                              <User className="h-3.5 w-3.5 text-stone-400" />
+                              Trainer:{' '}
+                              <strong className="font-semibold text-slate-800 dark:text-slate-200">
+                                {session.trainer_name}
+                              </strong>
+                            </span>
+                          )}
+
+                          {isGround && (session.place_label || session.venue) && (
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="h-3.5 w-3.5 text-stone-400" />
+                              <strong className="font-semibold text-slate-800 dark:text-slate-200">
+                                {[session.place_label, session.venue]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </strong>
+                            </span>
+                          )}
+
+                          {session.my_attendance_status && (
+                            <span className="inline-flex items-center rounded-full border border-[#DDD5C3] bg-[#FFFDF8] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                              {String(session.my_attendance_status).replace(/_/g, ' ')}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Schedule Slots Strip */}
+                        {slots.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {slots.map((slot, idx) => {
+                              const slotDate = formatDateShort(slot.date);
+                              const slotTime = formatTime12h(slot.time);
+                              return (
+                                <span
+                                  key={slot.id || idx}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAE3D2] bg-[#FFFDF7] px-2.5 py-1 text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                                >
+                                  <Clock className="h-3 w-3 text-sky-600 dark:text-sky-400" />
+                                  <span className="font-semibold">
+                                    {slotDate || 'TBD'}
+                                  </span>
+                                  {slotTime && (
+                                    <span className="text-stone-500 dark:text-slate-400">
+                                      · {slotTime}
+                                    </span>
+                                  )}
+                                  {slot.trainer_name && (
+                                    <span className="text-stone-400 dark:text-slate-500">
+                                      ({slot.trainer_name})
+                                    </span>
+                                  )}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Right Actions */}
+                      <div className="flex shrink-0 flex-wrap items-center gap-2 lg:flex-col lg:items-end">
+                        {isOnline && session.meeting_link && (
+                          <a
+                            href={session.meeting_link}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-sky-700"
+                          >
+                            <Video className="h-3.5 w-3.5" />
+                            Join Meeting
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+
+                        {session.invite_token && (
+                          <a
+                            href={`/training/invitations/${session.invite_token}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDD5C3] bg-[#FFFDF8] px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-[#F5F1E6] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                          >
+                            Invitation
+                            <ArrowUpRight className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Separate Section: Need to Take Tasks (Minimal, Clear Test Info Only) */}

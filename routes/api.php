@@ -84,6 +84,9 @@ Route::prefix('v1/mobile')->group(function () {
         Route::get('/notifications', [\App\Http\Controllers\Api\Mobile\MobileNotificationController::class, 'index']);
         Route::patch('/notifications/{id}/read', [\App\Http\Controllers\Api\Mobile\MobileNotificationController::class, 'markAsRead']);
         Route::post('/notifications/read-all', [\App\Http\Controllers\Api\Mobile\MobileNotificationController::class, 'markAllAsRead']);
+
+        // Employee Skill & Performance (Training Portal)
+        Route::get('/training/my-trainings', [\App\Http\Controllers\Api\Mobile\MobileTrainingController::class, 'myTrainings']);
     });
 });
 

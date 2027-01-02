@@ -36,6 +36,27 @@ export function resolveMediaUrl(rawUrl?: string | null): string | null {
   return apiOrigin ? `${apiOrigin}/storage/${trimmed.replace(/^\/+/, '')}` : trimmed;
 }
 
+/**
+ * Resolve relative web paths (such as `/training/invitations/...`) against the
+ * active API_BASE_URL origin while preserving valid external http(s) URLs.
+ */
+export function resolveWebUrl(pathOrUrl?: string | null): string | null {
+  if (!pathOrUrl || !pathOrUrl.trim()) return null;
+  const trimmed = pathOrUrl.trim();
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+
+  if (trimmed.startsWith('/')) {
+    const originMatch = API_BASE_URL.match(/^(https?:\/\/[^/]+)/i);
+    const apiOrigin = originMatch ? originMatch[1] : '';
+    return apiOrigin ? `${apiOrigin}${trimmed}` : null;
+  }
+
+  return null;
+}
+
 export const STORAGE_KEYS = {
   USER_PROFILE: 'user_profile',
 } as const;
